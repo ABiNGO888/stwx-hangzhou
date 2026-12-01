@@ -3535,6 +3535,36 @@
       return { ok: true };
     };
 
+    /* [v70 2026-12-01 用户] 「结算页出了 500 强榜之后，按空白键还能继续玩」──必须改成回待机 + 重新扫码。
+       根因（与 __armGate 无关，是它压根没被调用）：
+         3.0 的关卡全部跑在 #d3Layer 的 iframe 里，顶层这份 index.html 的 canvas 从来没进过
+         playing 场景，所以上面那个 1.2s 轮询里 `inGame` 永远是 false → 「一局结束」分支
+         一次都不会命中 → __armGate() 从未执行。
+         而 dian3.js backToIdle() 回待机只发 {cmd:'close'} → __d3ClosePick() 仅把弹层关掉，
+         于是 qrDismissed 仍是 true、__kioskSessionAuthorized 仍是 true：
+         下一位客人按空格 → kioskAction() ③ 判 `qrDismissedNow===true` 跳过出码、
+         `__kioskSessionAuthorized===true` 又跳过门禁 → 直接 __kioskRunStart() 开局。
+         现场看到的就是「不扫码也能接着玩」。
+       这里补一个无视 skipgate / active_run 的硬复位：把授权、会话、码状态全部清空并重摆新码。
+       只由 __d3ClosePick()（结算回待机 / 手动 ✕ 返回待机）调用。 */
+    window.__kioskGateResetHard = function () {
+      window.__kioskSessionAuthorized = false;
+      verified = false; qrShown = false; qrDismissed = false; sessionId = '';
+      fixedShownKiosk = '';
+      window.__kioskSessionId = '';
+      qrAttempts = 0;
+      window.__guideSeenRun = false;          // 下一位客人重新播一次玩法说明图
+      showScanOk(false);
+      clearInterval(pollTimer); clearTimeout(fallbackTimer); clearTimeout(proactiveTimer);
+      showEls(false);
+      if (fallbackEl) fallbackEl.hidden = true;
+      if (qrEl) qrEl.innerHTML = '二维码加载中…';
+      setState('等待扫码…');
+      // 大屏：200ms 后重摆一张「新会话」的码（旧码随会话一起作废）
+      if (window.__kioskBigScreen) setTimeout(function () { window.__kioskShowQr(); }, 200);
+      return { ok: true };
+    };
+
     // [v57] 二维码始终在屏幕前：大屏加载完成即出码（等下一位顾客来扫）；手机模式仍收起。
     // [3.0 v5] skipgate 模式：顶层已扫码确认，游戏 iframe 不再出码。
     if (window.__d3SkipGate) { qrDismissed = true; showEls(false); }
@@ -5437,7 +5467,17 @@
     L.classList.remove('on');
     try { if (F) F.src = 'about:blank'; } catch (e) {}
     try { if (window.__gmShowVideo) window.__gmShowVideo(); } catch (e) {}
-    if (was) { try { if (window.__kioskShowQr) window.__kioskShowQr(); } catch (e) {} }
+    /* [v70 2026-12-01 用户] 结算页（500 强榜）看完回待机 = 本局彻底结束，下一位客人必须重新扫码。
+       旧实现这里只调 __kioskShowQr()：而此时 qrDismissed 还是 true（本局已收过码），
+       __kioskShowQr() 首行 `if (qrDismissed && !force) return false` 直接返回 ——
+       既不出码，也留着 __kioskSessionAuthorized=true，于是待机页按空格就能直接开局。
+       改成先做一次硬复位（清授权 + 清会话 + 清码状态），再重摆一张新会话的码。 */
+    if (was) {
+      try {
+        if (window.__kioskGateResetHard) window.__kioskGateResetHard();
+        else if (window.__kioskShowQr) window.__kioskShowQr(true);
+      } catch (eGate) {}
+    }
     // [3.0 v9] 手机端待机画面是常显的（不是靠 __kioskShowQr），这里显式恢复
     try { if (window.__phIdleShow) window.__phIdleShow(); } catch (ePhRestore) {}
     return was;
