@@ -1,0 +1,701 @@
+<!DOCTYPE html>
+<html lang="zh-CN">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1,maximum-scale=1,user-scalable=no,viewport-fit=cover">
+<title>台湾店3.0 · 超级舌阿蜥</title>
+<style>
+/* ================= 台湾店3.0 横屏选择页 ================= */
+*{box-sizing:border-box;margin:0;padding:0}
+html,body{width:100%;height:100%;overflow:hidden;background:#05070d;
+  /* [v66 用户 2026-12-01 选定方案 F] 结算文案用 Noto Sans SC 900 特粗黑（5 个 woff2 子集，OFL）。
+     dian3.html 原来没有任何 @font-face，靠系统雅黑 900 合成，笔画发虚；这里单独声明一族。 */
+  @font-face{font-family:'NotoSansSC900 D3';src:url('assets/fonts/noto900-1.woff2') format('woff2');font-weight:900;font-style:normal;font-display:swap;unicode-range:U+7e, U+2026, U+4e03, U+4e25, U+4e30, U+4e34, U+4e45, U+4e5d, U+4e89, U+4eae, U+4ed8, U+4f11, U+4f19, U+4f24, U+4f34, U+4f59, U+4f73, U+4f9d, U+4fb5, U+5047, U+505c, U+5170, U+519c, U+51cf, U+5267, U+5356, U+5374, U+5382, U+538b, U+53e6, U+5426, U+542b, U+542f, U+5462, U+5473, U+554a, U+5566, U+5708, U+571f, U+5757, U+57df, U+57f9, U+5802, U+590f, U+591c, U+591f, U+592b, U+5965, U+5979, U+5a01, U+5a5a, U+5b63, U+5b69, U+5b81, U+5ba1, U+5ba3, U+5c3c, U+5c42, U+5c81, U+5de7, U+5dee, U+5e0c, U+5e10, U+5e55, U+5e86, U+5e8f, U+5ea7, U+5f02, U+5f52, U+5f81, U+5ff5, U+60ca, U+60e0, U+6279, U+62c5, U+62ff, U+63cf, U+6444, U+64cd, U+653b, U+65bd, U+65e9, U+665a, U+66b4, U+66fe, U+6728, U+6742, U+677e, U+67b6, U+680f, U+68a6, U+68c0, U+699c, U+6b4c, U+6b66, U+6b7b, U+6bcd, U+6bdb, U+6c38, U+6c47, U+6c49, U+6cb3, U+6cb9, U+6ce2, U+6d32, U+6d3e, U+6d4f, U+6e56, U+6fc0, U+7075, U+7206, U+725b, U+72c2, U+73ed, U+7565, U+7591, U+7597, U+75c5, U+76ae, U+76d1, U+76df, U+7834, U+7968, U+7981, U+79c0, U+7a7f, U+7a81, U+7ae5, U+7b14, U+7c89, U+7d27, U+7eaf, U+7eb3, U+7eb8, U+7ec7, U+7ee7, U+7eff, U+7f57, U+7ffb, U+805a, U+80a1, U+822c, U+82cf, U+82e5, U+8363, U+836f, U+84dd, U+878d, U+8840, U+8857, U+8863, U+8865, U+8b66, U+8bb2, U+8bda, U+8c01, U+8c08, U+8c46, U+8d1f, U+8d35, U+8d5b, U+8d5e, U+8da3, U+8ddf, U+8f93, U+8fdd, U+8ff0, U+8ff7, U+8ffd, U+9000, U+9047, U+9152, U+949f, U+94c1, U+94f6, U+9646, U+9648, U+9669, U+969c, U+96ea, U+97e9, U+987b, U+987e, U+989d, U+9970, U+9986, U+9c7c, U+9c9c;}
+  @font-face{font-family:'NotoSansSC900 D3';src:url('assets/fonts/noto900-2.woff2') format('woff2');font-weight:900;font-style:normal;font-display:swap;unicode-range:U+25, U+4e14, U+4e1d, U+4e3d, U+4e49, U+4e60, U+4e9a, U+4eb2, U+4ec5, U+4efd, U+4f3c, U+4f4f, U+4f8b, U+4fbf, U+5019, U+5145, U+514b, U+516b, U+516d, U+5174, U+5178, U+517b, U+5199, U+519b, U+51b3, U+51b5, U+5207, U+5212, U+5219, U+521d, U+52bf, U+533b, U+5343, U+5347, U+534a, U+536b, U+5370, U+53e4, U+53f2, U+5403, U+542c, U+547d, U+54a8, U+54cd, U+54ea, U+552e, U+56f4, U+5747, U+575b, U+5883, U+589e, U+5931, U+5947, U+5956-5957, U+5a92, U+5b83, U+5ba4, U+5bb3, U+5bcc, U+5c14, U+5c1a, U+5c3d, U+5c40, U+5c45, U+5c5e, U+5df4, U+5e72, U+5e95, U+5f80, U+5f85, U+5fb7, U+5fd7, U+601d, U+626b, U+627f, U+62c9, U+62cd, U+6309, U+63a7, U+6545, U+65ad, U+65af, U+65c5, U+666e, U+667a, U+670b, U+671b, U+674e, U+677f, U+6781, U+6790, U+6797, U+6821, U+6838-6839, U+697c, U+6b27, U+6b62, U+6bb5, U+6c7d, U+6c99, U+6d4b, U+6d4e, U+6d6a, U+6e29, U+6e2f, U+6ee1, U+6f14, U+6f2b, U+72b6, U+72ec, U+7387, U+7533, U+753b, U+76ca, U+76d8, U+7701, U+773c, U+77ed, U+77f3, U+7814, U+793c, U+79bb, U+79c1, U+79d8, U+79ef, U+79fb, U+7a76, U+7b11, U+7b54, U+7b56, U+7b97, U+7bc7, U+7c73, U+7d20, U+7eaa, U+7ec8, U+7edd, U+7eed, U+7efc, U+7fa4, U+804c, U+8058, U+80cc, U+8111, U+817e, U+826f, U+8303, U+843d, U+89c9, U+89d2, U+8ba2, U+8bbf, U+8bc9, U+8bcd, U+8be6, U+8c22, U+8c61, U+8d22, U+8d26-8d27, U+8d8a, U+8f6f, U+8f7b, U+8f83, U+8f91, U+8fb9, U+8fd4, U+8fdc, U+9002, U+94b1, U+9519, U+95ed, U+961f, U+9632-9633, U+963f, U+968f-9690, U+96be, U+9876, U+9884, U+98de, U+9988, U+9999, U+9ec4, U+ff1b;}
+  @font-face{font-family:'NotoSansSC900 D3';src:url('assets/fonts/noto900-3.woff2') format('woff2');font-weight:900;font-style:normal;font-display:swap;unicode-range:U+2b, U+40, U+3000, U+300a-300b, U+4e16, U+4e66, U+4e70, U+4e91-4e92, U+4e94, U+4e9b, U+4ec0, U+4eca, U+4f01, U+4f17-4f18, U+4f46, U+4f4e, U+4f9b, U+4fee, U+503c, U+5065, U+50cf, U+513f, U+5148, U+518d, U+51c6, U+51e0, U+5217, U+529e-529f, U+5341, U+534f, U+5361, U+5386, U+53c2, U+53c8, U+53cc, U+53d7-53d8, U+53ea, U+5404, U+5411, U+5417, U+5427, U+5468, U+559c, U+5668, U+56e0, U+56e2, U+56ed, U+5740, U+57fa, U+58eb, U+5904, U+592a, U+59cb, U+5a31, U+5b58, U+5b9d, U+5bc6, U+5c71, U+5dde, U+5df1, U+5e08, U+5e26, U+5e2e, U+5e93, U+5e97, U+5eb7, U+5f15, U+5f20, U+5f3a, U+5f62, U+5f69, U+5f88, U+5f8b, U+5fc5, U+600e, U+620f, U+6218, U+623f, U+627e, U+628a, U+62a4, U+62db, U+62e9, U+6307, U+6362, U+636e, U+64ad, U+6539, U+653f, U+6548, U+6574, U+6613, U+6625, U+663e, U+666f, U+672a, U+6750, U+6784, U+6a21, U+6b3e, U+6b65, U+6bcf, U+6c11, U+6c5f, U+6df1, U+706b, U+7167, U+724c, U+738b, U+73a9, U+73af, U+7403, U+7537, U+754c, U+7559, U+767d, U+7740, U+786e, U+795e, U+798f, U+79f0, U+7aef, U+7b7e, U+7bb1, U+7ea2, U+7ea6, U+7ec4, U+7ec6, U+7ecd, U+7edc, U+7ef4, U+8003, U+80b2, U+81f3-81f4, U+822a, U+827a, U+82f1, U+83b7, U+8425, U+89c2, U+89c8, U+8ba9, U+8bb8, U+8bc6, U+8bd5, U+8be2, U+8be5, U+8bed, U+8c03, U+8d23, U+8d2d, U+8d34, U+8d70, U+8db3, U+8fbe, U+8fce, U+8fd1, U+8fde, U+9001, U+901f-9020, U+90a3, U+914d, U+91c7, U+94fe, U+9500, U+952e, U+9605, U+9645, U+9662, U+9664, U+9700, U+9752, U+975e, U+97f3, U+9879, U+9886, U+98df, U+9a6c, U+9a8c, U+9ed1, U+9f99;}
+  @font-face{font-family:'NotoSansSC900 D3';src:url('assets/fonts/noto900-4.woff2') format('woff2');font-weight:900;font-style:normal;font-display:swap;unicode-range:U+4e, U+201c-201d, U+3010-3011, U+4e07, U+4e1c, U+4e24, U+4e3e, U+4e48, U+4e50, U+4e5f, U+4e8b-4e8c, U+4ea4, U+4eab-4eac, U+4ecb, U+4ece, U+4ed6, U+4ee3, U+4ef6-4ef7, U+4efb, U+4f20, U+4f55, U+4f7f, U+4fdd, U+505a, U+5143, U+5149, U+514d, U+5171, U+5177, U+518c, U+51fb, U+521b, U+5229, U+522b, U+52a9, U+5305, U+5317, U+534e, U+5355, U+5357, U+535a, U+5373, U+539f, U+53bb, U+53ca, U+53cd, U+53d6, U+53e3, U+53f0, U+5458, U+5546, U+56db, U+573a, U+578b, U+57ce, U+58f0, U+590d, U+5934, U+5973, U+5b57, U+5b8c, U+5b98, U+5bb9, U+5bfc, U+5c06, U+5c11, U+5c31, U+5c55, U+5df2, U+5e03, U+5e38, U+5e76, U+5e94, U+5efa, U+5f71, U+5f97, U+5feb, U+6001, U+603b, U+60f3, U+611f, U+6216, U+624d, U+6253, U+6295, U+6301, U+6392, U+641c, U+652f, U+653e, U+6559, U+6599, U+661f, U+671f, U+672f, U+6761, U+67e5, U+6807, U+6837, U+683c, U+6848, U+6b22, U+6b64, U+6bd4, U+6c14, U+6c34, U+6c42, U+6ca1, U+6d41, U+6d77, U+6d88, U+6e05, U+6e38, U+6e90, U+7136, U+7231, U+7531, U+767e, U+76ee, U+76f4, U+771f, U+7801, U+793a, U+79cd, U+7a0b, U+7a7a, U+7acb, U+7ae0, U+7b2c, U+7b80, U+7ba1, U+7cbe, U+7d22, U+7ea7, U+7ed3, U+7ed9, U+7edf, U+7f16, U+7f6e, U+8001, U+800c, U+8272, U+8282, U+82b1, U+8350, U+88ab, U+88c5, U+897f, U+89c1, U+89c4, U+89e3, U+8a00, U+8ba1, U+8ba4, U+8bae-8bb0, U+8bbe, U+8bc1, U+8bc4, U+8bfb, U+8d28, U+8d39, U+8d77, U+8d85, U+8def, U+8eab, U+8f66, U+8f6c, U+8f7d, U+8fd0, U+9009, U+90ae, U+90fd, U+91cc-91cd, U+91cf, U+95fb, U+9650, U+96c6, U+9891, U+98ce, U+ff1f;}
+  @font-face{font-family:'NotoSansSC900 D3';src:url('assets/fonts/noto900-5.woff2') format('woff2');font-weight:900;font-style:normal;font-display:swap;unicode-range:U+d, U+3e, U+5f, U+7c, U+a0, U+a9, U+4e09-4e0b, U+4e0d-4e0e, U+4e13, U+4e1a, U+4e2a, U+4e3a-4e3b, U+4e4b, U+4e86, U+4e8e, U+4ea7, U+4eba, U+4ee4-4ee5, U+4eec, U+4f1a, U+4f4d, U+4f53, U+4f5c, U+4f60, U+4fe1, U+5165, U+5168, U+516c, U+5173, U+5176, U+5185, U+51fa, U+5206, U+5230, U+5236, U+524d, U+529b, U+52a0-52a1, U+52a8, U+5316, U+533a, U+53cb, U+53d1, U+53ef, U+53f7-53f8, U+5408, U+540c-540e, U+544a, U+548c, U+54c1, U+56de, U+56fd-56fe, U+5728, U+5730, U+5907, U+5916, U+591a, U+5927, U+5929, U+597d, U+5982, U+5b50, U+5b66, U+5b89, U+5b9a, U+5b9e, U+5ba2, U+5bb6, U+5bf9, U+5c0f, U+5de5, U+5e02, U+5e73-5e74, U+5e7f, U+5ea6, U+5f00, U+5f0f, U+5f53, U+5f55, U+5fae, U+5fc3, U+6027, U+606f, U+60a8, U+60c5, U+610f, U+6210-6211, U+6237, U+6240, U+624b, U+6280, U+62a5, U+63a5, U+63a8, U+63d0, U+6536, U+6570, U+6587, U+65b9, U+65e0, U+65f6, U+660e, U+662d, U+662f, U+66f4, U+6700, U+670d, U+672c, U+673a, U+6743, U+6765, U+679c, U+682a, U+6b21, U+6b63, U+6cbb, U+6cd5, U+6ce8, U+6d3b, U+70ed, U+7247-7248, U+7269, U+7279, U+73b0, U+7406, U+751f, U+7528, U+7535, U+767b, U+76f8, U+770b, U+77e5, U+793e, U+79d1, U+7ad9, U+7b49, U+7c7b, U+7cfb, U+7ebf, U+7ecf, U+7f8e, U+8005, U+8054, U+80fd, U+81ea, U+85cf, U+884c, U+8868, U+8981, U+89c6, U+8bba, U+8bdd, U+8bf4, U+8bf7, U+8d44, U+8fc7, U+8fd8-8fd9, U+8fdb, U+901a, U+9053, U+90e8, U+91d1, U+957f, U+95e8, U+95ee, U+95f4, U+9762, U+9875, U+9898, U+9996, U+9ad8, U+ff01, U+ff08-ff09;}
+  font-family:system-ui,"PingFang SC","Microsoft YaHei",sans-serif;
+  -webkit-user-select:none;user-select:none;-webkit-tap-highlight-color:transparent;touch-action:none}
+
+/* ---- [v14 2026-11-29 用户要求] 黑底 + 动态 LOGO 墙 ----
+   三行 LOGO 跑马灯横向无限滚动，中心压暗保证标题/卡片可读，四周透出滚动的品牌 LOGO。 */
+#bg{position:fixed;inset:0;overflow:hidden;background:#000}
+#bg .wall{position:absolute;inset:-6vh -12vw;display:flex;flex-direction:column;justify-content:center;
+  gap:8vh;transform:rotate(-3deg);opacity:.5;pointer-events:none}
+#bg .wall .row{display:flex;align-items:center;gap:7vw;width:max-content;
+  animation:logoScroll 34s linear infinite;will-change:transform}
+#bg .wall .row.rev{animation-direction:reverse;animation-duration:41s}
+#bg .wall .row.slow{animation-duration:52s}
+#bg .wall img{display:block;height:clamp(36px,7vh,92px);width:auto;
+  filter:grayscale(.35) brightness(1.12) drop-shadow(0 3px 12px rgba(0,0,0,.85));opacity:.9}
+#bg .wall img.sm{height:clamp(26px,4.8vh,64px)}
+@keyframes logoScroll{from{transform:translateX(0)}to{transform:translateX(-50%)}}
+#bg .dark{position:absolute;inset:0;z-index:1;pointer-events:none;
+  background:radial-gradient(76% 72% at 50% 50%,rgba(0,0,0,.90) 0%,rgba(0,0,0,.70) 56%,rgba(0,0,0,.94) 100%),
+             linear-gradient(180deg,rgba(0,0,0,.48),rgba(0,0,0,.18) 30%,rgba(0,0,0,.88))}
+
+/* ---- 选择页 ---- */
+#pick{position:fixed;inset:0;display:flex;flex-direction:column;align-items:center;
+  justify-content:center;padding:2vh 3vw;z-index:5}
+#title{color:#fff;font-size:clamp(20px,3.4vh,44px);font-weight:900;letter-spacing:.14em;
+  text-shadow:0 3px 16px rgba(0,0,0,.9);margin-bottom:.5vh}
+#subtitle{color:#ffd85f;font-size:clamp(11px,1.8vh,21px);font-weight:700;letter-spacing:.1em;
+  text-shadow:0 2px 10px rgba(0,0,0,.9)}
+
+/* 锚点 + 摆动阿蜥（两张卡正中间上方）
+   [v17 2026-11-29 用户] 阿蜥整体重做：不再是 CSS 拼的圆+绳子，改由 #heroLayer 一张
+   全屏 canvas 直接画「游戏本体阿蜥（24 帧 360° 姿态表）+ 游戏同款树桩锚点 + 同款锥形舌头」。
+   #anchorZone 只保留成一个「占位器」，用来给标题和两卡之间撑出悬挂空间；
+   阿蜥/锚点的真实坐标由 dian3_hero.js 读它和卡片的 rect 现算，任何屏都不用手调。 */
+#anchorZone{position:relative;z-index:6;height:30vh;min-height:170px;width:82vw;display:flex;
+  align-items:flex-start;justify-content:center;margin-top:.4vh;flex:none;pointer-events:none}
+/* 阿蜥绘制层：整屏、在卡片之上（阿蜥要压住卡上缘）、不拦事件 */
+/* 注意：这里不要再加 CSS filter/drop-shadow —— 整屏 canvas 每帧都在变，
+   filter 会强制整块 1920×1080 重新做一次高斯，弱 GPU 掉帧。投影改在 canvas 内按脏矩形画。 */
+#heroLayer{position:fixed;inset:0;width:100%;height:100%;z-index:6;pointer-events:none}
+
+/* 两卡 —— v8：放大到 22vw/张，两卡贴近中线，阿蜥摆到极限刚好压到内侧边缘 */
+#cards{display:flex;gap:3vw;width:52vw;flex:none;align-items:flex-start;
+  justify-content:center;margin-top:1.4vh;min-height:0}
+#pick{padding-bottom:2vh}
+.card{position:relative;flex:1;max-width:none;border-radius:12px;overflow:hidden;
+  border:4px solid #33445f;background:#0d1526;cursor:pointer;
+  box-shadow:0 8px 26px rgba(0,0,0,.7);transition:border-color .18s,box-shadow .18s,transform .18s;
+  display:flex;flex-direction:column;height:auto}
+.card.active{border-color:#ff2d2d;box-shadow:0 0 0 3px rgba(255,45,45,.28),0 0 28px rgba(255,45,45,.55);transform:translateY(-2px)}
+/* [v36] 只剩一关未过：那张可选卡常亮红框（不受阿蜥摆动影响），提示空格必定进这一关 */
+.card.solo:not(.done){border-color:#ff2d2d;box-shadow:0 0 0 3px rgba(255,45,45,.28),0 0 28px rgba(255,45,45,.55)}
+/* v8：阿蜥摆到极限「撞上」卡片时的冲击波 */
+.card.hit{animation:cardHit .3s ease-out}
+@keyframes cardHit{
+  0%{box-shadow:0 0 0 0 rgba(255,90,90,.95),0 8px 26px rgba(0,0,0,.7)}
+  100%{box-shadow:0 0 0 24px rgba(255,90,90,0),0 8px 26px rgba(0,0,0,.7)}
+}
+/* [v14] 卡片画面区 = 16:9 横幅（宽度撑满卡片，高度按比例 = 宽*9/16）。
+   两层：.home 静止首页封面（没碰到时）/ .seq 连续帧（碰到时 8fps 轮播）。 */
+.card .frame{position:relative;width:100%;aspect-ratio:16/9;flex:none;overflow:hidden;background:#000}
+.card .frame img{position:absolute;inset:0;width:100%;height:100%;object-fit:cover;opacity:0;transition:none}
+.card .frame img.home{object-fit:cover;opacity:1;z-index:1}
+/* 连续帧只在「阿蜥压在这一侧」时可见（.playing）；另一张卡保持首页封面。
+   原 v14 用通用 img.on 置 1，两张卡会一起轮播 —— 这里改成只认 .playing。 */
+.card .frame img.seq{object-fit:cover;z-index:2}
+.card.playing .frame img.home{opacity:0}
+.card.playing .frame img.seq.on{opacity:1}
+/* [v30 2026-11-30 用户] 右卡预览换成「首页停 2 秒 → 播实机视频 → 再首页 2 秒」无限循环：
+   视频盖在 .home 之上（z-index 2），只有 .on 时才露面，其余时间露出下方静态首页图，
+   所以循环里不会闪黑。muted + playsinline 是 kiosk 无手势自动播放的硬前提（带声会被拒绝）。
+   已过关时整块隐藏，露出灰化首页 + 绿勾（v27 口径）。 */
+.card .frame video.pv{position:absolute;inset:0;width:100%;height:100%;object-fit:cover;
+  z-index:2;opacity:0;transition:opacity .18s linear;pointer-events:none}
+.card .frame video.pv.on{opacity:1}
+.card .cap{padding:.6vh .5vw;background:linear-gradient(180deg,rgba(8,16,30,.2),rgba(8,16,30,.95));
+  color:#fff;text-align:center}
+.card .cap b{display:block;font-size:clamp(10px,1.5vh,20px);font-weight:900;letter-spacing:.05em;
+  text-shadow:0 1px 6px rgba(0,0,0,.9)}
+.card .cap span{display:block;color:#ffd85f;font-size:clamp(7px,.9vh,12px);font-weight:700;margin-top:.15vh}
+.card .badge{position:absolute;left:6px;top:6px;z-index:3;background:#ffd85f;color:#2a1a00;
+  font-weight:900;font-size:clamp(7px,.9vh,11px);padding:2px 7px;border-radius:999px;
+  box-shadow:0 1px 6px rgba(0,0,0,.6)}
+.card.active .badge{background:#ff3b3b;color:#fff}
+
+/* ---- [v27 2026-11-30 用户] 已过关的关卡卡 ----
+   ① 卡面从「动态游戏帧」退回【静态首页图】（.seq 直接不显示，.home 强制可见）；
+   ② 整体压成灰度（只灰画面区和说明条，绿勾保持彩色，所以不能对整个 .card 加 filter —— 页面级 filter
+      会把子元素的绿色一起抽掉，勾就变灰了）；
+   ③ 叠一层绿色勾 + 「已过关」，勾带白描边与绿色外发光，弱 GPU 也不掉帧（纯渐变+阴影，无滤镜）；
+   ④ 视觉上不再是高亮态（.active 的红色边框/上浮全部撤掉），并且不能选（JS 里 choose() 直接拦）。 */
+.card.done{cursor:default;border-color:#2a3344;box-shadow:0 8px 22px rgba(0,0,0,.6)}
+.card.done.active{transform:none;border-color:#2a3344;
+  box-shadow:0 0 0 3px rgba(150,170,200,.1),0 8px 22px rgba(0,0,0,.6)}
+.card.done .frame img.seq{display:none!important}
+.card.done .frame video.pv{display:none!important}
+.card.done .frame img.home{display:block;opacity:1!important;
+  filter:grayscale(1) brightness(.52) contrast(.92)}
+.card.done .cap,.card.done .badge{filter:grayscale(1) brightness(.66);opacity:.9}
+.card.done .doneMask{display:flex}
+.card .doneMask{position:absolute;inset:0;z-index:4;display:none;flex-direction:column;
+  align-items:center;justify-content:center;gap:.7vh;pointer-events:none;
+  background:radial-gradient(120% 92% at 50% 44%,rgba(6,12,20,.28),rgba(6,12,20,.66))}
+.card .doneMask .chk{width:clamp(34px,7.8vh,78px);height:clamp(34px,7.8vh,78px);border-radius:50%;
+  display:flex;align-items:center;justify-content:center;
+  background:linear-gradient(180deg,#4bf09a,#0f8f4c);color:#f2fff8;
+  font-size:clamp(21px,5vh,50px);font-weight:900;line-height:1;
+  border:clamp(2px,0.36vh,4px) solid rgba(255,255,255,.92);
+  box-shadow:0 6px 24px rgba(0,0,0,.62),0 0 0 clamp(4px,0.85vh,11px) rgba(75,240,154,.2),
+    inset 0 -3px 10px rgba(0,0,0,.2)}
+.card .doneMask b{color:#8cf5bb;font-size:clamp(12px,2.1vh,25px);font-weight:900;letter-spacing:.14em;
+  text-shadow:0 2px 10px rgba(0,0,0,.95),0 0 18px rgba(75,240,154,.5)}
+/* 打完了但没通关（三条命用完）：勾换暗金色、文案换「未通关」，一样不可再选，避免现场反复刷同一关 */
+.card.doneFail .doneMask .chk{background:linear-gradient(180deg,#c8a44a,#7d6116);
+  box-shadow:0 6px 24px rgba(0,0,0,.62),0 0 0 clamp(4px,0.85vh,11px) rgba(200,164,74,.16),
+    inset 0 -3px 10px rgba(0,0,0,.22)}
+.card.doneFail .doneMask b{color:#e6cd83;text-shadow:0 2px 10px rgba(0,0,0,.95),0 0 18px rgba(200,164,74,.4)}
+/* 已过关又被按了空格/点了：卡片抖一下，明确「这关不能选了」 */
+.card.locked{animation:cardLocked .42s ease-in-out}
+@keyframes cardLocked{
+  0%,100%{transform:translateX(0)}
+  20%{transform:translateX(-6px)}
+  45%{transform:translateX(6px)}
+  70%{transform:translateX(-3px)}
+}
+
+/* [v17 2026-11-29 用户] 选定瞬间：标题/两卡压暗，视线交给「翻滚跳入关卡中央」的阿蜥 */
+#pick.leaving #cards,#pick.leaving #title,#pick.leaving #subtitle,#pick.leaving #hint{
+  filter:brightness(.40) saturate(.6);transition:filter .42s ease-out}
+#pick.leaving #cards{pointer-events:none}
+
+#hint{color:#cfe0ff;font-size:clamp(11px,1.6vh,19px);font-weight:700;margin-top:2.4vh;
+  letter-spacing:.06em;text-shadow:0 2px 8px rgba(0,0,0,.8)}
+#hint b{color:#ffd85f}
+/* [v27] 提示的两种状态：正常（还没过关）/ 拦住（按了已经过关的卡） */
+#hint.lock{color:#ff9b9b}
+#hint.lock b{color:#ff6b6b}
+#pickCount{color:#9fb4d6;font-size:clamp(10px,1.35vh,16px);font-weight:700;margin-top:.8vh;
+  letter-spacing:.04em;text-shadow:0 2px 8px rgba(0,0,0,.85);min-height:1.2em}
+#pickCount b{color:#ffd85f;font-variant-numeric:tabular-nums}
+
+/* ---- 游戏区（iframe 全屏）----
+   v3：容器常驻 DOM，初始移到屏幕外（不用 display:none），
+   这样九龙 iframe 在后台预加载时量到的是真实 16:9 尺寸，首次装填渲染倍率不会算错。 */
+#game{position:fixed;top:0;left:-200vw;width:100vw;height:100vh;background:#000;z-index:20}
+#game.on{left:0}
+#gameFrame,#preloadFrame{position:absolute;border:0;background:#000;visibility:hidden}
+#gameFrame.show,#preloadFrame.show{visibility:visible}
+/* 前三关：9:16 竖屏画面居中铺满高度，两侧黑底（保持玩法方向，不旋转导致内容横躺）*/
+/* 九龙：本身横屏 16:9，铺满 —— 两者尺寸由 dian3.js 的 layoutIframe() 设置 */
+/* [v66 用户 2026-12-01] 前三关游戏版面上沿那条黑 BAR 取消：
+   原来 #gameBar 铺的是「rgba(5,8,16,.9) → transparent」的 44px 深色渐变，
+   叠在游戏自带的 98px 深色顶栏上，整个画面上沿被压成一条黑带。
+   现在整条底去掉（background:none），关卡名与「返回选择」直接浮在游戏画面上；
+   只有按钮自己保留小胶囊底，免得在亮背景上找不到点击区。 */
+#gameBar{position:absolute;left:0;right:0;top:0;height:44px;display:flex;align-items:center;
+  justify-content:space-between;padding:0 16px;color:#cfe0ff;font-size:14px;font-weight:700;
+  background:none;z-index:2;pointer-events:none}
+/* [v21] 关卡名：前三关游戏自带 98px 顶栏，左上角「头像 + 昵称」已经把位置占满，
+   固定写死 padding 会压住头像 → 改成绝对定位，位置由 dian3.js 按游戏 fitScale/offX/offY
+   算到「昵称正下方」，任何分辨率/黑边都不会重叠。 */
+#gameLabel{position:absolute;left:96px;top:52px;font-size:15px;font-weight:800;letter-spacing:.04em;
+  color:#ffe6a5;text-shadow:0 2px 5px rgba(0,0,0,.85),0 0 2px rgba(0,0,0,.9);white-space:nowrap}
+#gameBar .exit{margin-left:auto}
+#gameBar .exit{pointer-events:auto;cursor:pointer;background:rgba(20,30,50,.8);border:1px solid #445;
+  color:#fff;padding:5px 12px;border-radius:8px}
+/* [v21 2026-11-29 用户] 九龙阶段：左上角那行小字整条去掉 —— 九龙自带「龍 + 九龙救白蛇」品牌条，
+   外壳小字会压在上面重叠。连同这条 44px 的渐变底一起去掉，只留右侧「返回选择」。 */
+#gameBar.l4{background:none}
+#gameBar.l4 #gameLabel{display:none}
+/* [v31 2026-11-30 用户] 「选完关卡还会切回待机画面再进去」的修复配套：
+   加载遮罩原来是 rgba(3,6,12,.9)，会半透明透出下面的待机画面；而且里面只有一行字。
+   现在 ① 底几乎不透明（.975），彻底盖住任何「待机」残影；
+        ② 中间放所选关卡的封面图 + 关卡名，1~2 秒的等引擎期也是品牌画面，不是黑屏。
+   遮罩的撤除时机改到「这一关真的开局」（见 dian3.js 的 waitPreGameReady）。 */
+#loading{position:fixed;inset:0;display:none;align-items:center;justify-content:center;z-index:30;
+  background:radial-gradient(circle at 50% 40%,#101a2e 0%,#05080f 62%,#03050a 100%);color:#ffd85f}
+#loading.on{display:flex}
+/* [v35 2026-11-30 用户] 翻滚期遮罩：选卡瞬间铺上，盖住「阿蜥翻滚的 1s」里可能露出的父页待机视频，
+   但【必须让身后的关卡卡片图片可见】——v34 用全不透明深色渐变把整张选关页盖成黑底，用户明确说不对。
+   现在改成半透明暗化：底下 #pick.leaving 的两卡已有 brightness(.40) 压暗，隔着这层仍清晰可见，
+   既压住待机闪帧、又保住关卡画面。
+   层级 z=5：高于 #pick/两卡视频，低于 heroLayer(6)，翻滚阿蜥照常可见、落点仍对准卡片。
+   startLevel() 铺正式 #loading(z30) 时同步撤掉它。 */
+#rollCover{position:fixed;inset:0;display:none;z-index:5;pointer-events:none;
+  background:radial-gradient(circle at 50% 40%,rgba(4,9,20,.30) 0%,rgba(3,6,14,.42) 62%,rgba(2,4,10,.55) 100%)}
+#rollCover.on{display:block}
+#loading .ldCard{display:flex;flex-direction:column;align-items:center;gap:2.2vh;
+  width:min(56vw,74vh);animation:ldIn .28s ease-out both}
+#loading .ldShot{position:relative;width:100%;aspect-ratio:16/9;border-radius:14px;overflow:hidden;
+  background:#000 center/cover no-repeat;box-shadow:0 18px 48px rgba(0,0,0,.75),0 0 0 2px rgba(255,216,95,.35)}
+#loading .ldShot img{position:absolute;inset:0;width:100%;height:100%;object-fit:cover}
+#loading .ldShot::after{content:'';position:absolute;inset:0;
+  background:linear-gradient(180deg,rgba(4,8,18,0) 45%,rgba(4,8,18,.78))}
+#loading .ldText{font-size:clamp(15px,2.3vh,27px);font-weight:900;letter-spacing:.1em;
+  color:#ffd85f;text-shadow:0 2px 10px rgba(0,0,0,.9)}
+#loading .ldSub{font-size:clamp(11px,1.5vh,17px);font-weight:700;color:#bcd0ee;letter-spacing:.06em;
+  text-shadow:0 2px 8px rgba(0,0,0,.9)}
+#loading .ldBar{width:52%;height:5px;border-radius:99px;background:rgba(255,255,255,.14);overflow:hidden}
+#loading .ldBar i{display:block;height:100%;width:38%;border-radius:99px;
+  background:linear-gradient(90deg,#ffd85f,#ff9d3c);animation:ldSlide 1.05s ease-in-out infinite}
+@keyframes ldIn{from{opacity:0;transform:translateY(10px) scale(.985)}to{opacity:1;transform:none}}
+@keyframes ldSlide{0%{transform:translateX(-100%)}100%{transform:translateX(280%)}}
+
+/* ---- [v11 2026-11-29] 九龙前置穿越动画 ----
+   选右卡后进九龙前，先全屏播 l4_transition.mp4（10.9s），播完再切游戏 iframe。
+   z-index 高于游戏(#game=20)、低于结算(#result=40)。 */
+#warp{position:fixed;inset:0;display:none;z-index:35;background:#000;align-items:center;justify-content:center}
+#warp.on{display:flex}
+#warpVideo{width:100%;height:100%;object-fit:contain;background:#000}
+#warpSkip{position:absolute;right:2vw;bottom:3vh;color:#cfe0ff;opacity:.75;
+  font-size:clamp(11px,1.8vh,20px);font-weight:700;letter-spacing:.08em;pointer-events:none;
+  text-shadow:0 2px 10px rgba(0,0,0,.9)}
+
+/* ---- [v22] 结算页：总分弹窗 → 飞入 500 强榜 ----
+   [v33 2026-11-30 用户] 榜版面恢复杭州店2.0：竖版 9:16 居中面板 + 左右黑底 LOGO 墙。
+   店2.0 的做法：#lbWrap.sides 背景透明，::before 只在中间 9:16 列压暗，两侧完整露出 #bgSides LOGO 墙。
+   3.0 是 iframe 内独立文档，父页 #d3Layer 的 .d3wall 被 iframe 盖住，所以在 #result 内自建
+   同款左右侧栏（.lbSide），榜单面板严格锁 9:16 竖版居中 —— 与店2.0 #lbCard 的几何完全一致。 */
+#result{position:fixed;inset:0;display:none;flex-direction:column;align-items:center;justify-content:flex-end;
+  background:#03070a;z-index:40;color:#fff}
+
+/* ———— [v33] 左右黑底 LOGO 墙（店2.0 #bgSides 精简版：渐变底 + 联名标 + 双向跑马灯 + 左下二维码） ———— */
+#lbSides{position:absolute;inset:0;z-index:0;pointer-events:none;overflow:hidden;--sx-w:calc((100vw - min(100vw,100vh*9/16))/2)}
+#lbSides .sx{position:absolute;top:0;bottom:0;width:var(--sx-w);overflow:hidden}
+#lbSides .sx-l{left:0}
+#lbSides .sx-r{right:0}
+#lbSides .sx>div{position:absolute;inset:0}
+#lbSides .sx-inner{
+  -webkit-mask-image:linear-gradient(90deg,#000 0%,#000 78%,rgba(0,0,0,.72) 92%,rgba(0,0,0,0) 100%);
+          mask-image:linear-gradient(90deg,#000 0%,#000 78%,rgba(0,0,0,.72) 92%,rgba(0,0,0,0) 100%)}
+#lbSides .sx-r .sx-inner{
+  -webkit-mask-image:linear-gradient(270deg,#000 0%,#000 78%,rgba(0,0,0,.72) 92%,rgba(0,0,0,0) 100%);
+          mask-image:linear-gradient(270deg,#000 0%,#000 78%,rgba(0,0,0,.72) 92%,rgba(0,0,0,0) 100%)}
+#lbSides .sx-bg{background:
+  radial-gradient(130% 70% at 50% 0%,rgba(38,112,84,.5),rgba(0,0,0,0) 60%),
+  radial-gradient(130% 70% at 50% 100%,rgba(26,58,116,.42),rgba(0,0,0,0) 58%),
+  linear-gradient(180deg,#061009 0%,#03070a 52%,#050a12 100%)}
+#lbSides .sx-aura i{position:absolute;display:block;width:150%;height:74%;left:-25%;border-radius:50%}
+#lbSides .sx-aura i:nth-child(1){top:-16%;background:radial-gradient(ellipse at 50% 50%,rgba(52,211,153,.15),rgba(52,211,153,0) 64%);animation:auraA 44s ease-in-out infinite alternate}
+#lbSides .sx-aura i:nth-child(2){bottom:-22%;background:radial-gradient(ellipse at 50% 50%,rgba(96,165,250,.12),rgba(96,165,250,0) 66%);animation:auraB 57s ease-in-out infinite alternate}
+@keyframes auraA{from{transform:translate3d(0,-7%,0) scale(1);opacity:.7}to{transform:translate3d(0,9%,0) scale(1.16);opacity:1}}
+@keyframes auraB{from{transform:translate3d(0,7%,0) scale(1.1);opacity:.78}to{transform:translate3d(0,-9%,0) scale(.95);opacity:.46}}
+#lbSides .sx-grain{background:repeating-linear-gradient(114deg,rgba(255,255,255,.04) 0,rgba(255,255,255,.04) 1px,rgba(255,255,255,0) 1px,rgba(255,255,255,0) 8px);opacity:.26}
+#lbSides .sx-l::after,#lbSides .sx-r::after{content:'';position:absolute;inset:0;pointer-events:none}
+#lbSides .sx-l::after{background:linear-gradient(90deg,rgba(0,0,0,.34),rgba(0,0,0,.05) 18%,rgba(0,0,0,0) 52%,rgba(0,0,0,.16))}
+#lbSides .sx-r::after{background:linear-gradient(270deg,rgba(0,0,0,.34),rgba(0,0,0,.05) 18%,rgba(0,0,0,0) 52%,rgba(0,0,0,.16))}
+#lbSides .mq-row{position:absolute;left:0;right:0;height:13.5%;overflow:hidden;
+  -webkit-mask-image:linear-gradient(90deg,rgba(0,0,0,.42),#000 19%,#000 81%,rgba(0,0,0,.42));
+          mask-image:linear-gradient(90deg,rgba(0,0,0,.42),#000 19%,#000 81%,rgba(0,0,0,.42))}
+#lbSides .mq-a{top:14%;height:13%}
+#lbSides .mq-b{top:auto;bottom:14%;height:13%}
+#lbSides .sx-l .mq-b{left:26%}
+#lbSides .mq-track{display:flex;height:100%;width:max-content;animation:mqSlide 31s linear infinite}
+#lbSides .mq-b .mq-track{animation-direction:reverse;animation-duration:39s}
+#lbSides .sx-r .mq-a .mq-track{animation-delay:-8.5s}
+#lbSides .sx-r .mq-b .mq-track{animation-delay:-15.5s}
+@keyframes mqSlide{from{transform:translate3d(0,0,0)}to{transform:translate3d(-50%,0,0)}}
+#lbSides .mq-half{display:flex;align-items:center;height:100%;gap:calc(var(--sx-w) * .22);padding-right:calc(var(--sx-w) * .22)}
+#lbSides .mq-unit{display:flex;align-items:center;flex:0 0 auto;gap:calc(var(--sx-w) * .035)}
+#lbSides .mq-unit img{height:36%;width:auto;max-width:calc(var(--sx-w) * .26);object-fit:contain;opacity:.85}
+#lbSides .mq-unit img[src*="LOGO_axi"]{height:45%;max-width:calc(var(--sx-w) * .325)}
+#lbSides .mq-x{flex:0 0 auto;font-weight:300;font-size:calc(var(--sx-w) * .055);line-height:1;color:rgba(228,250,238,.82)}
+#lbSides .sx-mark{display:flex;flex-direction:column;align-items:center;justify-content:center;
+  gap:calc(var(--sx-w) * .05);top:0;bottom:0}
+#lbSides .sx-mark img{width:34%;height:auto;opacity:.85;animation:markBreath 11s ease-in-out infinite}
+#lbSides .sx-mark img[src*="LOGO_axi"]{width:42.5%}
+#lbSides .sx-mark .mk-x{font-weight:300;line-height:1;font-size:calc(var(--sx-w) * .085);color:rgba(228,250,238,.82);animation:markBreath 11s ease-in-out infinite}
+@keyframes markBreath{0%,100%{opacity:.72;transform:scale(1)}50%{opacity:.88;transform:scale(1.03)}}
+#lbSides .sx-qr{position:absolute;left:max(16px,calc(var(--sx-w) * .055));bottom:4.2%;z-index:2;
+  display:flex;flex-direction:column;align-items:center;gap:calc(var(--sx-w) * .016);pointer-events:none}
+#lbSides .sx-qr img{display:block;width:max(58px,calc(var(--sx-w) * .17));height:auto}
+#lbSides .sx-qr .q-t{font-size:max(10px,calc(var(--sx-w) * .027));line-height:1.15;color:#fff;
+  letter-spacing:.02em;white-space:nowrap;text-shadow:0 1px 5px rgba(0,0,0,.85)}
+
+/* ———— 彩带（杭州店2.0 同款 DOM 粒子层；z-index 高于榜面板 → 压在文字之上；[v33] 只在中间竖版列内） ———— */
+#lbConfetti{position:absolute;z-index:5;overflow:hidden;pointer-events:none;display:none;
+  left:50%;transform:translateX(-50%);width:min(100vw,100vh*9/16);height:100%;top:0;
+  transition:opacity .7s linear}
+#lbConfetti.on{display:block}
+/* [v42] 庆祝收尾：停撒新粒子 + 整层淡出，等淡完才允许回待机 */
+#lbConfetti.fade{opacity:0}
+#lbConfetti i{position:absolute;top:-10vh;display:block;opacity:.95;animation:confFall linear forwards}
+/* [v42] 每片带自己的横向漂移（--dx），落下来有斜度，不像齐刷刷直落 */
+@keyframes confFall{0%{transform:translate(0,-12vh) rotate(0deg)}100%{transform:translate(var(--dx,0px),116vh) rotate(760deg)}}
+
+/* ———— [v33] 榜单：店2.0 #lbCard 同款严格 9:16 竖版居中面板（两侧露 LOGO 墙） ———— */
+#lbBoard{position:absolute;z-index:1;display:none;flex-direction:column;
+  left:50%;top:50%;transform:translate(-50%,-50%);
+  width:min(100vw,100vh*9/16);height:min(100vh,100vw*16/9);
+  align-items:stretch;overflow:hidden;
+  background:linear-gradient(180deg,rgba(56,20,82,.985),rgba(22,10,36,.985));
+  opacity:0;transition:opacity .32s ease}
+#lbBoard.on{display:flex}
+#lbBoard.in{opacity:1}
+/* 标题：店2.0 的两行金字（超级舌500强 / 台湾现场排行榜）。
+   [v33] 面板改回 9:16 竖版（1080 高），字号恢复店2.0 #lbTitle 的「行字号 × 2.3」口径：
+   一屏 25 名 → 行高≈34px → 标题≈78px，与店2.0 竖屏 1920 高时 50×2.3≈115px 等比。 */
+#lbTitle{flex:0 0 auto;text-align:center;font-size:calc(var(--lb-fs,15px) * 2.3);font-weight:900;
+  letter-spacing:.05em;line-height:1.14;padding:.9vh 2vw .8vh;margin:0;
+  background:linear-gradient(180deg,#fff3c4,#ffd85f 55%,#ff9d3c);
+  -webkit-background-clip:text;background-clip:text;color:transparent;
+  filter:drop-shadow(0 3px 12px rgba(255,190,60,.45))}
+#lbViewport{position:relative;flex:1 1 auto;min-height:0;overflow:hidden;background:rgba(0,0,0,.36);
+  border-top:1px solid rgba(255,216,95,.26);border-bottom:1px solid rgba(255,216,95,.26)}
+#lbList{position:absolute;left:0;right:0;top:0;will-change:transform}
+/* 行：店2.0 三栏 grid（名次 4.9em | 头像+昵称 1fr | 分数 3.2em），1px 极淡分隔线 + 隔行底纹 */
+#lbList .lbr{display:grid;
+  grid-template-columns:calc(var(--lb-fs,15px) * 4.9) 1fr calc(var(--lb-fs,15px) * 3.2);
+  align-items:center;column-gap:calc(var(--lb-av,30px) * .22);height:var(--lb-row-h,44px);
+  padding:0 calc(var(--lb-av,30px) * .7);box-sizing:border-box;
+  border-top:1px solid rgba(255,255,255,.05);color:#ded3ee;
+  font-size:var(--lb-fs,15px);font-weight:700;line-height:1}
+#lbList .lbr.alt{background:rgba(255,255,255,.045)}
+#lbList .lbr .rk{min-width:0;display:flex;align-items:center;gap:calc(var(--lb-fs,15px) * .18);
+  text-align:left;font-weight:900;font-variant-numeric:tabular-nums;color:#ffd85f;
+  white-space:nowrap;letter-spacing:0;font-size:var(--lb-fs,15px)}
+#lbList .lbr.top3 .rk{color:#ffe98a}
+#lbList .lbr .rk .ico{flex:none;width:calc(var(--lb-fs,15px) * 1.18);height:calc(var(--lb-fs,15px) * 1.18);
+  display:block;color:#ffd85f}
+#lbList .lbr .rk .ico svg{width:100%;height:100%;display:block;fill:currentColor}
+#lbList .lbr .rk .rkp,#lbList .lbr .rk .rks{font-style:normal;font-size:.66em;font-weight:800;
+  letter-spacing:.5px;opacity:.82}
+#lbList .lbr .rk .rkn{font-weight:900}
+#lbList .lbr .rk .ico.cup.c1{color:#ffd54a}
+#lbList .lbr .rk .ico.cup.c2{color:#dce3ed}
+#lbList .lbr .rk .ico.cup.c3{color:#d08a4a}
+#lbList .lbr .rk .ico.flower{color:#ff5a5a}
+#lbList .lbr .mid{display:flex;align-items:center;justify-content:flex-start;
+  gap:calc(var(--lb-av,30px) * .26);min-width:0;overflow:hidden;box-sizing:border-box;
+  padding-left:calc(var(--lb-fs,15px) * 2)}
+/* 头像：店2.0 口径 1px 金色圆环 + 深紫底（不再是白色内阴影） */
+#lbList .lbr .avz{width:var(--lb-av,30px);height:var(--lb-av,30px);flex:none;border-radius:50%;
+  object-fit:cover;border:1px solid rgba(255,216,95,.55);background:#493a66}
+#lbList .lbr .nmz{min-width:0;text-align:left;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
+#lbList .lbr .scz{min-width:0;text-align:right;font-weight:900;font-variant-numeric:tabular-nums;color:#fff}
+#lbList .lbr.me{background:linear-gradient(90deg,rgba(255,216,95,.04),rgba(255,216,95,.2),rgba(255,216,95,.04))}
+/* 本人行闪光：店2.0 的 lbHit 口径（放大弹一下 + 2px 金框 + 外发光） */
+#lbList .lbr.hit{background:linear-gradient(90deg,rgba(255,190,60,.12),rgba(255,216,95,.5),rgba(255,190,60,.12));
+  box-shadow:inset 0 0 0 2px rgba(255,216,95,.95),0 0 24px rgba(255,190,60,.55);
+  animation:lbHit .6s cubic-bezier(.2,1.5,.4,1) both}
+@keyframes lbHit{0%{transform:scale(1)}55%{transform:scale(1.07)}100%{transform:scale(1.03)}}
+/* 底部：我的名次（金色大字）+ 提示 + 按钮 + 倒计时，与店2.0 #lbFoot 同一套观感 */
+#lbBoard .lbFoot{flex:0 0 auto;display:flex;flex-direction:column;align-items:center;justify-content:flex-end;
+  gap:.7vh;padding:1.1vh 2vw 1.5vh;box-sizing:border-box}
+/* [v45 用户 2026-11-30] 名次文案砍成「第 N 名」后长度只剩 1/4，字号上调一档（1080 屏约 63px，与榜题 60px 相当），
+   否则四个字孤零零挂在榜底显得空。上限 68px 仍小于整屏标题，不会喧宾夺主。 */
+/* [v57] 挑战自己结果文案（名次上方，整块居中逐行排列） */
+/* [v66 用户 2026-12-01 选定方案 F「极简金白」]
+   旧版（v65）每行都套 8 向硬描边 + 红/绿/黄三高饱和色，屏幕上看像旧式艺术字，用户判定「丑」。
+   现在改为：
+     字体 = Noto Sans SC 900 特粗黑（见上方 @font-face，笔画实、不发虚）
+     配色 = 只用两种色 —— 金(#ffd95c 系) + 浅紫白(#d9cdf0)，靠字号与明度分层，不再用多色
+     描边 = 全部去掉，只用柔和深色投影 / 金色外发光
+     ① 恭喜过关(及成功的「恭喜挑战自己成功」) → 金 #ffcf5c
+     ② 但挑战自己最高分失败                  → 浅紫白 #d9cdf0
+     ③ 本次总分 6835 分                      → 标签浅紫白，「数字」金色加大 + 微发光
+     ④ 最高分 7467                           → 暗紫 #9c8fc0（补充信息，压一档）
+     ⑤ 你依旧保持 / 你获得了                  → 浅紫白 #d9cdf0
+     ⑥ 第 N 名                               → 金色超大 + 外发光 */
+#lbChallenge{flex:0 0 auto;display:flex;flex-direction:column;align-items:center;justify-content:center;
+  gap:.16vh;text-align:center;font-family:'NotoSansSC900 D3','Noto Sans SC',system-ui,"PingFang SC","Microsoft YaHei",sans-serif;
+  font-weight:900;line-height:1.16;letter-spacing:.03em;color:#d9cdf0;
+  text-shadow:0 4px 12px rgba(0,0,0,.72);font-synthesis:none;-webkit-font-smoothing:antialiased}
+#lbChallenge[hidden]{display:none}
+/* ① 恭喜过关 / 恭喜挑战自己成功 —— 金色大字 */
+#lbChallenge .head{font-size:clamp(18px,3.35vh,40px);font-weight:900;line-height:1.14;letter-spacing:.03em;
+  color:#ffcf5c;text-shadow:0 4px 12px rgba(0,0,0,.72)}
+/* ② 说明行（但挑战自己最高分失败）—— 浅紫白 */
+#lbChallenge .sub{font-size:clamp(13px,2.0vh,24px);font-weight:900;letter-spacing:.04em;
+  color:#d9cdf0;text-shadow:0 3px 10px rgba(0,0,0,.7)}
+/* ③ 本次总分 —— 标签浅紫白，数字金色加大 */
+#lbChallenge .score{font-size:clamp(16px,2.75vh,33px);font-weight:900;color:#d9cdf0;
+  text-shadow:0 3px 10px rgba(0,0,0,.7)}
+#lbChallenge .score b{font-size:1.42em;font-weight:900;letter-spacing:.02em;color:#ffd95c;
+  font-variant-numeric:tabular-nums;
+  text-shadow:0 0 20px rgba(255,200,60,.45),0 4px 12px rgba(0,0,0,.72)}
+/* ④ 最高分 —— 暗紫，小字 */
+#lbChallenge .best{font-size:clamp(12px,1.9vh,22px);font-weight:900;color:#9c8fc0;
+  text-shadow:0 3px 10px rgba(0,0,0,.62)}
+#lbChallenge .best b{font-size:1.32em;font-weight:900;color:#c3b4e8;font-variant-numeric:tabular-nums}
+/* ⑤ 你依旧保持 / 你获得了 —— 浅紫白小字 */
+#lbChallenge .keep{font-size:clamp(12px,1.9vh,22px);font-weight:900;letter-spacing:.04em;
+  color:#d9cdf0;text-shadow:0 3px 10px rgba(0,0,0,.7)}
+/* ⑥ 第 N 名 —— 金色超大 + 外发光 */
+#lbChallenge .rank{font-size:clamp(28px,6.1vh,72px);font-weight:900;line-height:1.06;letter-spacing:.04em;
+  font-variant-numeric:tabular-nums;color:#ffd95c;margin-top:.06vh;
+  text-shadow:0 0 28px rgba(255,196,0,.55),0 6px 16px rgba(0,0,0,.72)}
+
+/* [v68 用户 2026-12-01] 收尾一致性：没有挑战数据时这里单独挂的「第 N 名 / 暂时没上榜」
+   还是旧版黄色 + 8 向硬描边（就是用户说「丑」的那套），一并换成方案 F：
+   同一款 Noto Sans SC 900、金色 + 柔光，去掉硬描边；未上榜改浅紫白不刺眼。 */
+#lbRank{flex:0 0 auto;font-size:clamp(26px,5.8vh,68px);font-weight:900;letter-spacing:.04em;
+  line-height:1.14;font-variant-numeric:tabular-nums;color:#ffd95c;
+  font-family:'NotoSansSC900 D3','Noto Sans SC',system-ui,"PingFang SC","Microsoft YaHei",sans-serif;
+  font-synthesis:none;-webkit-font-smoothing:antialiased;
+  text-shadow:0 0 28px rgba(255,196,0,.55),0 6px 16px rgba(0,0,0,.72)}
+#lbRank.miss{background:none;-webkit-text-fill-color:#d9cdf0;color:#d9cdf0;filter:none;
+  font-size:clamp(16px,2.8vh,34px);text-shadow:0 3px 10px rgba(0,0,0,.7)}
+#lbBoard .lbNote{font-size:clamp(11px,1.6vh,18px);font-weight:600;letter-spacing:.04em;color:#a894c9}
+/* 窄屏 / 竖屏手机：标题回到店2.0 的「行字号 × 2.3」并允许换行，竖屏一屏 23 名左右 */
+@media (max-width: 620px), (max-aspect-ratio: 3/4) {
+  #lbTitle{font-size:calc(var(--lb-fs,15px) * 2.3);padding:.8vh 3vw .6vh}
+  #lbRank{font-size:clamp(16px,4.4vw,26px)}
+  #lbChallenge{font-size:clamp(12px,2.6vw,18px)}
+  #lbChallenge .head{font-size:clamp(14px,3.0vw,21px)}
+  #lbChallenge .sub{font-size:clamp(11px,2.4vw,16px)}
+  #lbChallenge .score{font-size:clamp(13px,2.9vw,20px)}
+  #lbChallenge .best{font-size:clamp(11px,2.3vw,15px)}
+  #lbChallenge .keep{font-size:clamp(11px,2.3vw,15px)}
+  #lbChallenge .rank{font-size:clamp(18px,5.4vw,34px)}
+}
+/* [v26] 矮屏（手机横屏 ≈844×390）：标题与底部各收一档，把高度让给名单 ——
+   否则一屏只剩 5~6 行、行高被压到 21px，字反而看不清。 */
+@media (orientation: landscape) and (max-height: 560px) {
+  #lbTitle{font-size:clamp(14px,4.6vh,26px);padding:.9vh 2vw .8vh}
+  #lbRank{font-size:clamp(15px,3.6vh,26px)}
+  #lbChallenge{font-size:clamp(11px,2.5vh,16px);gap:.1vh}
+  #lbChallenge .head{font-size:clamp(12px,2.7vh,18px)}
+  #lbChallenge .sub{font-size:clamp(10px,1.9vh,13px)}
+  #lbChallenge .score{font-size:clamp(11px,2.3vh,16px)}
+  #lbChallenge .best{font-size:clamp(10px,1.8vh,13px)}
+  #lbChallenge .keep{font-size:clamp(10px,1.8vh,13px)}
+  #lbChallenge .rank{font-size:clamp(15px,3.9vh,27px);margin-top:.1vh}
+  #lbBoard .lbNote{display:none}
+  #lbBoard .lbFoot{padding:.6vh 2vw .8vh;gap:.3vh}
+  #result .btns{margin-top:.1vh}
+  #result .autoBack{margin-top:0;font-size:clamp(10px,2vh,14px)}
+  #result .again{padding:.5vh 16px;font-size:clamp(12px,2.4vh,16px);box-shadow:0 3px 0 #ab6f2b}
+  #result .backIdle{padding:.5vh 14px;font-size:clamp(11px,2.2vh,15px)}
+}
+
+/* ———— 总分弹窗（两关相加） ———— */
+#totalModal{position:absolute;inset:0;display:none;align-items:center;justify-content:center;z-index:3;
+  background:rgba(4,7,14,.74)}
+#totalModal.on{display:flex}
+#totalModal.out{pointer-events:none}
+#totalModal.out .tmCard{animation:tmOut .46s ease forwards}
+@keyframes tmOut{to{opacity:0;transform:scale(.8) translateY(-8%)}}
+.tmCard{display:flex;flex-direction:column;align-items:center;
+  padding:clamp(14px,2.4vh,32px) clamp(22px,3.6vw,56px) clamp(12px,2vh,26px);
+  border-radius:26px;background:linear-gradient(180deg,rgba(40,26,74,.985),rgba(14,10,26,.985));
+  border:1px solid rgba(255,216,95,.35);
+  box-shadow:0 24px 70px rgba(0,0,0,.7),0 0 0 6px rgba(255,216,95,.06);
+  animation:tmIn .42s cubic-bezier(.2,1.4,.4,1) both}
+@keyframes tmIn{from{opacity:0;transform:scale(.82) translateY(20px)}to{opacity:1;transform:none}}
+.tmTitle{font-size:clamp(19px,3.4vh,42px);font-weight:900;letter-spacing:.08em;
+  background:linear-gradient(180deg,#fff3c4,#ffd85f 55%,#ff9d3c);-webkit-background-clip:text;
+  background-clip:text;color:transparent;filter:drop-shadow(0 3px 12px rgba(255,190,60,.45))}
+.tmSub{margin-top:.5vh;color:#bcd0ee;font-size:clamp(11px,1.7vh,22px);letter-spacing:.2em}
+.tmScore{margin:.2vh 0 .1vh;font-weight:900;line-height:1.04;font-variant-numeric:tabular-nums;
+  font-size:clamp(50px,12.5vh,150px);
+  background:linear-gradient(180deg,#fff6b0,#ffa21f 58%,#f0431b);-webkit-background-clip:text;
+  background-clip:text;-webkit-text-fill-color:transparent;filter:drop-shadow(0 8px 14px rgba(0,0,0,.55))}
+.tmRows{width:min(52vw,640px);min-width:min(320px,72vw);margin-top:.5vh;padding:.7vh 1.5vw;
+  background:rgba(10,18,34,.82);border:1px solid rgba(120,150,200,.28);border-radius:14px}
+.tmRows .row{display:flex;justify-content:space-between;gap:2vw;padding:.6vh 0;
+  font-size:clamp(12px,1.9vh,24px);border-bottom:1px solid rgba(255,255,255,.08)}
+.tmRows .row:last-child{border-bottom:0}
+.tmRows .row b{color:#ffd85f}
+.tmHint{margin-top:.9vh;color:#93a3c8;font-size:clamp(10px,1.5vh,18px);letter-spacing:.1em}
+
+/* ———— 飞入的分数气泡 ———— */
+#flyScore{position:fixed;left:0;top:0;display:none;z-index:60;pointer-events:none;
+  font-weight:900;font-variant-numeric:tabular-nums;white-space:nowrap;line-height:1;
+  font-size:clamp(44px,10vh,130px);color:#ffe27a;
+  text-shadow:0 0 26px rgba(255,190,60,.9),0 6px 20px rgba(0,0,0,.75);
+  transform:translate(-50%,-50%);will-change:transform,opacity}
+#flyScore.on{display:block}
+
+/* ———— 底部按钮 ———— */
+#result .btns{display:flex;gap:2vw;align-items:center;justify-content:center;
+  margin-top:.5vh;opacity:0;transition:opacity .35s ease}
+#result .btns.on{opacity:1}
+#result .again{padding:.9vh 30px;border:none;border-radius:999px;cursor:pointer;
+  background:linear-gradient(#ffeb95,#f1b846);color:#5a3219;font-weight:900;
+  font-size:clamp(14px,2.2vh,26px);box-shadow:0 5px 0 #ab6f2b}
+#result .backIdle{padding:.9vh 26px;border-radius:999px;cursor:pointer;font-weight:900;
+  font-size:clamp(13px,2vh,24px);background:rgba(20,32,54,.92);color:#cfe0ff;border:2px solid #435a7d}
+/* [v23] 自动返回待机倒计时：按钮出现后才淡入，不抢榜单视觉 */
+#result .autoBack{margin-top:.2vh;text-align:center;color:#9fb4d6;letter-spacing:.05em;
+  font-size:clamp(11px,1.6vh,19px);opacity:0;transition:opacity .4s ease;pointer-events:none}
+#result .autoBack.on{opacity:1}
+#result .autoBack b{color:#ffd85f;font-weight:900;font-size:1.25em;font-variant-numeric:tabular-nums}
+
+/* ---- v8 overlay 模式：作为 index.html 待机页上的弹层 ----
+   body.ov 时整页透明，待机画面从底下透出来；点选/选关层只压一层暗罩。 */
+html.ov,body.ov{background:transparent}
+body.ov #bg{display:none}
+#backTop{position:fixed;right:2vw;top:2vh;z-index:9;display:none;cursor:pointer;
+  padding:8px 18px;border-radius:999px;background:rgba(10,18,32,.82);border:1px solid #3d5170;
+  color:#cfe0ff;font-weight:800;font-size:clamp(11px,1.6vh,18px);letter-spacing:.06em}
+body.ov #backTop{display:block}
+body.ov #pick{
+  /* [v9] 父层已经是「纯黑 + Logo」，这里不再叠暗罩，直接透明透出 */
+  background:transparent}
+body.ov #title{text-shadow:0 4px 20px rgba(0,0,0,1),0 0 26px rgba(255,120,60,.35)}
+/* overlay 模式下结算页也不透明，确保 500 强榜可读（[v26] 底色与店2.0 榜单同一套紫黑渐变） */
+body.ov #result{background:radial-gradient(ellipse at 50% 32%,rgba(50,16,72,.8) 0%,rgba(0,0,0,.94) 72%)}
+/* ---- [3.0 v9 2026-11-28] 竖屏手机适配 ----
+   横屏（大屏/桌面）沿用上面的尺寸；竖屏时绳子收短、阿蜥按屏宽缩、
+   两卡改 90vw 并排，保证手机上也能看清封面、阿蜥摆到极限仍压到卡片内缘。 */
+@media (max-aspect-ratio: 1/1) {
+  #pick{padding:1.4vh 4vw 1.6vh;justify-content:center}
+  #title{font-size:clamp(19px,5.4vw,30px);letter-spacing:.08em;margin-bottom:.2vh}
+  #subtitle{font-size:clamp(11px,3.2vw,16px);line-height:1.34;letter-spacing:.03em;margin-top:.5vh;padding:0 2vw}
+  #anchorZone{height:calc(14vh + 20vw);min-height:0;width:100%;margin-top:.6vh}
+  #cards{width:90vw;gap:5vw;margin-top:.8vh}
+  .card{border-width:3px;border-radius:10px}
+  .card .badge{font-size:clamp(10px,2.7vw,13px);padding:2px 8px}
+  .card .cap{padding:.6vh 1.6vw}
+  .card .cap b{font-size:clamp(12px,3.4vw,17px)}
+  .card .cap span{font-size:clamp(9px,2.6vw,13px)}
+  #hint{font-size:clamp(11px,3.1vw,15px);margin-top:1.4vh;padding:0 3vw}
+  #backTop{top:1.4vh;right:2.5vw;font-size:clamp(12px,3.2vw,16px);padding:.6vh 3vw}
+}
+
+/* ---- [3.0 v9 2026-11-28] 手机横屏（矮屏，约 844x390）----
+   手机横着看时宽度够、高度只有 ~390px，原来的 30vh 锚点区 + 38vh 卡会把整屏挤爆，
+   而且 vh 太小导致字体只有十几像素。这里整屏按「矮屏」重排：锚点区收到 28vh，
+   绳子 20vh、阿蜥按 vh 定尺寸，两卡 74vw / 46vh 并排。 */
+@media (orientation: landscape) and (max-height: 560px) {
+  #pick{padding:1vh 2vw 1.2vh;justify-content:center}
+  #title{font-size:clamp(15px,4.4vh,26px);letter-spacing:.1em;margin-bottom:0}
+  #subtitle{font-size:clamp(10px,2.4vh,15px);line-height:1.3;margin-top:.3vh;padding:0 3vw}
+  #anchorZone{height:33vh;min-height:0;width:88vw;margin-top:.4vh}
+  /* 矮屏下阿蜥必须压到卡上缘，否则「碰到」的判定看不出来 */
+  #cards{width:68vw;gap:2.6vw;margin-top:.6vh}
+  .card{border-width:3px;border-radius:10px}
+  .card .badge{font-size:clamp(9px,2.1vh,13px);padding:1px 7px}
+  .card .cap{padding:.4vh 1.2vw}
+  .card .cap b{font-size:clamp(11px,2.6vh,17px)}
+  .card .cap span{font-size:clamp(8px,1.9vh,12px)}
+  #hint{font-size:clamp(10px,2.4vh,15px);margin-top:1vh}
+  #backTop{top:1vh;right:1.6vw;font-size:clamp(11px,2.4vh,15px);padding:.5vh 2.4vw}
+}
+</style>
+</head>
+<body>
+
+<div id="bg">
+  <div class="wall">
+    <div class="row"><img src="logo/LOGO_axi_color.png" alt=""><img class="sm" src="logo/LOGO_open_color.png" alt=""><img src="logo/LOGO_axi_white.png" alt=""><img class="sm" src="logo/LOGO_open_white.png" alt=""><img src="logo/LOGO_axi_color.png" alt=""><img class="sm" src="logo/LOGO_open_color.png" alt=""><img src="logo/LOGO_axi_white.png" alt=""><img class="sm" src="logo/LOGO_open_white.png" alt=""></div>
+    <div class="row rev"><img class="sm" src="logo/LOGO_open_white.png" alt=""><img src="logo/LOGO_axi_color.png" alt=""><img class="sm" src="logo/LOGO_open_color.png" alt=""><img src="logo/LOGO_axi_white.png" alt=""><img class="sm" src="logo/LOGO_open_white.png" alt=""><img src="logo/LOGO_axi_color.png" alt=""><img class="sm" src="logo/LOGO_open_color.png" alt=""><img src="logo/LOGO_axi_white.png" alt=""></div>
+    <div class="row slow"><img src="logo/LOGO_axi_white.png" alt=""><img class="sm" src="logo/LOGO_open_color.png" alt=""><img src="logo/LOGO_axi_color.png" alt=""><img class="sm" src="logo/LOGO_open_white.png" alt=""><img src="logo/LOGO_axi_white.png" alt=""><img class="sm" src="logo/LOGO_open_color.png" alt=""><img src="logo/LOGO_axi_color.png" alt=""><img class="sm" src="logo/LOGO_open_white.png" alt=""></div>
+  </div>
+  <div class="dark"></div>
+</div>
+
+<div id="pick">
+  <div id="title">请选择你要进入的关卡</div>
+  <div id="subtitle">阿蜥摆到左边玩「台湾限定版关卡」，摆到右边玩「九龙救白蛇」</div>
+
+  <div id="anchorZone"></div>
+
+  <div id="cards">
+    <div class="card" id="cardL" data-side="L">
+      <div class="badge">台湾限定版关卡</div>
+      <!-- [v14] home=16:9 首页封面（没碰到时）；seq 由 JS 注入真实横屏游戏画面 8fps 连续帧（碰到时）
+           [v32 2026-11-30 用户] 左卡改成「首页停 2s → 播白娘子片段 → 再首页 2s」无限循环（同右卡口径） -->
+      <div class="frame" id="frameL"><img src="dian3_assets/left/logo.jpg" class="home" alt="超级舌阿蜥">
+        <!-- [v32] 左卡实机预览视频：静音、循环节奏由 dian3.js 控制；muted/playsinline 保证 kiosk 能自动播放 -->
+        <video id="cardVidL" class="pv" muted playsinline preload="auto"
+               src="media/left_card.mp4" aria-hidden="true"></video>
+        <!-- [v27] 已过关遮罩：静态首页图灰化后叠绿勾 + 已过关（文案/颜色由 dian3.js 的 syncCardDone 写） -->
+        <div class="doneMask" data-done="L"><span class="chk">✓</span><b>已过关</b></div>
+      </div>
+      <div class="cap"><b>超级舌阿蜥 · 台湾限定版关卡</b><span>空中荡跃 · 吃道具闯关</span></div>
+    </div>
+    <div class="card" id="cardR" data-side="R">
+      <div class="badge">九龙救白蛇</div>
+      <div class="frame" id="frameR"><img src="dian3_assets/right/f01.png" class="home" alt="九龙救白蛇">
+        <!-- [v30 2026-11-30 用户] 右卡实机预览视频：静音、循环节奏由 dian3.js 控制
+             （首页停 2s → 视频 3s → 再首页 2s），muted/playsinline 保证 kiosk 能自动播放 -->
+        <video id="cardVid" class="pv" muted playsinline preload="auto"
+               src="media/right_card.mp4" aria-hidden="true"></video>
+        <div class="doneMask" data-done="R"><span class="chk">✓</span><b>已过关</b></div>
+      </div>
+      <div class="cap"><b>九龙救白蛇</b><span>选龙蓄力 · 飞出砸塔救人</span></div>
+    </div>
+  </div>
+
+  <div id="hint">阿蜥碰到哪张卡，按 <b>空格</b> 就进哪一关</div>
+  <!-- [v27] 只打完一关就停在这一页时的兜底倒计时：超时按已得分结算上榜并回待机，成绩不丢 -->
+  <div id="pickCount"></div>
+  <div id="backTop">✕ 返回待机</div>
+</div>
+
+<!-- [v17 2026-11-29] 阿蜥绘制层：游戏本体阿蜥（24 帧 360° 姿态表）+ 树桩锚点 + 同款舌头，
+     由 dian3_hero.js 画在这张全屏 canvas 上；在卡片之上、结算/游戏层之下。 -->
+<canvas id="heroLayer" aria-label="阿蜥"></canvas>
+
+<!-- [v31] 关卡加载遮罩：封面图 + 关卡名，盖到这一关真的开局才撤（dian3.js waitPreGameReady） -->
+<div id="rollCover"></div>
+<div id="loading">
+  <div class="ldCard">
+    <div class="ldShot"><img id="ldShot" alt=""></div>
+    <div class="ldText" id="ldText">正在进入关卡…</div>
+    <div class="ldBar"><i></i></div>
+    <div class="ldSub" id="ldSub">阿蜥正在登场，请稍候</div>
+  </div>
+</div>
+
+<!-- [v11] 九龙前置穿越动画：播完才进九龙游戏 -->
+<div id="warp">
+  <!-- [v25] 去掉 muted：影片自带 AAC 音轨，穿越必须有声。是否静音由 dian3.js 按自动播放策略决定 -->
+  <video id="warpVideo" src="media/l4_transition.mp4" playsinline preload="auto"></video>
+  <div id="warpSkip">穿越中… 即将进入九龙救白蛇</div>
+</div>
+
+<div id="game">
+  <div id="gameBar"><span id="gameLabel">关卡进行中</span><span class="exit" id="exitBtn">返回选择 ×</span></div>
+  <iframe id="gameFrame" allow="autoplay; fullscreen"></iframe>
+  <!-- 九龙预加载实例：进选择页即在后台加载 46MB standalone，选中右卡直接切到台前，无需重新解析 -->
+  <iframe id="preloadFrame" allow="autoplay; fullscreen"></iframe>
+</div>
+
+<!-- [v22 2026-11-29 用户] 结算两段式：①两关合计总分单独弹窗 → ②分数飞入 500 强榜
+     [v26 2026-11-30 用户] 榜样式与杭州店2.0 完全一致：满屏深紫面板 + 两行金标题 + 底部名次金大字，
+     上榜瞬间撒彩带（#lbConfetti 压在文字之上）+ 播胜利音效。 -->
+<div id="result">
+  <!-- [v33] 左右黑底 LOGO 墙（店2.0 #bgSides 精简版）：榜单面板锁 9:16 居中后，两侧露出的品牌底图。
+       跑马灯与中央联名标由 dian3.js 的 buildLbSides() 注入，纯 CSS 动画不额外吃解码。 -->
+  <div id="lbSides">
+    <div class="sx sx-l">
+      <div class="sx-bg"></div>
+      <div class="sx-inner">
+        <div class="sx-aura"><i></i><i></i></div>
+        <div class="sx-grain"></div>
+        <div class="sx-mark"></div>
+        <div class="mq-row mq-a"><div class="mq-track"></div></div>
+        <div class="mq-row mq-b"><div class="mq-track"></div></div>
+      </div>
+    </div>
+    <div class="sx sx-r">
+      <div class="sx-bg"></div>
+      <div class="sx-inner">
+        <div class="sx-aura"><i></i><i></i></div>
+        <div class="sx-grain"></div>
+        <div class="sx-mark"></div>
+        <div class="mq-row mq-a"><div class="mq-track"></div></div>
+        <div class="mq-row mq-b"><div class="mq-track"></div></div>
+      </div>
+    </div>
+    <div class="sx-qr">
+      <div class="q-t">手机登入微信小游戏</div>
+      <img src="logo/qr_mini.png" alt="扫码体验小游戏">
+      <div class="q-t">连续三天送皮肤</div>
+    </div>
+  </div>
+  <div id="lbConfetti"></div>
+  <div id="lbBoard">
+    <div id="lbTitle">超级舌500强<br>台湾现场排行榜</div>
+    <div id="lbViewport"><div id="lbList"></div></div>
+    <div class="lbFoot">
+      <!-- [v61 用户 2026-12-01] 结算必须和「过去的自己」比：
+           破纪录 → 恭喜挑战自己成功 / 总分 X 分 / 你获得了第 N 名
+           没破   → 恭喜过关但挑战自己最高分失败 / 本次总分 X 分 / 最高分 X 分 / 你依旧保持第 N 名
+           名次作为最后一行并入本块，此时 #lbRank 隐藏。 -->
+      <div id="lbChallenge" hidden></div>
+      <div id="lbRank">名次计算中…</div>
+      <div class="lbNote" id="lbNote">数据实时更新</div>
+      <!-- [v39 2026-11-30 用户] 删掉结算页「再玩一次 / 返回待机画面」两个按钮：
+           榜单展示完成即本局结束，不再给玩家操作项，3 秒后自动回待机等下一位扫码。
+           原 #resultBtns 容器一并移除；dian3.js 里所有 $('resultBtns') 引用都有 if 保护，删掉不会报错。 -->
+      <div class="autoBack" id="autoBack"><b id="autoBackNum">3</b> 秒后自动返回待机画面 · 等待下一位玩家扫码</div>
+    </div>
+  </div>
+  <div id="totalModal">
+    <div class="tmCard">
+      <div class="tmTitle">全部通关 · 总分</div>
+      <div class="tmSub">两关合计（直接相加）</div>
+      <div class="tmScore" id="grandTotal">0</div>
+      <div class="tmRows" id="resultRows"></div>
+      <div class="tmHint" id="tmHint">分数即将飞入 500 强排行榜…</div>
+    </div>
+  </div>
+  <div id="flyScore">0</div>
+</div>
+
+<!-- [v17] 选关页阿蜥 = 游戏本体素材（360° 姿态表 + 团身翻滚表）Canvas 渲染，须在 dian3.js 之前挂载 -->
+<script src="dian3_hero.js?v=3"></script>
+<script src="dian3.js?v=67"></script>
+</body>
+</html>

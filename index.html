@@ -3,7 +3,18 @@
 <head data-page-node-id="ZsaJgae6OafVWyeifHlEOq">
 <meta charset="utf-8" data-page-node-id="XgkKSCYc0CvaPan4omISZZ">
 <meta name="viewport" content="width=device-width,initial-scale=1,maximum-scale=1,user-scalable=no,viewport-fit=cover" data-page-node-id="Pd86aZAsVDQrlwwSFY1dAE">
-<title>超级舌阿蜥 · 台湾线下体验版</title>
+<title>台湾店3.0 · 超级舌阿蜥（双关卡版）</title>
+<meta name="description" content="台湾店3.0 · 超级舌阿蜥双关卡版：扫码免费体验，台湾限定版关卡与九龙救白蛇任选，玩完进现场 500 强榜。">
+<meta name="application-name" content="台湾店3.0">
+<meta name="apple-mobile-web-app-title" content="台湾店3.0">
+<meta property="og:title" content="台湾店3.0 · 超级舌阿蜥（双关卡版）">
+<meta property="og:site_name" content="台湾店3.0">
+<meta property="og:description" content="扫码免费体验 · 台湾限定版关卡 / 九龙救白蛇 任选 · 现场 500 强榜">
+<script>
+/* [台湾店3.0 v5] 顶层访问保持店2.0 原待机画面（视频 + 二维码），不再直接跳选关页。
+   顾客扫码并在手机上确认、按一下按钮后 → __kioskAfterQrClosed 里跳 dian3.html 选关页。
+   iframe 带 ?dian3=1 加载本页时照常作为前三关游戏运行（含 skipgate 免扫码模式）。 */
+</script>
 <script>
 /* [v37 自愈入口] 现场浏览器若残留旧 Service Worker / 旧缓存（表现为：待机视频不出来、
    进游戏卡在「阿蜥暖身中 100%」、刷新多少次都不恢复），用带 &fresh=1 的链接打开一次即可：
@@ -265,6 +276,52 @@
     font-family:'DouyinSans QR';
     src:url('assets/fonts/douyin-sans-qr.woff2') format('woff2');
     font-weight:400;font-style:normal;font-display:swap;}
+  /* [2026-11-28 用户要求] 中央扫码二维码（#gateQr）上方两行卖点字：
+     字体改用「站酷庆科黄油体」ZCOOL QingKe HuangYou（SIL OFL 1.1，圆润卡通、潮流海报感，ttf 480KB）。
+     贴纸质感 = 底层 ::before 白描边 + 深琥珀外框，上层 .fill 渐变（双层避免描边盖住渐变）。
+     [v66 用户 2026-12-01] 渐变色由「红→橘」改为「绿→黄」。 */
+  /* [2026-11-28 用户选定方案 I] 字体改 Noto Sans SC 900（现代特粗黑，OFL），5 个 woff2 子集共 144KB */
+  @font-face{font-family:'NotoSansSC900 QR';src:url('assets/fonts/noto900-1.woff2') format('woff2');font-weight:900;font-style:normal;font-display:swap;unicode-range:U+7e, U+2026, U+4e03, U+4e25, U+4e30, U+4e34, U+4e45, U+4e5d, U+4e89, U+4eae, U+4ed8, U+4f11, U+4f19, U+4f24, U+4f34, U+4f59, U+4f73, U+4f9d, U+4fb5, U+5047, U+505c, U+5170, U+519c, U+51cf, U+5267, U+5356, U+5374, U+5382, U+538b, U+53e6, U+5426, U+542b, U+542f, U+5462, U+5473, U+554a, U+5566, U+5708, U+571f, U+5757, U+57df, U+57f9, U+5802, U+590f, U+591c, U+591f, U+592b, U+5965, U+5979, U+5a01, U+5a5a, U+5b63, U+5b69, U+5b81, U+5ba1, U+5ba3, U+5c3c, U+5c42, U+5c81, U+5de7, U+5dee, U+5e0c, U+5e10, U+5e55, U+5e86, U+5e8f, U+5ea7, U+5f02, U+5f52, U+5f81, U+5ff5, U+60ca, U+60e0, U+6279, U+62c5, U+62ff, U+63cf, U+6444, U+64cd, U+653b, U+65bd, U+65e9, U+665a, U+66b4, U+66fe, U+6728, U+6742, U+677e, U+67b6, U+680f, U+68a6, U+68c0, U+699c, U+6b4c, U+6b66, U+6b7b, U+6bcd, U+6bdb, U+6c38, U+6c47, U+6c49, U+6cb3, U+6cb9, U+6ce2, U+6d32, U+6d3e, U+6d4f, U+6e56, U+6fc0, U+7075, U+7206, U+725b, U+72c2, U+73ed, U+7565, U+7591, U+7597, U+75c5, U+76ae, U+76d1, U+76df, U+7834, U+7968, U+7981, U+79c0, U+7a7f, U+7a81, U+7ae5, U+7b14, U+7c89, U+7d27, U+7eaf, U+7eb3, U+7eb8, U+7ec7, U+7ee7, U+7eff, U+7f57, U+7ffb, U+805a, U+80a1, U+822c, U+82cf, U+82e5, U+8363, U+836f, U+84dd, U+878d, U+8840, U+8857, U+8863, U+8865, U+8b66, U+8bb2, U+8bda, U+8c01, U+8c08, U+8c46, U+8d1f, U+8d35, U+8d5b, U+8d5e, U+8da3, U+8ddf, U+8f93, U+8fdd, U+8ff0, U+8ff7, U+8ffd, U+9000, U+9047, U+9152, U+949f, U+94c1, U+94f6, U+9646, U+9648, U+9669, U+969c, U+96ea, U+97e9, U+987b, U+987e, U+989d, U+9970, U+9986, U+9c7c, U+9c9c;}
+  @font-face{font-family:'NotoSansSC900 QR';src:url('assets/fonts/noto900-2.woff2') format('woff2');font-weight:900;font-style:normal;font-display:swap;unicode-range:U+25, U+4e14, U+4e1d, U+4e3d, U+4e49, U+4e60, U+4e9a, U+4eb2, U+4ec5, U+4efd, U+4f3c, U+4f4f, U+4f8b, U+4fbf, U+5019, U+5145, U+514b, U+516b, U+516d, U+5174, U+5178, U+517b, U+5199, U+519b, U+51b3, U+51b5, U+5207, U+5212, U+5219, U+521d, U+52bf, U+533b, U+5343, U+5347, U+534a, U+536b, U+5370, U+53e4, U+53f2, U+5403, U+542c, U+547d, U+54a8, U+54cd, U+54ea, U+552e, U+56f4, U+5747, U+575b, U+5883, U+589e, U+5931, U+5947, U+5956-5957, U+5a92, U+5b83, U+5ba4, U+5bb3, U+5bcc, U+5c14, U+5c1a, U+5c3d, U+5c40, U+5c45, U+5c5e, U+5df4, U+5e72, U+5e95, U+5f80, U+5f85, U+5fb7, U+5fd7, U+601d, U+626b, U+627f, U+62c9, U+62cd, U+6309, U+63a7, U+6545, U+65ad, U+65af, U+65c5, U+666e, U+667a, U+670b, U+671b, U+674e, U+677f, U+6781, U+6790, U+6797, U+6821, U+6838-6839, U+697c, U+6b27, U+6b62, U+6bb5, U+6c7d, U+6c99, U+6d4b, U+6d4e, U+6d6a, U+6e29, U+6e2f, U+6ee1, U+6f14, U+6f2b, U+72b6, U+72ec, U+7387, U+7533, U+753b, U+76ca, U+76d8, U+7701, U+773c, U+77ed, U+77f3, U+7814, U+793c, U+79bb, U+79c1, U+79d8, U+79ef, U+79fb, U+7a76, U+7b11, U+7b54, U+7b56, U+7b97, U+7bc7, U+7c73, U+7d20, U+7eaa, U+7ec8, U+7edd, U+7eed, U+7efc, U+7fa4, U+804c, U+8058, U+80cc, U+8111, U+817e, U+826f, U+8303, U+843d, U+89c9, U+89d2, U+8ba2, U+8bbf, U+8bc9, U+8bcd, U+8be6, U+8c22, U+8c61, U+8d22, U+8d26-8d27, U+8d8a, U+8f6f, U+8f7b, U+8f83, U+8f91, U+8fb9, U+8fd4, U+8fdc, U+9002, U+94b1, U+9519, U+95ed, U+961f, U+9632-9633, U+963f, U+968f-9690, U+96be, U+9876, U+9884, U+98de, U+9988, U+9999, U+9ec4, U+ff1b;}
+  @font-face{font-family:'NotoSansSC900 QR';src:url('assets/fonts/noto900-3.woff2') format('woff2');font-weight:900;font-style:normal;font-display:swap;unicode-range:U+2b, U+40, U+3000, U+300a-300b, U+4e16, U+4e66, U+4e70, U+4e91-4e92, U+4e94, U+4e9b, U+4ec0, U+4eca, U+4f01, U+4f17-4f18, U+4f46, U+4f4e, U+4f9b, U+4fee, U+503c, U+5065, U+50cf, U+513f, U+5148, U+518d, U+51c6, U+51e0, U+5217, U+529e-529f, U+5341, U+534f, U+5361, U+5386, U+53c2, U+53c8, U+53cc, U+53d7-53d8, U+53ea, U+5404, U+5411, U+5417, U+5427, U+5468, U+559c, U+5668, U+56e0, U+56e2, U+56ed, U+5740, U+57fa, U+58eb, U+5904, U+592a, U+59cb, U+5a31, U+5b58, U+5b9d, U+5bc6, U+5c71, U+5dde, U+5df1, U+5e08, U+5e26, U+5e2e, U+5e93, U+5e97, U+5eb7, U+5f15, U+5f20, U+5f3a, U+5f62, U+5f69, U+5f88, U+5f8b, U+5fc5, U+600e, U+620f, U+6218, U+623f, U+627e, U+628a, U+62a4, U+62db, U+62e9, U+6307, U+6362, U+636e, U+64ad, U+6539, U+653f, U+6548, U+6574, U+6613, U+6625, U+663e, U+666f, U+672a, U+6750, U+6784, U+6a21, U+6b3e, U+6b65, U+6bcf, U+6c11, U+6c5f, U+6df1, U+706b, U+7167, U+724c, U+738b, U+73a9, U+73af, U+7403, U+7537, U+754c, U+7559, U+767d, U+7740, U+786e, U+795e, U+798f, U+79f0, U+7aef, U+7b7e, U+7bb1, U+7ea2, U+7ea6, U+7ec4, U+7ec6, U+7ecd, U+7edc, U+7ef4, U+8003, U+80b2, U+81f3-81f4, U+822a, U+827a, U+82f1, U+83b7, U+8425, U+89c2, U+89c8, U+8ba9, U+8bb8, U+8bc6, U+8bd5, U+8be2, U+8be5, U+8bed, U+8c03, U+8d23, U+8d2d, U+8d34, U+8d70, U+8db3, U+8fbe, U+8fce, U+8fd1, U+8fde, U+9001, U+901f-9020, U+90a3, U+914d, U+91c7, U+94fe, U+9500, U+952e, U+9605, U+9645, U+9662, U+9664, U+9700, U+9752, U+975e, U+97f3, U+9879, U+9886, U+98df, U+9a6c, U+9a8c, U+9ed1, U+9f99;}
+  @font-face{font-family:'NotoSansSC900 QR';src:url('assets/fonts/noto900-4.woff2') format('woff2');font-weight:900;font-style:normal;font-display:swap;unicode-range:U+4e, U+201c-201d, U+3010-3011, U+4e07, U+4e1c, U+4e24, U+4e3e, U+4e48, U+4e50, U+4e5f, U+4e8b-4e8c, U+4ea4, U+4eab-4eac, U+4ecb, U+4ece, U+4ed6, U+4ee3, U+4ef6-4ef7, U+4efb, U+4f20, U+4f55, U+4f7f, U+4fdd, U+505a, U+5143, U+5149, U+514d, U+5171, U+5177, U+518c, U+51fb, U+521b, U+5229, U+522b, U+52a9, U+5305, U+5317, U+534e, U+5355, U+5357, U+535a, U+5373, U+539f, U+53bb, U+53ca, U+53cd, U+53d6, U+53e3, U+53f0, U+5458, U+5546, U+56db, U+573a, U+578b, U+57ce, U+58f0, U+590d, U+5934, U+5973, U+5b57, U+5b8c, U+5b98, U+5bb9, U+5bfc, U+5c06, U+5c11, U+5c31, U+5c55, U+5df2, U+5e03, U+5e38, U+5e76, U+5e94, U+5efa, U+5f71, U+5f97, U+5feb, U+6001, U+603b, U+60f3, U+611f, U+6216, U+624d, U+6253, U+6295, U+6301, U+6392, U+641c, U+652f, U+653e, U+6559, U+6599, U+661f, U+671f, U+672f, U+6761, U+67e5, U+6807, U+6837, U+683c, U+6848, U+6b22, U+6b64, U+6bd4, U+6c14, U+6c34, U+6c42, U+6ca1, U+6d41, U+6d77, U+6d88, U+6e05, U+6e38, U+6e90, U+7136, U+7231, U+7531, U+767e, U+76ee, U+76f4, U+771f, U+7801, U+793a, U+79cd, U+7a0b, U+7a7a, U+7acb, U+7ae0, U+7b2c, U+7b80, U+7ba1, U+7cbe, U+7d22, U+7ea7, U+7ed3, U+7ed9, U+7edf, U+7f16, U+7f6e, U+8001, U+800c, U+8272, U+8282, U+82b1, U+8350, U+88ab, U+88c5, U+897f, U+89c1, U+89c4, U+89e3, U+8a00, U+8ba1, U+8ba4, U+8bae-8bb0, U+8bbe, U+8bc1, U+8bc4, U+8bfb, U+8d28, U+8d39, U+8d77, U+8d85, U+8def, U+8eab, U+8f66, U+8f6c, U+8f7d, U+8fd0, U+9009, U+90ae, U+90fd, U+91cc-91cd, U+91cf, U+95fb, U+9650, U+96c6, U+9891, U+98ce, U+ff1f;}
+  @font-face{font-family:'NotoSansSC900 QR';src:url('assets/fonts/noto900-5.woff2') format('woff2');font-weight:900;font-style:normal;font-display:swap;unicode-range:U+d, U+3e, U+5f, U+7c, U+a0, U+a9, U+4e09-4e0b, U+4e0d-4e0e, U+4e13, U+4e1a, U+4e2a, U+4e3a-4e3b, U+4e4b, U+4e86, U+4e8e, U+4ea7, U+4eba, U+4ee4-4ee5, U+4eec, U+4f1a, U+4f4d, U+4f53, U+4f5c, U+4f60, U+4fe1, U+5165, U+5168, U+516c, U+5173, U+5176, U+5185, U+51fa, U+5206, U+5230, U+5236, U+524d, U+529b, U+52a0-52a1, U+52a8, U+5316, U+533a, U+53cb, U+53d1, U+53ef, U+53f7-53f8, U+5408, U+540c-540e, U+544a, U+548c, U+54c1, U+56de, U+56fd-56fe, U+5728, U+5730, U+5907, U+5916, U+591a, U+5927, U+5929, U+597d, U+5982, U+5b50, U+5b66, U+5b89, U+5b9a, U+5b9e, U+5ba2, U+5bb6, U+5bf9, U+5c0f, U+5de5, U+5e02, U+5e73-5e74, U+5e7f, U+5ea6, U+5f00, U+5f0f, U+5f53, U+5f55, U+5fae, U+5fc3, U+6027, U+606f, U+60a8, U+60c5, U+610f, U+6210-6211, U+6237, U+6240, U+624b, U+6280, U+62a5, U+63a5, U+63a8, U+63d0, U+6536, U+6570, U+6587, U+65b9, U+65e0, U+65f6, U+660e, U+662d, U+662f, U+66f4, U+6700, U+670d, U+672c, U+673a, U+6743, U+6765, U+679c, U+682a, U+6b21, U+6b63, U+6cbb, U+6cd5, U+6ce8, U+6d3b, U+70ed, U+7247-7248, U+7269, U+7279, U+73b0, U+7406, U+751f, U+7528, U+7535, U+767b, U+76f8, U+770b, U+77e5, U+793e, U+79d1, U+7ad9, U+7b49, U+7c7b, U+7cfb, U+7ebf, U+7ecf, U+7f8e, U+8005, U+8054, U+80fd, U+81ea, U+85cf, U+884c, U+8868, U+8981, U+89c6, U+8bba, U+8bdd, U+8bf4, U+8bf7, U+8d44, U+8fc7, U+8fd8-8fd9, U+8fdb, U+901a, U+9053, U+90e8, U+91d1, U+957f, U+95e8, U+95ee, U+95f4, U+9762, U+9875, U+9898, U+9996, U+9ad8, U+ff01, U+ff08-ff09;}
+  #gate .slogan{order:-1;font-family:'NotoSansSC900 QR','Noto Sans SC',system-ui,"Microsoft YaHei",sans-serif;
+    font-weight:900;text-align:center;white-space:nowrap;
+    font-size:clamp(20px,3vw,40px);line-height:1.12;letter-spacing:.05em;
+    font-synthesis:none;-webkit-font-smoothing:antialiased;
+    filter:drop-shadow(0 4px 5px rgba(0,0,0,.6));}
+  #gate .slogan .ln{position:relative;display:block;}
+  /* [v69 用户 2026-12-01] 卖点字「颜色太淡」→「下面的黄发棕」→ 定版「全绿 · 底部最亮」：
+     第一版按「浓绿→中黄」做，黄色段在暗底上被 4px 深琥珀描边(#4a3300)映成了棕色，黄绿交界还发脏。
+     现在全绿同族（阿蜥主体采样 #5eba5a），只靠明度分层，一点黄都不留：
+       第一行「微信爆款小游戏」= 深绿段 #12743a → #22983a（明度 25%→40%，做背景音）
+       第二行「限时扫码免费体验」= 中绿 → 亮绿 #57c93e → #a8ee5e（明度 55%→67%，做行动指令）
+     底部最亮是有意的：第二行是「扫码」这个动作的落点，视觉重心压在它身上。
+     描边同步从深琥珀改深墨绿 #0d2a16 —— 暖色描边 + 冷色字是棕色感的主要来源。 */
+  #gate .slogan .ln::before{content:attr(data-text);position:absolute;left:0;right:0;top:0;z-index:1;
+    color:#fff;
+    text-shadow:
+      -2px -2px 0 #fff,2px -2px 0 #fff,-2px 2px 0 #fff,2px 2px 0 #fff,
+      0 -2px 0 #fff,0 2px 0 #fff,-2px 0 0 #fff,2px 0 0 #fff,
+      -4px -4px 0 #0d2a16,4px -4px 0 #0d2a16,-4px 4px 0 #0d2a16,4px 4px 0 #0d2a16,
+      0 -4px 0 #0d2a16,0 4px 0 #0d2a16,-4px 0 0 #0d2a16,4px 0 0 #0d2a16;}
+  #gate .slogan .fill{position:relative;z-index:2;
+    -webkit-background-clip:text;background-clip:text;color:transparent;-webkit-text-fill-color:transparent;}
+  /* 注意：这里必须用 background-image 而不是 background 简写——
+     简写会把上面继承下来的 background-clip:text 重置回 border-box，
+     渐变就铺满整个盒子、把字盖成一块色条（v69 第一版就踩了这个坑）。
+
+     连续渐层的做法：每行各画一条【两倍行高】的渐变（background-size:100% 200%），
+     第一行只取上半段、第二行只取下半段（background-position 0 0 / 0 100%）。
+     两行等高等宽，拼起来就是一条从顶到底的 亮绿 → 浓绿，中间没有接缝色差。
+     只给单行设置 0~100% 的渐变是错的：字形只占行盒中段，看到的永远是那条渐变的中段颜色。 */
+  #gate .slogan .fill{background-repeat:no-repeat;background-size:100% 200%;
+    background-image:linear-gradient(180deg,#12743a 0%,#22983a 32%,#57c93e 68%,#a8ee5e 100%);}
+  #gate .slogan .ln:nth-child(1) .fill{background-position:0 0;}
+  #gate .slogan .ln:nth-child(2) .fill{background-position:0 100%;}
+  /* dock 小窗模式（右下角小二维码）不显示大字，避免遮挡 */
+  #gateWrap.dock #gate .slogan{display:none !important;}
   #bgSides .sx-qr .q-t{font-family:'DouyinSans QR','抖音美好体',system-ui,-apple-system,"PingFang SC","Microsoft YaHei",sans-serif;
     font-weight:400;font-size:max(10px,calc(var(--sx-w) * .027));line-height:1.15;
     color:#fff;letter-spacing:.02em;white-space:nowrap;
@@ -323,7 +380,7 @@
   body.kiosk-playing #bgSides{display:none!important;}
   #bgSideStatic{position:fixed;inset:0;z-index:4;pointer-events:none;display:none;
     overflow:hidden;}
-  body.kiosk-playing #bgSideStatic{display:block;}
+  body.kiosk-playing #bgSideStatic{display:none;}   /* [HZ-LANDSCAPE] 真横屏：对局不再有左右竖屏黑边/LOGO墙，画布自身铺满 16:9 */
   /* 条宽不依赖 --sx-w（对局中该变量可能为空）——直接按视口公式算：
      竖版画面宽 = 100vh × 0.5628（1216/2160 实测），左右条 = (100vw − 竖版宽)/2，
      与游戏画布留黑边严丝合缝；窗口任意尺寸下自动成立。 */
@@ -429,6 +486,26 @@
   html.big #gateWrap:not(.hidden){touch-action:none;}
   #gate.hidden{display:none;}
   #gateWrap.hidden{display:none;}
+  /* —— [3.0 v10 2026-11-29 用户] 待机画面 = 杭州店2.0 原样 ——
+     用户要求：待机画面恢复正常，去掉 v9 那个「▶ 立即开始」大圆按钮，
+     中间换回原来的「游戏启动二维码」；整体待机与店2.0 完全一致（待机视频 + 启动码 + 黄字提示），
+     唯一的差别只是二维码上方多两行卖点字（#gate .slogan，店2.0 已有同一套）。
+     ① 手机/预览模式不再隐藏二维码、也不再插圆按钮 → 与电脑同一套画面、同一套出码流程；
+     ② 门禁层不吃点击（pointer-events:none）：手机点屏幕任意位置 = 空格 = 浮出双卡选关层，
+        右上角「开始游戏」按钮同样可点，两条入口都还在。 */
+  html.ph #gateWrap{pointer-events:none;}
+  /* 手机屏高矮差异大：码按 dvh 收一档（横屏 390 高也不会缩成小方块），两行字同步放大一点 */
+  html.ph #gate .qr{width:min(30vw,26dvh,190px);height:min(30vw,26dvh,190px);}
+  html.ph #gate .slogan{font-size:clamp(22px,6.2vw,40px);line-height:1.16;}
+  html.ph #gateHint{font-size:clamp(12px,3.4vw,18px);}
+  @media (orientation: landscape) and (max-height: 560px) {
+    html.ph #gate .slogan{font-size:clamp(17px,7vh,30px);line-height:1.18;}
+    html.ph #gateHint{font-size:clamp(11px,2.6vh,16px);}
+  }
+  /* 二维码容器里的真实码图（大屏专属码 / 手机端门店启动码共用）：铺满白底卡片、不裁不糊 */
+  #gate .qr img{display:block;width:100%;height:100%;object-fit:contain;border-radius:10px;background:#fff;}
+  #gate .qr .qr-loading{display:flex;align-items:center;justify-content:center;width:100%;height:100%;
+    color:#666;font-weight:700;font-size:clamp(11px,2.6vw,14px);}
   /* —— [v22] 扫码成功中央大字：云端 confirmed 后二维码自动隐藏，这两行字出现 —— */
   #scanOk{position:fixed;inset:0;z-index:98;display:flex;flex-direction:column;align-items:center;
     justify-content:center;gap:2dvh;pointer-events:none;font-family:system-ui,sans-serif;}
@@ -878,6 +955,30 @@
   #mapIO button{pointer-events:auto;padding:8px 12px;border-radius:10px;border:2px solid #ffd95c;background:rgba(5,14,24,.82);
     color:#ffd95c;font-weight:700;font-size:13px;cursor:pointer;}
   #mapIO button:active{transform:scale(.96);}
+  /* [3.0 v8] 选关弹层：不跳页，直接把 dian3.html?overlay=1 盖在待机画面上。
+     z-index 120 = 高于门禁码(100)、低于结算/榜单(140)。
+     背景 = 待机海报静帧 + 暗罩（待机视频此时已 __gmHideVideo 停掉）
+     → 视觉上就是「两卡从待机画面上浮出来」。 */
+  /* [v14 2026-11-29 用户要求] 选关弹层背景 = 黑底 + 动态 LOGO 墙（静态羽化 logo 已移除）。 */
+  #d3Layer{position:fixed;inset:0;z-index:120;display:none;background:#000}
+  #d3Layer.on{display:block}
+  /* [v14 2026-11-29 用户要求] 选关弹层背景 = 黑底 + 动态 LOGO 墙（三行跑马灯无限滚动）。
+     中心压暗保证标题/两卡可读，四周透出滚动品牌 LOGO。替代 v9 的纯黑+静态羽化 logo。 */
+  #d3Layer .d3wall{position:absolute;inset:-6vh -12vw;z-index:0;pointer-events:none;
+    display:flex;flex-direction:column;justify-content:center;gap:8vh;
+    transform:rotate(-3deg);opacity:.5}
+  #d3Layer .d3wall .row{display:flex;align-items:center;gap:7vw;width:max-content;
+    animation:d3LogoScroll 34s linear infinite;will-change:transform}
+  #d3Layer .d3wall .row.rev{animation-direction:reverse;animation-duration:41s}
+  #d3Layer .d3wall .row.slow{animation-duration:52s}
+  #d3Layer .d3wall img{display:block;height:clamp(36px,7vh,92px);width:auto;
+    filter:grayscale(.35) brightness(1.12) drop-shadow(0 3px 12px rgba(0,0,0,.85));opacity:.9}
+  #d3Layer .d3wall img.sm{height:clamp(26px,4.8vh,64px)}
+  @keyframes d3LogoScroll{from{transform:translateX(0)}to{transform:translateX(-50%)}}
+  #d3Layer::before{content:'';position:absolute;inset:0;z-index:1;pointer-events:none;
+    background:radial-gradient(76% 72% at 50% 50%,rgba(0,0,0,.90) 0%,rgba(0,0,0,.70) 56%,rgba(0,0,0,.94) 100%),
+      linear-gradient(180deg,rgba(0,0,0,.48),rgba(0,0,0,.18) 30%,rgba(0,0,0,.88))}
+  #d3Layer>iframe{position:relative;z-index:2;display:block;width:100%;height:100%;border:0;background:transparent}
 </style>
 
 <!-- 大屏背景视频（?screen=1）：轮播 intro-video 待机片，等待扫码时铺满屏幕。
@@ -903,6 +1004,9 @@
   <video class="bgv" muted playsinline preload="none" loop data-mode="logo" data-page-node-id="FRfgr49YGZZf6xdfGObH0f"><source src="intro-video/竖版实机画面_h264.mp4?v=66b860e39d" type="video/mp4" data-page-node-id="7SNMNsjqYf8XVtK5JNPv4j"></video>
   <video class="bgv" muted playsinline preload="none" loop data-mode="full" data-page-node-id="3VsNqGbkBsZ6uC5aN6Znaj"><source src="intro-video/阿蜥手帐游记.mp4?v=b4d9b37090" type="video/mp4" data-page-node-id="UCNaToTMxExdQFosR70Mk4"></video>
   <video class="bgv" muted playsinline preload="none" loop data-mode="logo" data-page-node-id="RnXcEYUn07rspiCbXJMz1I"><source src="intro-video/杭州现场待机画面.mp4?v=afbb7345ee" type="video/mp4" data-page-node-id="30lTmnYpxAegviEtRKAj5T"></video>
+  <!-- [2026-11-26] 新增待机片「阿蜥比心」（1080×1920 竖版 → data-mode=logo，左右黑区铺动态 LOGO 墙）-->
+  <!-- [2026-11-26 用户需求] 比心段不自动出二维码（同舞蹈段 data-parkqr=1：收码不销毁，按按钮立即重弹） -->
+  <video class="bgv" muted playsinline preload="none" loop data-mode="logo" data-parkqr="1"><source src="intro-video/阿蜥比心.mp4?v=985563158b" type="video/mp4"></video>
   <video class="bgv" muted playsinline preload="none" loop data-mode="full" data-page-node-id="SfqAzkS0AiNoSViftzsPqX"><source src="intro-video/阿蜥古风背景.mp4?v=0ebd4d9805" type="video/mp4" data-page-node-id="Es2baC4S8T9nBgsVPa52Gk"></video>
   <!-- [v20] 舞蹈段不再标 data-parkqr="1"：启动码改成右下角 95px 小码后已经不会挡画面，
        用户要求这一段也照样在右下角出码，四个全屏待机段行为统一。
@@ -999,6 +1103,11 @@
   <div id="gate" class="hidden" data-page-node-id="syhirZZBhH929dO1uASQTU">
     <!-- [v54] 二维码上方单行提示（不再用居中大字，避免被二维码卡片遮挡） -->
     <div class="ghead" id="gateHead" data-page-node-id="Zrpdnp1yKMXDVH3cw3wJfK">请用微信扫一扫启动游戏</div>
+    <!-- [2026-11-28 用户要求] 中央二维码上方两行卖点字（Noto Sans SC 900·【v66 改绿→黄渐变】·白描边贴纸） -->
+    <div class="slogan">
+      <span class="ln" data-text="微信爆款小游戏"><span class="fill">微信爆款小游戏</span></span>
+      <span class="ln" data-text="限时扫码免费体验"><span class="fill">限时扫码免费体验</span></span>
+    </div>
     <div class="qr" id="gateQr" data-page-node-id="xdJywDMWzQ9FHZn5vqCIiA">二维码加载中…</div>
     <!-- [v22.2] 用户要求：原黄色状态条移除，提示文案上移并改黄字 -->
     <div class="hint" id="gateHint" data-page-node-id="Rlji380WOaoeQ6k7hIVaB8">微信扫一扫　按ＰＬＡＹ开始现场挑战<br data-page-node-id="bAS7sHwBhMCwpWDI9u92VV">同时还能体验手机完整版</div>
@@ -1111,12 +1220,11 @@
 </div>
 
 <script src="wx-shim.js?v=cb6c4e8ee6"></script>
-<script src="assets/qrcode.min.js?v=1"></script><!-- [台湾 v88] 网址码兜底渲染 -->
 <!-- [v39c 2026-11-12] runtime 模块源码内联（1.17MB 静态串行加载，boot 零并发零网络）：
      平台网关会掐并发 HTTP/2 流，冷启动 6 路并发预取被 RST → 模块缺失 → 同步 XHR 冻结主线程
      →「进入游戏卡住/打不开」。内联后 boot 必有全量源码，彻底绕开。改 runtime/*.js 后必须
      重跑 _build_runtime_sources.js，再跑 _build_release.js（按内容自动写 ?v=<hash>，勿手改）。 -->
-<script src="runtime-sources.js?v=e906184030" onerror="(function(){var n=0;function rt(){if(n>=5)return;n++;var s=document.createElement('script');s.src='runtime-sources.js?v=e906184030&r='+(n+1)+'&t='+Date.now();s.onerror=rt;(document.head||document.documentElement).appendChild(s);}rt();})()"></script>
+<script src="runtime-sources.js?v=8e36745588" onerror="(function(){var n=0;function rt(){if(n>=5)return;n++;var s=document.createElement('script');s.src='runtime-sources.js?v=8e36745588&r='+(n+1)+'&t='+Date.now();s.onerror=rt;(document.head||document.documentElement).appendChild(s);}rt();})()"></script>
 <script src="web-require.js?v=ccc96ffb62"></script>
 <!-- 真游戏主包（未改一行）：内部 require 走 window.__wxRequire -->
 <script>
@@ -1197,9 +1305,22 @@
                             : !isPhoneUA;
     window.__kioskDeviceInfo = { ua: ua, minSide: minSide, maxSide: maxSide, isPhone: isPhoneUA,
                                  bigScreen: window.__kioskBigScreen, maxTouch: navigator.maxTouchPoints };
-    window.__kioskOffline = true;   // 本构建 = 台湾线下版（kiosk=tw01）：三侠闯关 / 无广告 / 阵亡回首页
+    window.__kioskOffline = true;   // 本构建 = 杭州线下版：三侠闯关 / 无广告 / 阵亡回首页
     // 扫码授权必须是本轮云端 verified:true；不保存到 localStorage。刷新/新一局清零。
-    window.__kioskSessionAuthorized = false;
+    // [3.0 v5 skipgate] 选关后 iframe 带 skipgate=1&sid=xxx：顶层已扫码确认，这里直接沿用授权，
+    //   不再出码、不再要顾客按第二次按钮，加载完自动开局。
+    window.__d3SkipGate = /[?&]skipgate=1(?:[&#]|$)/.test(location.search);
+    /* [v46 用户 2026-12-01] 「进前三关时没有画面了、却还有待机音效」的根因：
+       被 dian3 选关页当游戏 iframe 加载的那份 index.html 自己也在跑【待机轮播】，
+       轮播里含 24 节气页（jieqi.html → 24jieqi.mp3）。轮播转到节气页时 music 已经在放，
+       随后 skipgate 自动开局，dian3 的黑色 loading 遮罩把画面全盖住 → 只剩声音漏出来。
+       处理：这类「纯宿主页」（dian3=1 / skipgate=1）一律不参与待机轮播、不启用节气页，
+       待机视频也不解除静音 —— 它永远不会被顾客看到，没理由发出任何声音。 */
+    window.__d3HostPage = window.__d3SkipGate || /[?&]dian3=1(?:[&#]|$)/.test(location.search);
+    var d3SidM = location.search.match(/[?&]sid=([^&]+)/);
+    window.__d3Sid = d3SidM ? decodeURIComponent(d3SidM[1]) : '';
+    window.__kioskSessionAuthorized = !!window.__d3SkipGate;
+    if (window.__d3SkipGate) window.__kioskSessionId = window.__d3Sid;
     // [v25] 2026-10-12 大屏「空白键三步启动」；[2026-10-14 用户需求] 音频改为**自动开启**：
     //   __kioskAudioOn 恒为 true（现场不再需要「第 2 下开声音」——顾客/店员按键越少越好）。
     //   浏览器 autoplay 策略仍在：零手势时 play() 依旧会被 Chrome 拒，
@@ -1307,7 +1428,7 @@
         var json = r.json;
         var d = new Date();
         var pad = function (n) { return String(n).padStart(2, '0'); };
-        var fname = '台湾三侠地图甲乙丙-' + d.getFullYear() + pad(d.getMonth() + 1) + pad(d.getDate()) + '-' + pad(d.getHours()) + pad(d.getMinutes()) + '.json';
+        var fname = '杭州三侠地图甲乙丙-' + d.getFullYear() + pad(d.getMonth() + 1) + pad(d.getDate()) + '-' + pad(d.getHours()) + pad(d.getMinutes()) + '.json';
         function fallbackDownload() {
           try {
             var blob = new Blob([json], { type: 'application/json' });
@@ -1557,6 +1678,14 @@
         }
         // ④ 已收码 / 手机模式 → 直接开始闯关
         if (window.__kioskBigScreen && window.__kioskSessionAuthorized !== true) return;
+        // [3.0 v9 2026-11-28 用户] 手机/触屏端（没有空格键、也不出浮层二维码）：
+        //   按「开始游戏」不再直接进第一关，而是浮出「钟摆阿蜥 + 双卡选关」弹层，
+        //   阿蜥碰到哪张卡就进哪一关。大屏已扫码的路径由 __kioskAfterQrClosed 负责，此处不插手。
+        if (!window.__kioskBigScreen && window.__d3OpenPick && !(window.__d3LayerOpen && window.__d3LayerOpen())) {
+          var sidPh = '';
+          try { sidPh = String(window.__kioskSessionId || ''); } catch (ePhSid) {}
+          if (window.__d3OpenPick(sidPh)) return;
+        }
         if (window.__gmHideVideo) window.__gmHideVideo();
         // [v36] 开局兜底开声音：只在「第 2 下」开声音，会让任何绕过它的开局路径
         //   （顾客连按被 260ms 去抖吞掉、触屏设备没有键盘、其它入口直接开局）落进静音闸门里，
@@ -1590,6 +1719,20 @@
       if (KIOSK_PASSIVE_SCENES[sc]) return;
     }
     window.__kioskAction = kioskAction;
+
+    // [3.0 v9 2026-11-28 用户] 电脑/鼠标：点画面空白处 = 按一次空格。
+    //   只在【待机/菜单】阶段接管（点一下就出码 / 确认后点一下就浮出选关弹层）；
+    //   对局中点按仍走原来的「吐舌头」，不在这里重复触发。现场实体键路径完全不变。
+    document.addEventListener('click', function (e) {
+      var t = e.target;
+      if (!t || !t.closest) return;
+      if (t.closest('#startBtn,#mgBtn,#mgCardWrap,#d3Layer,#pauseBtn,#kioskDbgHud,#mapIO')) return;
+      var scNow = '';
+      try { scNow = (window.__kioskGameState && (window.__kioskGameState() || {}).scene) || ''; } catch (eSc) {}
+      if (scNow !== 'menu' && scNow !== '') return;      // 只在待机/菜单
+      if (window.__d3LayerOpen && window.__d3LayerOpen()) return;
+      kioskAction();
+    }, false);
 
     // 「按一下 = 一次完整操作」：把实体按键翻译成一次「按住后抬起」的触摸。
     // 位置取画面中心 —— 对局中的点按不参与瞄准（core 自动瞄最近锚点），只要避开左上角暂停键即可。
@@ -1674,6 +1817,57 @@
         if (window.wx && window.wx.__simulateRelease) window.wx.__simulateRelease(p[0], p[1]);
       }, wait);
     }
+    // [v40 2026-11-30 用户] 开局待发提示层：从选关进左卡后，关卡已加载但物理冻结，
+    //   阿蜥悬在空中等待，屏幕中央显示「按下按钮开始」；玩家按第一下空白键后提示消失、阿蜥开始下落。
+    //   core（runtime）在 armKioskStartGate 里调 __d3ShowStartHint，按键放行时调 __d3HideStartHint。
+    //   纯 DOM 叠加 + pointer-events:none，不挡按键、不参与游戏绘制。
+    (function () {
+      var STYLE_ID = '__d3StartHintStyle';
+      function injectStyle() {
+        if (document.getElementById(STYLE_ID)) return;
+        var st = document.createElement('style');
+        st.id = STYLE_ID;
+        st.textContent = [
+          /* [v67 用户 2026-12-01] 提示从屏幕正中（top:44%）挪到【底部】，字号收一档：
+             原来这条 104px 的「按下按钮开始」正好压在画面中央、盖住阿蜥与桥面，
+             用户要求前三关版面中央不要有任何 UI。现在整条沉到底部 6vh，只占下方一条带。 */
+          '#__d3StartHint{position:fixed;left:0;right:0;bottom:6vh;z-index:2147482600;',
+          '  display:flex;flex-direction:column;align-items:center;gap:1.1vh;pointer-events:none;',
+          '  opacity:0;transition:opacity .26s ease;will-change:opacity;}',
+          '#__d3StartHint.on{opacity:1;}',
+          '#__d3StartHint .t{font:900 clamp(26px,5.2vh,62px)/1.04 "Noto Sans SC","PingFang SC","Microsoft YaHei",sans-serif;',
+          '  color:#ffe9a8;letter-spacing:.05em;white-space:nowrap;',
+          '  text-shadow:0 0 26px rgba(255,190,60,.5),0 .06em 0 rgba(0,0,0,.7),0 0 .12em rgba(0,0,0,.9);',
+          '  animation:d3HintBreathe 1.55s ease-in-out infinite;}',
+          '#__d3StartHint .s{font:700 clamp(13px,2.0vh,22px)/1 "Noto Sans SC","PingFang SC",sans-serif;',
+          '  color:rgba(255,255,255,.84);letter-spacing:.1em;text-shadow:0 .12em .3em rgba(0,0,0,.75);}',
+          '@keyframes d3HintBreathe{0%,100%{transform:scale(1);opacity:.93}50%{transform:scale(1.04);opacity:1}}'
+        ].join('\n');
+        (document.head || document.documentElement).appendChild(st);
+      }
+      function ensure() {
+        var el = document.getElementById('__d3StartHint');
+        if (el) return el;
+        injectStyle();
+        el = document.createElement('div');
+        el.id = '__d3StartHint';
+        var t = document.createElement('div'); t.className = 't'; t.textContent = '按下按钮开始';
+        var s = document.createElement('div'); s.className = 's'; s.textContent = '阿蜥正在空中待命';
+        el.appendChild(t); el.appendChild(s);
+        (document.body || document.documentElement).appendChild(el);
+        return el;
+      }
+      window.__d3ShowStartHint = function () {
+        var el = ensure();
+        el.classList.add('on');
+        return true;
+      };
+      window.__d3HideStartHint = function () {
+        var el = document.getElementById('__d3StartHint');
+        if (el) el.classList.remove('on');
+        return true;
+      };
+    })();
     function onKioskKeyDown(e) {
       if (KIOSK_DBG) kioskDbgLine(e);          // 调试时记录任意按键（含非空格键）
       if (!isKioskKey(e)) return;
@@ -1682,6 +1876,17 @@
       window.__jieqiLastKeyAt = Date.now();            // [JIEQI-CALENDAR] iframe 桥接按键去重
       if (e.repeat) return;                    // 系统自动重复：忽略（我们已处于按住状态）
       if (e.preventDefault) e.preventDefault();
+      // [3.0 v8] 选关弹层在场：按键全部交给弹层（空格 = 按阿蜥当前碰到的卡进入）
+      if (window.__d3LayerOpen && window.__d3LayerOpen()) {
+        if (window.__d3Press) window.__d3Press();
+        return;
+      }
+      // [v40 2026-11-30 用户] 开局待发门：关卡已就绪、阿蜥悬在空中等待时，第一下按键只负责「开始」。
+      //   必须排在 kioskHoldScene 之前 —— 否则这第一下会被当成「长按挂舌」，开局就白吐一条舌头。
+      if (window.__kioskStartGate && window.__kioskStartGate()) {
+        if (window.__kioskStartGo) window.__kioskStartGo();
+        return;
+      }
       // [v22] 玩法说明图播放中：按键一次即跳过（优先于变身/对局判定，避免按键被游戏吃掉）
       if (window.__kioskGuideActive && window.__kioskGuideActive()) {
         if (window.__kioskSkipGuide) window.__kioskSkipGuide();
@@ -1862,7 +2067,10 @@
 
     // 扫码落地自动弹出：仅本会话第一次（刷新不重复打扰；关页重扫会再弹）
     // 大屏模式（?screen=1）不自动弹：门禁本身就是那块大二维码，避免两个码同时出现。
-    var fromKiosk = !!qs.get('kiosk') && !window.__kioskBigScreen;
+    // [3.0 v9 2026-11-28 用户] 手机/竖屏端也不再自动弹：3.0 的手机入口已改成
+    //   「待机画面 → ▶ 立即开始 → 双卡选关」，这张码卡会直接把待机画面整个盖住。
+    //   （左下角「进小游戏」挂件仍保留，需要时自己点。）
+    var fromKiosk = false;
     var shownBefore = false;
     try { shownBefore = sessionStorage.getItem(SHOWN_FLAG) === '1'; } catch (e) {}
     if (fromKiosk && !shownBefore) {
@@ -2101,7 +2309,7 @@
         //   否则结算结束到回待机之间会出现一段纯黑边。
         if (!lbOn && bgv.hidden && gameOn) {
           showSides();
-          var gs = fitSides(contentWidth(9 / 16));
+          var gs = fitSides(contentWidth(16 / 9));   // [HZ-LANDSCAPE] 真横屏游戏态：内容区按 16:9 铺满，不再锁 9:16 竖列
           root.hidden = !(gs > 4);
           playArt();
           return;
@@ -2120,7 +2328,7 @@
             contentLock = false;            // 残留标记兜底（两层都收起了却没人解锁）
           }
           showSides();
-          var side = fitSides(contentWidth(9 / 16));
+          var side = fitSides(contentWidth(16 / 9));   // [HZ-LANDSCAPE] 真横屏游戏态：内容区按 16:9 铺满，不再锁 9:16 竖列
           root.hidden = !(side > 4);
           if (side > 4) playArt(); else pauseArt();
         } else {
@@ -2201,7 +2409,8 @@
     var order = [], pos = -1;
     function refillOrder() {
       var a = els.map(function (_, i) { return i; });
-      a.push(JIEQI_SEG);                               // 节气页作为普通待机项参与本轮洗牌
+      // [v46] 宿主页（dian3 里的游戏 iframe）不排节气页：它开局瞬间就会响音乐，而画面被遮罩盖着
+      if (!window.__d3HostPage) a.push(JIEQI_SEG);     // 节气页作为普通待机项参与本轮洗牌
       for (var i = a.length - 1; i > 0; i--) {         // Fisher-Yates
         var j = Math.floor(Math.random() * (i + 1));
         var t = a[i]; a[i] = a[j]; a[j] = t;
@@ -2241,7 +2450,37 @@
       setTimeout(warmJieqiStep, 260);
     }
     setTimeout(warmJieqiStep, 5000);
+    /* [v47 用户 2026-12-01] 「进了关没有画面了、却还有待机音效」的第二层真凶（线上实测）：
+       节气页 iframe 的 24jieqi.mp3 在父页进入对局后还在放。原因有两处：
+         ① #jieqiFrame 是靠 CSS（body.kiosk-playing）隐掉的，display:none **不会**停音频；
+         ② 原来的唯一停法是 postMessage('jieqi_stop')，可它在 jieqiActive 已为 false（看门狗收尾）
+            时被提前 return 掉，子页那 500ms 自愈定时器又把 music 拉回来了 → 声音一直响。
+       这里加一条同源「硬停」：直接进子文档把所有 audio/video pause + mute，不发消息、不看状态。
+       幂等、可反复调用；子页被重建后再次调用也有效。 */
+    function jieqiHardStop() {
+      try {
+        var w = jf && jf.contentWindow, d = w && w.document;
+        // 先补一条 stop 消息：子页收到会 stopClock() 清掉它那条 500ms「音乐停了就重播」的自愈定时器，
+        // 否则我们 pause 完 0.5s 后它自己又把音乐拉回来（这就是线上「掐了又响」的机理）。
+        try { if (w) w.postMessage({ type: 'jieqi_stop' }, '*'); } catch (eM0) {}
+        if (!d) return;
+        var ms = d.querySelectorAll('audio,video,iframe');
+        for (var i = 0; i < ms.length; i++) {
+          try { ms[i].muted = true; } catch (eM) {}
+          try { ms[i].pause(); } catch (eP) {}
+          try {   // 子页里若还有嵌套 iframe（11 版没有，留个兜底）
+            var ww = ms[i].contentWindow;
+            if (ww && ww.document) {
+              var inner = ww.document.querySelectorAll('audio,video');
+              for (var k = 0; k < inner.length; k++) { try { inner[k].muted = true; inner[k].pause(); } catch (eI) {} }
+            }
+          } catch (eW) {}
+        }
+      } catch (e) {}
+    }
+    window.__jieqiHardStop = jieqiHardStop;
     function jieqiHide() {
+      jieqiHardStop();          // [v47] 先无条件掐声，再走原来的状态收尾（顺序很重要）
       if (!jf || !jieqiActive) return;
       clearTimeout(jieqiGuardTimer);
       jieqiActive = false; jieqiAborted = true;
@@ -2249,6 +2488,8 @@
       try { if (jf.contentWindow) jf.contentWindow.postMessage({ type: 'jieqi_stop' }, '*'); } catch (e) {}
     }
     function showJieqi() {
+      // [v46] 双保险：宿主页即使被别处叫到也不许起节气页（→ 不会出现只有声音没有画面的待机乐）
+      if (window.__d3HostPage) { if (!jieqiActive) show(nextSeg()); return; }
       if (!visible) { playSeg(nextSeg()); return; }
       if (!jf) { showIdleLb(); return; }
       inserting = true;                                // 看门狗在整页期间停手
@@ -2310,7 +2551,9 @@
     // [v59] 待机视频带原声播放（用户要求：视频是什么声音就播什么声音）。
     //   有声优先：play() 直接不静音；若被浏览器 autoplay 策略拒绝 → 降级静音继续播，
     //   并等首次手势后「从 0 重播出声」——声画同起点，绝不中途突然出声造成错位。
-    var bgvWantSound = true;
+    // [v46] 宿主页（dian3=1 / skipgate=1）永远不要待机原声：它被选关页的遮罩整个盖住，
+    //   一旦解除静音就是「没有画面却有待机视频的声音」。
+    var bgvWantSound = !window.__d3HostPage;
     var bgvSoundBlocked = false;
     // [v62] 榜单（结算 z140 / 待机插页 z6）在场时绝不漏音：统一在 bgvAudible 里掐声。
     //   旧缺陷：__gmShowVideo / 90s 无人值守保护会在榜单仍显示时恢复视频带声播放，
@@ -2526,6 +2769,11 @@
     };
     window.__gmHideVideo = function () {
       jieqiHide();                                    // [JIEQI-CALENDAR] 开局强制收起日历页并停乐
+      try { if (window.__jieqiHardStop) window.__jieqiHardStop(); } catch (eJH) {}   // [v47] 再硬停一次（不依赖 jieqiActive）
+      // [v47] 阶梯再压三次：跨过子页 500ms 自愈定时器（消息若因重建丢过，下一拍还会再停一次）
+      [400, 900, 1600].forEach(function (ms) {
+        setTimeout(function () { try { if (window.__jieqiHardStop) window.__jieqiHardStop(); } catch (eL) {} }, ms);
+      });
       visible = false; wrap.hidden = true; clearTimeout(timer); inserting = false;   // [v26]
       // [v25 2026-11-10 用户要求] 进入游戏不再把两侧留成纯黑：待机视频收起后，
       //   侧栏切到「游戏态」继续垫在底层（按 9:16 内容区留边、背景透明）。
@@ -2668,7 +2916,10 @@
     window.__flashGateHead = flashGateHead;
     // 按一下 → 出现二维码（首次触发才建会话取码）
     window.__kioskShowQr = function (force) {
-      if (!window.__kioskBigScreen) return false;   // 手机模式不走浮层码（用「进小游戏」卡片）
+      if (!window.__kioskBigScreen) return false;   // 手机模式不走浮层动态码（见页尾 __kioskIdleFixedCode）
+      // [3.0 v10] 手机/预览端只取「门店长期码」铺在待机画面正中（见 __kioskIdleFixedCode），
+      //   绝不在这里新建 pending 会话 —— 否则手机页面建的会话会被大屏固定码 kiosk_resolve
+      //   「最新待确认会话」抢走，造成串号。
       // [v54] 游戏已激活并启动（对局进行中）→ 不弹扫码提示（含二维码），免得运行时误弹出
       try {
         var _rs = window.__kioskRunState ? (window.__kioskRunState() || {}) : {};
@@ -2721,6 +2972,20 @@
     };
     // 收码后：只要没在闯关中，就等引擎回到菜单并立刻开局（第 1 位：阿蜥）
     window.__kioskAfterQrClosed = function (tries) {
+      // [台湾店3.0 v8 用户 2026-11-28] 扫码确认后**不再跳页**，改成在待机画面上直接浮出选关层：
+      //   待机画面 → 按空格/扫码 → 两卡 + 钟摆阿蜥 → 阿蜥碰到哪张卡，空格就进哪一关。
+      //   （旧 v5 用 location.replace 跳 dian3.html，跳走后回不到待机画面，现场看不到待机。）
+      //   iframe（dian3=1 或 skipgate=1）不走这里；它由下方 skipgate 引导直接开局。
+      if (window.parent === window && !window.__d3SkipGate && !/[?&]dian3=1/.test(location.search)) {
+        var sidTop = '';
+        try { sidTop = String(window.__kioskSessionId || ''); } catch (eTopSid) {}
+        try { sessionStorage.setItem('__d3Sid', sidTop); } catch (eSS) {}
+        if (window.__d3OpenPick && window.__d3OpenPick(sidTop)) return;
+        // 兜底（弹层节点异常）：仍按旧方式跳选关页，保证不卡死
+        var base = location.search.replace(/([?&])sid=[^&]*(&|$)/g, function (m, p1, p2) { return p2 ? p1 : ''; }).replace(/[?&]$/, '');
+        location.replace('./dian3.html' + (base || '') + (base.indexOf('?') >= 0 ? '&' : '?') + 'sid=' + encodeURIComponent(sidTop));
+        return;
+      }
       tries = Number(tries) || 0;
       if (window.__kioskSessionAuthorized !== true) return;
       if (!window.__kioskRunStart) {
@@ -3046,6 +3311,10 @@
 
     // 故障时只能重试/提示，不提供任何"跳过扫码"按钮或超时自动授权。
 
+    // [MULTI-KIOSK 2026-11-28] 取码策略开关：
+    //   false（默认）=「一码一会话」池码优先 —— 多地同时开同一网页时每处码都唯一，绝不串号；
+    //   true（URL 带 ?kiosk=hz02 等）= 用该门店长期固定码，运营可给每处预生成一张专属码。
+    var PREFER_FIXED_QR = !!qs.get('kiosk');
     function createSession() {
       if (!qrShown) return;
       clearTimeout(proactiveTimer);
@@ -3054,10 +3323,9 @@
       fetch(API, {
         method: 'POST',
         headers: { 'Content-Type': 'application/json' },
-        // [台湾版] kiosk 默认值改 'tw01'（台湾站独立门店号，与杭州 hz01 完全隔离，避免同时段串场）。
-        //   台湾站没有 kzf_tw01 固定码（生成固定码必须在小游戏端触发），fixed_code 会返回 needTopup
-        //   → 自动回退「池码（一局一码）」：scene=hz1_<sessionId> 不含门店号，只按 sessionId 校验，
-        //   因此不同门店并发扫码也不会互相确认。排行榜仍走同一份全局 kiosk_leaderboard（两岸共榜）。
+        // [v38 修复] kiosk 必须有默认值 'tw01'：固定备用码是 kzf_tw01，手机端 kiosk_resolve
+        //   按 kiosk='tw01' 找「最新待确认会话」。书签 URL 常不带 ?kiosk=，原先落库空串
+        //   → 固定码解析永远 NO_PENDING_SESSION →「备用码扫了没反应」。
         body: JSON.stringify({ stage: 'L4', game: 'super-tongue', kiosk: qs.get('kiosk') || 'tw01', purpose: 'kiosk_start', codeVersion: 'hz1' })
       }).then(function (r) { return r.json(); }).then(function (d) {
         if (!qrShown) return;
@@ -3082,7 +3350,16 @@
         //   而大屏每局结束都会新建一条 pending 会话 → 同一张码可以无限次给不同顾客用，
         //   既不吃池码，也不用每天补几百张码（1000 人/天 = 1000 张码的老账彻底消失）。
         //   池码降级为备用：只有固定码取不到时才回退去领池码。
-        useFixedCode(d);
+        // —— [MULTI-KIOSK 2026-11-28 用户需求：多地同时开同一个网页玩] ——
+        //   旧逻辑：优先门店长期固定码 kzf_<kiosk>（一码长期复用）。顾客扫它时，小游戏端按 kiosk
+        //   解析「本店最新待确认会话」→ 只要有两个地方同时开着同一个网页、共用 kiosk=hz01：
+        //     A 店顾客扫码 → 解析到 B 店刚建的那条会话 → A 屏永远等不到确认、B 屏却替 A 开局。
+        //   新逻辑：默认直接用本次会话专属的池码（scene = hz1_<sessionId>，一码一会话、天然唯一），
+        //   扫码即绑定，多地并行绝无串号；池码临时为空时才回退长期固定码，保证屏上永远有码可扫。
+        //   （URL 带 ?kiosk= 时仍走该门店固定码，供运营给每处预配专属码使用。）
+        if (PREFER_FIXED_QR) useFixedCode(d);
+        else if (d && d.qrUrl && d.qrType === 'wx_game_kiosk' && d.scene === 'hz1_' + d.sessionId) showPoolCode(d);
+        else useFixedCode(d);
         startPolling();
       }).catch(function () {
         if (!qrShown) return;
@@ -3139,30 +3416,8 @@
       });
     }
     // 备用：池码（一次性、一人一局）。只在长期码不可用时使用。
-    // [台湾 v88 2026-11-25] 池码也拿不到时不再死循环「二维码补充中」——兜底渲染【网址码】：
-    //   把落地页 URL（带本局 sessionId 能力令牌）编成二维码，手机微信扫码 → 填昵称/选头像
-    //   → 点「启动现场游戏」→ 云端 web_confirm 原子确认 → 大屏轮询放行按空格开局。
-    //   URL 码不依赖微信 openapi（令牌时好时坏、池子补不回来），任何情况都保证台湾能开局。
-    function showUrlQr() {
-      if (!sessionId) return false;
-      fixedShownKiosk = '';
-      var kick2 = qs.get('kiosk') || 'tw01';
-      var url = location.origin + location.pathname.replace(/[^\/]*$/, '')
-              + 'phone-start.html?sid=' + encodeURIComponent(sessionId) + '&kiosk=' + encodeURIComponent(kick2);
-      qrEl.innerHTML = '';
-      try {
-        new QRCode(qrEl, { text: url, width: 178, height: 178, correctLevel: QRCode.CorrectLevel.M });
-      } catch (e) {
-        qrEl.innerHTML = '<div class="qr-warn">二维码组件异常</div>';
-        return false;
-      }
-      setState('手机扫码 → 点「启动现场游戏」 → 大屏按空格');
-      scheduleProactiveRefresh();
-      return true;
-    }
     function showPoolCode(d) {
       if (!d || !d.qrUrl || d.qrType !== 'wx_game_kiosk' || d.scene !== 'hz1_' + d.sessionId) {
-        if (sessionId && showUrlQr()) return;      // [台湾 v88] 网址码兜底（会话已建即可用）
         qrAttempts++;
         var elapsed = Math.round((Date.now() - qrStartedAt) / 1000);
         qrEl.innerHTML = '<div class="qr-warn">二维码补充中' +
@@ -3201,6 +3456,25 @@
     // 测试/运营用：强制重新取码（池恢复后用来自动/手动升回池码）；仅在展示中且未确认时生效。
     window.__kioskQrRefresh = function () { if (qrShown && !verified) { fixedShownKiosk = ''; createSession(); } return true; };
 
+    // [3.0 v10 2026-11-29 用户] 手机/预览端待机画面上的「门店启动码」：
+    //   只走 action:'fixed_code'（门店长期码 kzf_<kiosk>），**不建 pending 会话**。
+    //   原因：手机页面若新建会话，大屏固定码 kiosk_resolve「最新待确认会话」会被它抢走 → 串号。
+    //   返回 Promise<url>，取不到给空串（调用方显示重试提示）。
+    window.__kioskIdleFixedCode = function () {
+      var kick = qs.get('kiosk') || 'tw01';
+      return new Promise(function (resolve) {
+        if (fixedCodeCache.kiosk === kick && fixedCodeCache.qrUrl) return resolve(fixedCodeCache.qrUrl);
+        fetch(API, {
+          method: 'POST',
+          headers: { 'Content-Type': 'application/json' },
+          body: JSON.stringify({ action: 'fixed_code', kiosk: kick })
+        }).then(function (r) { return r.json(); }).then(function (f) {
+          if (f && f.ok && f.qrUrl) { fixedCodeCache.kiosk = kick; fixedCodeCache.qrUrl = f.qrUrl; resolve(f.qrUrl); }
+          else resolve('');
+        }).catch(function () { resolve(''); });
+      });
+    };
+
     function startPolling() {
       clearInterval(pollTimer);
       pollTimer = setInterval(function () {
@@ -3238,6 +3512,8 @@
 
     // 供大屏待机循环调用：一局结束 → 回到待机（二维码收回，等下一位顾客按出来）
     window.__armGate = function () {
+      // [3.0 v5] skipgate 模式（选关后的游戏 iframe）：顶层已授权，本局结束不重摆码、不清授权。
+      if (window.__d3SkipGate) return { ok: true, skipped: 'd3_skipgate' };
       // 收尾回调可能触发两次；已处于“等待扫码”则不要丢掉刚生成的新会话。
       if (window.__kioskBigScreen && qrShown && !window.__kioskSessionAuthorized) return { ok: true };
       // [2026-10-12] 编辑地图期间 / 一轮闯关进行中：绝不复位门禁与会话，
@@ -3260,7 +3536,9 @@
     };
 
     // [v57] 二维码始终在屏幕前：大屏加载完成即出码（等下一位顾客来扫）；手机模式仍收起。
-    if (window.__kioskBigScreen) window.__kioskShowQr();
+    // [3.0 v5] skipgate 模式：顶层已扫码确认，游戏 iframe 不再出码。
+    if (window.__d3SkipGate) { qrDismissed = true; showEls(false); }
+    else if (window.__kioskBigScreen) window.__kioskShowQr();
     else { qrDismissed = true; showEls(false); }
   })();
 
@@ -3644,7 +3922,7 @@
       if (rankEl) {
         rankEl.hidden = false;
         rankEl.classList.remove('in');
-        rankEl.textContent = '云端总榜生成中…';
+        rankEl.textContent = '名次计算中…';   // [v45] 与 dian3 结算榜统一：不再出现「云端总榜」字样
       }
       clearConfetti();
       var failed2 = !!summary.failed;
@@ -3866,10 +4144,10 @@
         if (rankEl) {
           if (typeof rk === 'number' && rk >= 1 && rk <= 500) {
             rankEl.classList.add('in');
-            rankEl.textContent = '云端总榜 · 第 ' + rk + ' 名 / 500';
+            rankEl.textContent = '第 ' + rk + ' 名';   // [v45 用户] 记分板名次也只写「第 N 名」，不带「云端总榜」与「/ 500」
           } else {
             // [v32 修复] 未上榜（rk=null）也要写明，否则记分板名次行停留在旧值
-            rankEl.textContent = '很抱歉　您暂时没入前500强';
+            rankEl.textContent = '很抱歉　您暂时没上榜';
           }
         }
         if (avatarEl) { if (sub.avatarUrl) { avatarEl.src = sub.avatarUrl; avatarEl.hidden = false; } else { avatarEl.hidden = true; } }
@@ -3963,8 +4241,32 @@
     }
     window.__lbIsTestRow = isLbTestRow;   // 供结算作用域复用（另一 IIFE 内取不到本局部函数）
     function dedupeLeaderboard(top) {
-      var bestByKey = Object.create(null);
       var src = top || [];
+      // [LB-DEDUPE 2026-11-27 用户] 服务端已改成「每人最高分一条」并下发稳定键 pkey：
+      //   此时绝不能再用「昵称+头像」二次去重 —— 线上实测 920 条会被压成 321 行，
+      //   第 500 名是虚拟账号补的 1104 分，真实 1500 分玩家的名次与榜面完全对不上。
+      if (src.length && src[0] && src[0].pkey) {
+        var keep = src.slice();
+        keep.sort(function (a, b) { return (Number(b.total) || 0) - (Number(a.total) || 0); });
+        var pv = null, pr = 0;
+        // [LB-TEST-FILTER 2026-11-27 用户] 服务端下发 pkey 的分支同样必须剔除测试号：
+        //   线上 500 条里 20 条「杭州店2.0测试」占前 30 名多个位置(12345/6500/6200...)。
+        //   旧逻辑只在其下的昵称去重分支调 isLbTestRow，pkey 分支直接 return 把它绕过。
+        //   按「有效行」重排名次(剔除后不跳号)；真实玩家分数与数据一字不改。
+        var kept = [];
+        for (var pi = 0; pi < keep.length; pi++) {
+          if (isLbTestRow(keep[pi])) continue;    // 测试人机虚拟号：不参与排名、不上榜
+          var pt = Math.max(0, Math.round(Number(keep[pi].total) || 0));
+          var prk = (pv !== null && pt === pv) ? pr : (kept.length + 1);
+          pv = pt; pr = prk;
+          kept.push({ rank: prk, name: keep[pi].name || '微信玩家', avatarUrl: keep[pi].avatarUrl || '',
+                      total: pt, lastSessionId: keep[pi].lastSessionId || '',
+                      profileSource: keep[pi].profileSource || '', pkey: keep[pi].pkey || '',
+                      isMe: !!keep[pi].isMe });
+        }
+        return kept;
+      }
+      var bestByKey = Object.create(null);
       for (var i = 0; i < src.length; i++) {
         var it = src[i];
         if (!it) continue;
@@ -4282,19 +4584,47 @@
     }
     var LB_FILL = { key: -1, rows: null };
     var LB_FILL_MIN = 500;              // 虚拟账号显示分下限（2026-11-13 用户确认）
-    var FILL_CH_NUM = '阿小大老超萌胖酷甜闪飞跳轻软团毛懒乖';
-    var FILL_CH_ANI = '蜥龙猫狗鱼熊兔鹿鸟虎蛙猪鸭虾象羊猴鹤';
-    var FILL_WORDS = ['小明', '大力', '豆豆', '团团', '圆圆', '悠悠', '小七', '阿宝', '胖虎', '可乐', '雪碧',
-      '奶茶', '布丁', '麻薯', '奶盖', '芋圆', '阿福', '旺财', '来福', '糖糖', '面条', '小笼包', '葱油饼',
-      '月亮', '星星', '晚风', '橘子', '柚子', '山竹', '枇杷', '汤圆', '云朵', '汽水', '西瓜', '荔枝'];
-    var FILL_TAIL = ['', '', '', '', '', '同学', '丫', '仔', '宝', '呀', '君', '233', '666', '77', '01'];
+    // [LB-FILL-XI 2026-11-29 用户] 「480 名之后写虚位以待」改回正常的 500 名：
+    //   空位一律用「XI 谐音昵称 + 从榜尾分往下随机递减」补齐（例：希希 / 小熙 / 晨曦 / 西柚在逃 / XI27）。
+    //   红线（用户反复强调）：真实玩家的分数与名次一个字都不动 —— 补位分永远「严格低于」榜尾真实分，
+    //   合并后按显示分稳定排序时必然全部排在真实行之后，真实行的位次与分数零变化。
+    //   xī 音字池：希 熙 曦 汐 溪 西 喜 昔 悉 烯 熹 夕 兮 稀 浠 茜 樨 晞 惜
+    var XI_CH = '希熙曦汐溪西喜昔悉烯熹夕兮稀浠茜樨晞惜';
+    var XI_WORD = ['西瓜', '西柚', '喜茶', '稀饭', '溪水', '夕颜', '晨曦', '晚汐', '听溪', '望汐',
+      '希言', '希冀', '惜夕', '西米', '茜草', '夕照', '溪谷', '稀客', '喜糖', '西窗', '夕阳', '希望',
+      '西蓝花', '西红柿', '西米露', '小溪', '夕雾', '喜乐', '熙春', '曦光', '溪亭', '西桥'];
+    var XI_HEAD = ['小', '阿', '老', '大', '萌', '甜', '懒', '暖'];
+    var XI_TAIL = ['', '宝', '仔', '丫', '呀', '君', '同学', '233', '666', '77', '01', '酱', '子'];
+    var XI_LAT = ['XI', 'XiXi', 'xixi', 'XiaoXi', 'XI_', 'xi_', 'Xixi'];
     function fillRnd(o) {
       o.s = (o.s * 1103515245 + 12345) & 0x7fffffff;
       return o.s / 0x7fffffff;
     }
-    function makeFillRows(lastIt, n) {
-      if (LB_FILL.key === n && LB_FILL.rows) return LB_FILL.rows;
-      var rnd = { s: ((n * 7919 + 20261110) & 0x7fffffff) || 1 };
+    // XI 谐音昵称生成：叠字 / 小·阿+XI / XI+后缀 / XI 词 + 尾巴 / 拉丁 XI+数字 五种混排
+    function xiNick(rnd, used) {
+      var nm = '', guard = 0;
+      do {
+        var r = fillRnd(rnd);
+        var c1 = XI_CH.charAt(Math.floor(fillRnd(rnd) * XI_CH.length) % XI_CH.length);
+        if (r < 0.30) {
+          nm = XI_WORD[Math.floor(fillRnd(rnd) * XI_WORD.length) % XI_WORD.length];
+        } else if (r < 0.54) {
+          var c2 = XI_CH.charAt(Math.floor(fillRnd(rnd) * XI_CH.length) % XI_CH.length);
+          nm = c1 + c2;
+        } else if (r < 0.78) {
+          nm = XI_HEAD[Math.floor(fillRnd(rnd) * XI_HEAD.length) % XI_HEAD.length] + c1;
+        } else if (r < 0.92) {
+          nm = XI_WORD[Math.floor(fillRnd(rnd) * XI_WORD.length) % XI_WORD.length] +
+               XI_TAIL[Math.floor(fillRnd(rnd) * XI_TAIL.length) % XI_TAIL.length];
+        } else {
+          nm = XI_LAT[Math.floor(fillRnd(rnd) * XI_LAT.length) % XI_LAT.length] +
+               String(1 + Math.floor(fillRnd(rnd) * 99));
+        }
+        guard += 1;
+      } while (!nm || (used[nm] && guard < 60));
+      return nm;
+    }
+    function makeFillRows(lastIt, n, taken) {
       var cur = 0;
       if (lastIt) {
         var raw = Number(lastIt.total) || 0;
@@ -4302,9 +4632,18 @@
               : lbDisplayScore(raw, null);
       }
       // 起点不足时抬高，保证有足够预算让所有补位行严格递减且恒 >= LB_FILL_MIN
-      if (!isFinite(cur) || cur <= LB_FILL_MIN) cur = 1200;
+      // [LB-DEDUPE 2026-11-27] 旧逻辑在榜尾分 <= 500 时把虚拟起点硬抬到 1200，
+      //   会让观众以为榜上真有 1200 分的人。现改为只在无榜尾数据时兜底，且不高于榜尾。
+      if (!isFinite(cur) || cur <= 0) cur = LB_FILL_MIN + 1;
+      // [LB-FILL-XI] 缓存键必须是「真实人数 + 榜尾分」：只按人数缓存的话，人数不变而榜尾分变低时，
+      //   旧补位分可能高于新榜尾 → 合并排序时虚拟行会插到真实行前面，真实名次被动。
+      var key = n + '|' + cur;
+      if (LB_FILL.key === key && LB_FILL.rows) return LB_FILL.rows;
+      var rnd = { s: ((n * 7919 + 20261110 + Math.round(cur)) & 0x7fffffff) || 1 };
       var need = ROWS - n;
+      // [LB-FILL-XI] used 里预置「榜上真实昵称」：补位绝不与真人重名（线上真人里就有「西瓜」「希望」）。
       var used = {}, rows = [];
+      if (taken) { for (var tk in taken) { if (Object.prototype.hasOwnProperty.call(taken, tk)) used[tk] = 1; } }
       for (var i = 0; n + i < ROWS; i++) {
         // 剩余预算摊到剩余行数：每行至少降 1 分（严格递减），末位不低于 LB_FILL_MIN
         var left = need - i;
@@ -4312,21 +4651,11 @@
         var maxStep = Math.max(1, Math.floor(room / Math.max(1, left)));
         var step = 1 + Math.floor(fillRnd(rnd) * Math.min(3, maxStep));
         cur = Math.max(LB_FILL_MIN, cur - Math.max(1, step));
-        var nm = '', guard = 0;
-        do {
-          if (fillRnd(rnd) < 0.42) {
-            nm = FILL_WORDS[Math.floor(fillRnd(rnd) * FILL_WORDS.length) % FILL_WORDS.length];
-          } else {
-            nm = FILL_CH_NUM.charAt(Math.floor(fillRnd(rnd) * FILL_CH_NUM.length) % FILL_CH_NUM.length) +
-                 FILL_CH_ANI.charAt(Math.floor(fillRnd(rnd) * FILL_CH_ANI.length) % FILL_CH_ANI.length) +
-                 (fillRnd(rnd) < 0.35 ? FILL_TAIL[Math.floor(fillRnd(rnd) * FILL_TAIL.length)] : '');
-          }
-          guard += 1;
-        } while (used[nm] && guard < 12);
+        var nm = xiNick(rnd, used);
         used[nm] = 1;
         rows.push({ __fill: true, rank: n + i + 1, name: nm, total: cur, shown: cur, avatarUrl: '' });
       }
-      LB_FILL.key = n;
+      LB_FILL.key = key;
       LB_FILL.rows = rows;
       return rows;
     }
@@ -4361,7 +4690,16 @@
         prevShown = arr[si].shown;
       }
       // [v75 2026-11-10] 现场 500 强榜不再留空栏：真实人数不足 500 时补「随机昵称 + 递减分数」。
-      if (arr.length < ROWS) arr = arr.concat(makeFillRows(arr[arr.length - 1], arr.length));
+      // [LB-NO-FILL 2026-11-27] 曾经一度关掉补位、留「虚位以待」空位。
+      // [LB-FILL-XI 2026-11-29 用户] 用户要求「调整回正常有 500 名的情况」→ 重新开启补位：
+      //   空位用 XI 谐音昵称 + 从榜尾分往下随机递减补齐；补位分严格低于榜尾真实分，
+      //   只追加在真实行之后，真实玩家的分数与名次零改动（见 makeFillRows 注释）。
+      var LB_FILL_ENABLED = true;
+      if (LB_FILL_ENABLED && arr.length < ROWS) {
+        var takenNames = {};
+        for (var tn = 0; tn < arr.length; tn++) { if (arr[tn] && arr[tn].name) takenNames[arr[tn].name] = 1; }
+        arr = arr.concat(makeFillRows(arr[arr.length - 1], arr.length, takenNames));
+      }
       // [LB_RESTORE_SCORE_20261113] 用户要求「自动排列一次」：
       //   合并真实 + 虚拟后按显示分降序稳定排序（同分保序），整列单调不增、零断崖。
       //   真实分本身有序、虚拟行分数 <= 榜尾真实分，故顺序与名次不变；rank 值一个不改。
@@ -4476,9 +4814,13 @@
       //   不再注入本局行 —— 榜单上每人只有一行，就是历史最高分那一行。
       var myKey = lbAccountKey({ name: payload.name || (me && me.name) || '',
                                  avatarUrl: payload.avatarUrl || (me && me.avatarUrl) || '' });
+      // [LB-DEDUPE 2026-11-27] 榜改成「每人一行」后，榜上那一行是历史最高分那局的快照；
+      //   玩家之后改过昵称/头像，lbAccountKey 就匹配不上 → 优先用服务端下发的 pkey 精确定位。
+      var myPkey = String((me && me.pkey) || payload.pkey || '');
       var mePos = null, myTopRow = null;
       for (var ipi = 0; ipi < top.length; ipi++) {
-        if (top[ipi].isMe || lbAccountKey(top[ipi]) === myKey) { mePos = ipi + 1; myTopRow = top[ipi]; break; }
+        if ((myPkey && top[ipi].pkey && String(top[ipi].pkey) === myPkey) ||
+            top[ipi].isMe || lbAccountKey(top[ipi]) === myKey) { mePos = ipi + 1; myTopRow = top[ipi]; break; }
       }
       var meIndex = (ranked && mePos) ? (PAD + mePos - 1) : -1;
       fillList(top, null, null, mePos);
@@ -4851,36 +5193,58 @@
         console.warn('[sw] register failed', e);
       });
       var __swReloadDone = false;
-      navigator.serviceWorker.addEventListener('controllerchange', function () {
-        if (__swReloadDone) return;
-        __swReloadDone = true;
-        var flag = null;
-        try { flag = sessionStorage.getItem('__swReloaded'); } catch (e) {}
-        if (flag) return;   // 本次浏览器会话已自动刷新过，防循环
-        // [保护] 对局进行中 / 地图编辑器打开中 → 暂不刷新；[v40 修复] 挂机大屏必须**补刷**：
-        //   原先直接 return 且永不重试 → 编辑器关掉后旧 JS 一直跑到手动刷新为止
-        //   （现场表现：v39 已发但待机画面右上角仍挂着 JSON 按钮）。
-        var busy = false;
+      // —— [MULTI-KIOSK 2026-11-28] 版本更新「安全重载」 ——
+      //   多地同时开同一个网页时，任何一处正在扫码确认 / 正在闯关，都不能被新版本打断。
+      //   ① sw.js 装好新版后不再强刷客户端，只 postMessage('SW_UPDATED')；
+      //   ② 本页收到后先判断忙不忙：忙（关卡进行中 / 扫码已确认正在交接进选关页 / 编辑器打开）
+      //      → 挂起，每 4s 复查一次，等这一轮结束回到待机才真正刷新；
+      //   ③ 90s 冷却窗：message 与 controllerchange 双触发时只刷一次，也不会自激循环。
+      var __swPending = false, __swRetry = 0;
+      function __swBusy() {
         try {
-          busy = !!((window.__kioskRunState && (window.__kioskRunState() || {}).active) || window.__kioskEditorMode === true);
+          if (window.__kioskEditorMode === true) return true;
+          var rs = window.__kioskRunState ? (window.__kioskRunState() || {}) : null;
+          if (rs && rs.active) return true;              // 这一局还没打完
+          // [v8] 选关弹层 / 弹层里的关卡还在：绝不能刷掉（刷掉=正在玩的这一轮直接中断）
+          if (window.__d3LayerOpen && window.__d3LayerOpen()) return true;
         } catch (e) {}
-        if (busy) {
-          var __swRetry = setInterval(function () {
-            var busy2 = false;
-            try { busy2 = !!((window.__kioskRunState && (window.__kioskRunState() || {}).active) || window.__kioskEditorMode === true); } catch (e) {}
-            if (busy2) return;
+        return false;
+      }
+      function __swReloadNow(why) {
+        var last = 0;
+        try { last = Number(sessionStorage.getItem('__swReloadAt') || 0) || 0; } catch (e) {}
+        if (last && Date.now() - last < 90000) return false;   // 冷却窗内不重复刷
+        try { sessionStorage.setItem('__swReloadAt', String(Date.now())); } catch (e) {}
+        try { console.log('[sw] 安全重载：' + why); } catch (e) {}
+        location.reload();
+        return true;
+      }
+      function __swReloadIfIdle(why) {
+        if (__swBusy()) {
+          if (!__swPending) {
+            __swPending = true;
             clearInterval(__swRetry);
-            var flag2 = null;
-            try { flag2 = sessionStorage.getItem('__swReloaded'); } catch (e) {}
-            if (flag2) return;
-            try { sessionStorage.setItem('__swReloaded', '1'); } catch (e) {}
-            location.reload();
-          }, 4000);
+            __swRetry = setInterval(function () {
+              if (__swBusy()) return;          // 还在玩：继续等，绝不打断
+              clearInterval(__swRetry); __swRetry = 0; __swPending = false;
+              __swReloadNow(why + '/idle');
+            }, 4000);
+          }
           return;
         }
-        try { sessionStorage.setItem('__swReloaded', '1'); } catch (e) {}
-        setTimeout(function () { location.reload(); }, 200);
+        __swReloadNow(why);
+      }
+      navigator.serviceWorker.addEventListener('message', function (e) {
+        var d = e.data || {};
+        if (d.type !== 'SW_UPDATED') return;
+        __swReloadIfIdle('SW_UPDATED');
       });
+      navigator.serviceWorker.addEventListener('controllerchange', function () {
+        __swReloadDone = true;
+        __swReloadIfIdle('controllerchange');
+      });
+      window.__swBusy = __swBusy;
+      window.__swReloadIfIdle = __swReloadIfIdle;
     });
   }
 </script>
@@ -4981,6 +5345,189 @@
     window.__mapEditorVisible = function () { return !!(chooser && chooser.style.display !== 'none'); };
   })();
 </script>
-<script src="l4-bridge.js?v=4d89c4ce18"></script>
+<script src="l4-bridge.js?v=3a18821609"></script>
+<!-- [台湾店3.0] 分数上报钩子：仅 ?dian3=1 激活，原玩法不变 -->
+<script src="dian3-report.js?v=53a1064a16"></script>
+<script>
+/* [台湾店3.0 v5] skipgate 模式（选关后的前三关 iframe）：
+   顶层待机页已完成扫码确认并把 sid 传进来，这里引擎就绪后直接开局，
+   不再出二维码、不再需要顾客按第二次按钮。 */
+(function () {
+  if (!window.__d3SkipGate) return;
+  var tries = 0, started = false;
+  var timer = setInterval(function () {
+    if (started) return;
+    if (typeof window.__kioskRunStart === 'function') {
+      var r = null;
+      try { r = window.__kioskRunStart(); } catch (e) {}
+      if (r && r.ok) {
+        started = true; clearInterval(timer);
+        try { if (window.parent && window.parent.postMessage) window.parent.postMessage({ source: 'dian3-game-ready' }, '*'); } catch (e) {}
+        return;
+      }
+    }
+    if (++tries > 120) clearInterval(timer);   // 最长 24s 兜底，避免死循环
+  }, 200);
+})();
+</script>
+
+<!-- [台湾店3.0 v8] 选关弹层：浮在店2.0 待机画面之上（不跳页，随时可退回待机） -->
+<div id="d3Layer">
+  <div class="d3wall" aria-hidden="true">
+    <div class="row"><img src="logo/LOGO_axi_color.png" alt=""><img class="sm" src="logo/LOGO_open_color.png" alt=""><img src="logo/LOGO_axi_white.png" alt=""><img class="sm" src="logo/LOGO_open_white.png" alt=""><img src="logo/LOGO_axi_color.png" alt=""><img class="sm" src="logo/LOGO_open_color.png" alt=""><img src="logo/LOGO_axi_white.png" alt=""><img class="sm" src="logo/LOGO_open_white.png" alt=""></div>
+    <div class="row rev"><img class="sm" src="logo/LOGO_open_white.png" alt=""><img src="logo/LOGO_axi_color.png" alt=""><img class="sm" src="logo/LOGO_open_color.png" alt=""><img src="logo/LOGO_axi_white.png" alt=""><img class="sm" src="logo/LOGO_open_white.png" alt=""><img src="logo/LOGO_axi_color.png" alt=""><img class="sm" src="logo/LOGO_open_color.png" alt=""><img src="logo/LOGO_axi_white.png" alt=""></div>
+    <div class="row slow"><img src="logo/LOGO_axi_white.png" alt=""><img class="sm" src="logo/LOGO_open_color.png" alt=""><img src="logo/LOGO_axi_color.png" alt=""><img class="sm" src="logo/LOGO_open_white.png" alt=""><img src="logo/LOGO_axi_white.png" alt=""><img class="sm" src="logo/LOGO_open_color.png" alt=""><img src="logo/LOGO_axi_color.png" alt=""><img class="sm" src="logo/LOGO_open_white.png" alt=""></div>
+  </div>
+  <iframe id="d3Frame" title="选关" allow="autoplay; fullscreen"></iframe>
+</div>
+<script>
+/* ================= 台湾店3.0 v8 · 待机画面上的选关弹层 =================
+   用户 2026-11-28 定稿流程：
+     ① 打开网页 → 店2.0 原样待机画面（视频/海报/二维码），不做任何跳转
+     ② 按空格（或扫码确认）→ 待机画面上浮出两张卡 + 中间钟摆阿蜥
+     ③ 阿蜥碰到哪张卡，再按空格 → 进那一关
+   选关与两关串联仍在 dian3.html 里跑（已验证），这里只负责「弹层开 / 关」和按键转发。 */
+(function () {
+  'use strict';
+  function layer() { return document.getElementById('d3Layer'); }
+  function frame() { return document.getElementById('d3Frame'); }
+  function kioskId() {
+    try { return new URLSearchParams(location.search).get('kiosk') || 'tw01'; } catch (e) { return 'tw01'; }
+  }
+  window.__d3LayerOpen = function () {
+    var L = layer();
+    return !!(L && L.classList.contains('on'));
+  };
+  // 打开选关弹层（幂等）。sid = 顶层刚确认的扫码会话，透传给 dian3 结算入榜用。
+  // [v49] 选关层一开就同步掐掉待机视频原声（含所有 iframe），别等后续消息往返漏出 1 秒。
+  window.__bgvSilenceNow = function () {
+    var rows = [document], frames = document.querySelectorAll('iframe');
+    for (var fi = 0; fi < frames.length; fi++) { try { rows.push(frames[fi].contentDocument); } catch (e) {} }
+    rows.forEach(function (doc) {
+      if (!doc) return;
+      try { doc.querySelectorAll('#bgVideos video, #bgVideos audio, video, audio').forEach(function (m) {
+        try { m.muted = true; } catch (e) {}
+        clearTimeout(m.__bgvPauseT);
+        try { m.pause(); } catch (e) {}
+      }); } catch (e) {}
+    });
+  };
+  window.__d3OpenPick = function (sid) {
+    // [v49] 第一拍先掐声，再走原来的 __gmHideVideo（它还要收日历页/榜单，慢一点）
+    try { if (window.__bgvSilenceNow) window.__bgvSilenceNow(); } catch (eS0) {}
+    [260, 700].forEach(function (ms) {
+      setTimeout(function () { try { if (window.__bgvSilenceNow) window.__bgvSilenceNow(); } catch (eS) {} }, ms);
+    });
+    var L = layer(), F = frame();
+    if (!L || !F) return false;
+    if (L.classList.contains('on')) return true;
+    var q = 'overlay=1&nosw=1&kiosk=' + encodeURIComponent(kioskId());
+    if (sid) q += '&sid=' + encodeURIComponent(sid);
+    try { if (window.__kioskHideQr) window.__kioskHideQr(); } catch (e1) {}   // 收起待机二维码
+    try { if (window.__gmHideVideo) window.__gmHideVideo(); } catch (e2) {}    // 暂停待机视频/音乐
+    L.classList.add('on');
+    F.src = 'dian3.html?' + q + '&_t=' + Date.now();
+    return true;
+  };
+  // 关闭弹层 → 回到店2.0 待机画面（重新出一张码给下一位顾客）
+  window.__d3ClosePick = function () {
+    var L = layer(), F = frame();
+    if (!L) return false;
+    var was = L.classList.contains('on');
+    L.classList.remove('on');
+    try { if (F) F.src = 'about:blank'; } catch (e) {}
+    try { if (window.__gmShowVideo) window.__gmShowVideo(); } catch (e) {}
+    if (was) { try { if (window.__kioskShowQr) window.__kioskShowQr(); } catch (e) {} }
+    // [3.0 v9] 手机端待机画面是常显的（不是靠 __kioskShowQr），这里显式恢复
+    try { if (window.__phIdleShow) window.__phIdleShow(); } catch (ePhRestore) {}
+    return was;
+  };
+  // 空格转发：弹层在 iframe 里，父页拿到焦点时靠这个把按键送进去
+  window.__d3Press = function () {
+    var F = frame();
+    if (!F) return false;
+    try {
+      if (F.contentWindow && F.contentWindow.__dian3Press) return !!F.contentWindow.__dian3Press();
+      F.contentWindow.postMessage({ source: 'd3-parent', cmd: 'press' }, '*');
+    } catch (e) {}
+    return true;
+  };
+  window.addEventListener('message', function (ev) {
+    var d = ev.data || {};
+    if (!d || d.source !== 'dian3-host') return;
+    if (d.cmd === 'close') { window.__d3ClosePick(); return; }
+    // 进入关卡 / 结算：待机视频保持收起，别在游戏底下空转
+    if (d.cmd === 'game-on' || d.cmd === 'result') {
+      try { if (window.__bgvSilenceNow) window.__bgvSilenceNow(); } catch (e0) {}   // [v49] 先掐声
+      try { if (window.__gmHideVideo) window.__gmHideVideo(); } catch (e) {}
+    }
+  });
+
+  /* ============ [3.0 v10 2026-11-29 用户] 手机/预览端待机画面 = 店2.0 原样 ============
+     用户反馈：待机画面不正常 —— 中间那个「▶ 立即开始」的大圆按钮不对，
+     要换回原来的游戏启动二维码，整体待机与杭州店2.0 一样，
+     唯一的增加只是二维码上方那两行卖点字。
+     做法：① 删掉 v9 插进去的 phStart 圆按钮与 html.ph 隐藏二维码/改文案的规则；
+           ② 手机/预览模式走与电脑完全相同的待机门禁：待机视频 + 二维码 + 黄字提示；
+           ③ 手机端门禁层不吃点击（CSS pointer-events:none），
+              点屏幕任意位置 / 右上角「开始游戏」= 空格 → 浮出双卡选关弹层。 */
+  (function () {
+    if (window.__kioskBigScreen) return;      // 大屏走原扫码门禁，一行都不动
+    try { document.documentElement.classList.add('ph'); } catch (e) {}
+    window.__kioskPhoneIdle = true;           // 允许手机端出同一张待机启动码（见 __kioskShowQr）
+    window.__phIdleShow = function () {
+      var w = document.getElementById('gateWrap');
+      var g = document.getElementById('gate');
+      if (w) w.classList.remove('hidden');
+      if (g) g.classList.remove('hidden');
+    };
+    // 手机/预览端也铺一张门店启动码（只取长期码图，不建云端会话）
+    var codeTries = 0, codeBusy = false;
+    window.__phIdleCode = function () {
+      var qr = document.getElementById('gateQr');
+      if (!qr || codeBusy) return;
+      if (qr.querySelector('img')) return;        // 已有码图：不动
+      if (codeTries >= 40) return;                // 约 5 分钟仍取不到就停手，别无限打接口
+      if (!window.__kioskIdleFixedCode) return;
+      codeBusy = true;
+      if (!qr.querySelector('.qr-loading')) qr.innerHTML = '<span class="qr-loading">门店启动码加载中…</span>';
+      var p = window.__kioskIdleFixedCode();
+      Promise.resolve(p).then(function (url) {
+        codeBusy = false;
+        if (url) {
+          qr.innerHTML = '<img src="' + url + '" alt="微信扫一扫启动游戏">';
+        } else {
+          codeTries++;
+          qr.innerHTML = '<div class="qr-warn">门店启动码暂不可用<span class="qr-sub">稍后自动重试</span></div>';
+        }
+      }).catch(function () { codeBusy = false; codeTries++; });
+    };
+    function openPick() {
+      var sid = '';
+      try { sid = String(window.__kioskSessionId || ''); } catch (e) {}
+      try { if (window.__d3OpenPick && window.__d3OpenPick(sid)) return true; } catch (e2) {}
+      return false;
+    }
+    window.__phOpenPick = openPick;
+    function boot() {
+      window.__phIdleShow();
+      window.__phIdleCode();
+    }
+    // 引擎/门禁逻辑随时可能把层收起来：只在「弹层没开 + 不在对局」时兜回显示（码在就不重取）
+    function guard() {
+      try {
+        if (window.__d3LayerOpen && window.__d3LayerOpen()) return;
+        var rs = window.__kioskRunState ? (window.__kioskRunState() || {}) : null;
+        if (rs && rs.active) return;
+        window.__phIdleShow();
+        window.__phIdleCode();
+      } catch (e) {}
+    }
+    function start() { boot(); setInterval(guard, 1500); }
+    if (document.readyState === 'loading') document.addEventListener('DOMContentLoaded', start);
+    else start();
+  })();
+})();
+</script>
 </body>
 </html>

@@ -155,7 +155,7 @@ function roundRect(c, x, y, w, h, r) {
 function createRenderer(ctx, canvas) {
   'use strict';
   var cfg = null;
-  var VIEW_W = 540, VIEW_H = 960;
+  var VIEW_W = 1707, VIEW_H = 960;   // [HZ-LANDSCAPE] 16:9 取景窗（core 每帧以 cfg.VIEW_W 覆盖，这里同步默认值）
   var dpr = 1, fitScale = 1, offX = 0, offY = 0;
   var cameraY = 0;
   var hotspots = {};
@@ -251,19 +251,12 @@ function createRenderer(ctx, canvas) {
     var key = 'topbar:' + artScale.toFixed(2) + ':' + height;
     if (staticArtCache[key]) return staticArtCache[key];
     var art = createScaledArtCanvas(VIEW_W, height), g = art.ctx;
-    var barGrad = g.createLinearGradient(0, 0, VIEW_W, height);
-    barGrad.addColorStop(0, 'rgba(18,31,34,.98)');
-    barGrad.addColorStop(0.58, 'rgba(13,24,27,.98)');
-    barGrad.addColorStop(1, 'rgba(8,15,18,.99)');
-    g.fillStyle = barGrad;
-    g.fillRect(0, 0, VIEW_W, height);
-    var bottomFade = g.createLinearGradient(0, height - 7, 0, height);
-    bottomFade.addColorStop(0, 'rgba(0,0,0,0)');
-    bottomFade.addColorStop(1, 'rgba(0,0,0,.42)');
-    g.fillStyle = bottomFade;
-    g.fillRect(0, height - 7, VIEW_W, 7);
-    g.fillStyle = 'rgba(255,255,255,.045)';
-    g.fillRect(0, 0, VIEW_W, 1);
+    // [v66 用户 2026-12-01] 顶栏那条深色底整条去掉。
+    //   原来这里画的是「rgba(18,31,34,.98) → rgba(8,15,18,.99)」的不透明深绿黑渐变，
+    //   横贯整屏、高 98px，游戏画面上沿被整块遮死（现场看起来就是一条黑 BAR）。
+    //   现在这块只留一张透明画布：分数 / 头像 / 昵称 /「本局得分」胶囊直接叠在游戏画面上，
+    //   文字另加深色描边（见 drawTopBar 的 drawDigits 调用）保证亮背景上仍然看得清。
+    //   保留本函数与缓存键，避免其他调用点拿不到 canvas 尺寸。
     staticArtCache[key] = art;
     return art;
   }
@@ -567,6 +560,40 @@ function createRenderer(ctx, canvas) {
     ctx.textBaseline = 'alphabetic';
   }
 
+  // [HZ-LANDSCAPE v18 2026-11-29 性能] 关卡背景「1:1 设备像素」预缩放缓存。
+  //   旧路径每帧都要把大图按「源裁切矩形 → 1707×960」重采样一次，再被 dpr×fitScale 放大，
+  //   等于每帧一次整屏双线性大图缩放；弱 GPU / 软件光栅下这是最大的一笔填充开销
+  //   （实测 3440×1440 软件渲染时掉成 42fps，且掉帧是整齐的 33ms 整帧）。
+  //   现在：按当前设备像素把整张关卡图预缩放一次（只在换图/改尺寸时重建），
+  //   之后每帧只做「源 = 目标设备像素」的整块拷贝，不插值、不重采样。
+  var bgStripCache = { img: null, s: 0, viewH: 0, strip: null };
+  function bgDeviceScale() {
+    var s = Number(cfg.dpr || 1) * Number(cfg.fitScale || 1);
+    return (isFinite(s) && s > 0.2) ? s : 1;
+  }
+  function buildBgStrip(asset, s) {
+    var iw = asset.image.naturalWidth || asset.image.width;
+    var ih = asset.image.naturalHeight || asset.image.height;
+    if (!iw || !ih) return null;
+    var devH = Math.max(1, Math.round(VIEW_H * s));
+    var devW = Math.max(1, Math.round(iw * (devH / ih)));
+    if (devW * devH > 12000000) return null;      // 超 1200 万像素就不缓存，退回逐帧缩放
+    var cv = null, g = null;
+    try {
+      if (typeof OffscreenCanvas !== 'undefined') { cv = new OffscreenCanvas(devW, devH); g = cv.getContext('2d'); }
+    } catch (e0) {}
+    if (!cv) {
+      try { cv = document.createElement('canvas'); cv.width = devW; cv.height = devH; g = cv.getContext('2d'); } catch (e1) { cv = null; }
+    }
+    if (!cv || !g) return null;
+    try {
+      g.imageSmoothingEnabled = true;
+      g.imageSmoothingQuality = 'high';
+      g.drawImage(asset.image, 0, 0, devW, devH);
+    } catch (e2) { return null; }
+    return { canvas: cv, devW: devW, devH: devH };
+  }
+
   function drawStageBackgroundImageOnce(focusX, asset, levelWidthOverride) {
     var iw = asset.image.naturalWidth || asset.image.width;
     var ih = asset.image.naturalHeight || asset.image.height;
@@ -590,10 +617,26 @@ function createRenderer(ctx, canvas) {
       sy = Math.max(0, (ih - sh) * 0.5);
     }
 
+    // [v18 性能] 优先后台预缩放条带：源与目标都是设备像素，等于整块 memcpy。
+    var s = bgDeviceScale();
+    var strip = bgStripCache.strip;
+    if (!strip || bgStripCache.img !== asset.image || Math.abs(bgStripCache.s - s) > 0.002 || bgStripCache.viewH !== VIEW_H) {
+      strip = buildBgStrip(asset, s);
+      bgStripCache = { img: asset.image, s: s, viewH: VIEW_H, strip: strip };
+    }
+    if (strip) {
+      var kImg = strip.devH / ih;                 // 源图像素 → 条带像素
+      var srcW = VIEW_W * s, srcH = VIEW_H * s;   // 条带内目标尺寸（正好等于 1707×960 的设备像素）
+      ctx.save();
+      ctx.imageSmoothingEnabled = false;          // 1:1，关掉插值只为让光栅走最快的整块拷贝
+      ctx.drawImage(strip.canvas, Math.round(sx * kImg), Math.round(sy * kImg), srcW, srcH, 0, 0, VIEW_W, VIEW_H);
+      ctx.restore();
+      return true;
+    }
+
     ctx.drawImage(asset.image, sx, sy, sw, sh, 0, 0, VIEW_W, VIEW_H);
     return true;
   }
-
   function drawStageBackgroundImage(focusX) {
     var levelName = String((cfg.runtimeLevel && cfg.runtimeLevel.name) || '');
     var asset = cfg.stageBackgroundAssets && cfg.stageBackgroundAssets[levelName];
@@ -2974,45 +3017,74 @@ function createRenderer(ctx, canvas) {
     // [v78 用户要求移除] 顶栏三颗心（血量）不再显示——左上角改为玩家微信头像+昵称。
     //   runStats.hearts 数据保留（救援逻辑不受影响），仅去掉绘制。
 
-    // 中央主信息：星星 + 本局分数，并明确标注“本局得分”。
-    var scoreCenterX = 286;
-    drawStar(217, 25, 13, '#ffd95c');
-    drawDigits(cfg.runStats.score, scoreCenterX, 28, 43, '#ffffff', 'center');
+    // [v67 用户 2026-12-01] 计分区从屏幕正中搬到【右上角】。
+    //   原来「★ 0000 + 本局得分」横在 VIEW_W*0.5 正中，正好压住人物跳起与舌头甩出的最高点，
+    //   用户明确要求：前三关版面中央不要有任何 UI。
+    //   现在整簇右对齐排在右上角、单行（y=66，避开 y0~44 的「返回选择」按钮）：
+    //        🍠 05   [本局得分]   ★ 0000
+    //   顺序从右往左逐个扣宽度，保证任何分数位数下都不重叠；连击倍率放在数字正下方一行。
+    var HUD_R = VIEW_W - 34;          // 右边界（离屏边留 34，数字不贴边）
+    var HUD_Y = 66;                   // 行中心（按钮高 44，留 22 的间距）
+    var scoreSize = 40;
 
-    var scoreLabelW = 98, scoreLabelH = 24, scoreLabelY = 56;
+    // 1) 本局分数（右对齐）+ 深色描边（顶栏无底色，亮天空上也要看得清）
+    var scoreStr = String(Math.max(0, cfg.runStats.score));
+    while (scoreStr.length < 4) scoreStr = '0' + scoreStr;
+    ctx.save();
+    ctx.font = 'bold ' + scoreSize + 'px ' + UI_NUM;
+    var scoreW = ctx.measureText(scoreStr).width;
+    ctx.restore();
+    drawDigits(cfg.runStats.score, HUD_R, HUD_Y, scoreSize, '#ffffff', 'right', 'rgba(10,16,24,.9)', 8, 4);
+
+    // 2) 星星（数字左侧）
+    var hudStarX = HUD_R - scoreW - 18;
+    drawStar(hudStarX, HUD_Y - 1, 12, '#ffd95c');
+
+    // 3)「本局得分」小胶囊（星星左侧）
+    var scoreLabelW = 84, scoreLabelH = 22;
+    var labelRight = hudStarX - 12 - 14;
+    var labelCx = labelRight - scoreLabelW * 0.5;
     ctx.save();
     var scoreLabelArt = cachedScoreLabelArt(scoreLabelW, scoreLabelH);
     ctx.drawImage(scoreLabelArt.canvas,
-      scoreCenterX - scoreLabelW * 0.5 - scoreLabelArt.pad,
-      scoreLabelY - scoreLabelH * 0.5 - scoreLabelArt.pad,
+      labelCx - scoreLabelW * 0.5 - scoreLabelArt.pad,
+      HUD_Y - scoreLabelH * 0.5 - scoreLabelArt.pad,
       scoreLabelArt.w, scoreLabelArt.h);
     ctx.fillStyle = '#ffffff';
-    ctx.font = 'bold 15px ' + UI_FONT;
+    ctx.font = 'bold 13px ' + UI_FONT;
     ctx.textAlign = 'center';
     ctx.textBaseline = 'middle';
-    ctx.fillText('本局得分', scoreCenterX, scoreLabelY + 0.5);
+    ctx.fillText('本局得分', labelCx, HUD_Y + 0.5);
     ctx.restore();
 
-    // [v61 用户要求移除] 网页版（kiosk 三轮）为单局计分，没有跨局累计概念，
-    //   顶栏「累计 xxxx」展示误导（截图反馈：累计 30429），整块移除。
-    //   HUD 中央只保留「★ 本局得分」；连击倍率/技能番薯区不受影响。
+    // 4) 番薯技能数量（胶囊左侧，含图标）
+    var skillIcon = getFoodIcon('golden_sweet_potato', cfg.foodArtAssets);
+    var skillPts = (cfg.goldenSkillState && cfg.goldenSkillState.points) || 0;
+    var skillStr = String(Math.max(0, skillPts));
+    while (skillStr.length < 2) skillStr = '0' + skillStr;
+    ctx.save();
+    ctx.font = 'bold 30px ' + UI_NUM;
+    var skillW = ctx.measureText(skillStr).width;
+    ctx.restore();
+    var skillRight = labelRight - scoreLabelW - 16;       // 胶囊左边界再让 16
+    var skillDigitsX = skillRight - skillW;
+    drawDigits(skillPts, skillDigitsX, HUD_Y, 30, '#ffd85f', 'left', 'rgba(10,16,24,.88)', 7, 2);
+    var skillIconX = skillDigitsX - 10 - 30;
+    ctx.drawImage(skillIcon, skillIconX, HUD_Y - 15, 30, 30);
 
-    // 连击倍率保留为轻量文字提示，不再增加额外边框。
+    // 5) 连击倍率：数字正下方一行（仍在右上角簇内，不进中央）
     var comboActive = cfg.runStats.multiplier > 1 && cfg.runStats.comboTimer > 0;
     if (comboActive) {
       ctx.save();
       ctx.fillStyle = '#ff9eb8';
-      ctx.font = 'bold 13px ' + UI_FONT;
-      ctx.textAlign = 'left';
+      ctx.font = 'bold 15px ' + UI_FONT;
+      ctx.textAlign = 'right';
       ctx.textBaseline = 'middle';
-      ctx.fillText('×' + cfg.runStats.multiplier, 337, 55);
+      ctx.shadowColor = 'rgba(0,0,0,.75)';
+      ctx.shadowBlur = 6;
+      ctx.fillText('×' + cfg.runStats.multiplier, HUD_R, HUD_Y + 30);
       ctx.restore();
     }
-
-    // 技能区：番薯图标与数量同步放大，数量保持更强的视觉优先级。
-    var skillIcon = getFoodIcon('golden_sweet_potato', cfg.foodArtAssets);
-    ctx.drawImage(skillIcon, 368, 30, 34, 34);
-    drawDigits((cfg.goldenSkillState && cfg.goldenSkillState.points) || 0, 408, 46, 40, '#ffd85f', 'left');
 
     if (cfg.isTutorialStage()) {
       var skip = { x: VIEW_W - 56, y: 146, w: 76, h: 46, r: 36 };
@@ -3075,7 +3147,7 @@ function createRenderer(ctx, canvas) {
     ctx.closePath(); ctx.fill(); ctx.restore();
   }
 
-  function drawDigits(value, x, y, size, color, align) {
+  function drawDigits(value, x, y, size, color, align, strokeColor, strokeWidth, padLen) {
     size = size || 28; color = color || '#fff'; align = align || 'center';
     ctx.save();
     ctx.font = 'bold ' + size + 'px ' + UI_NUM;
@@ -3083,8 +3155,17 @@ function createRenderer(ctx, canvas) {
     ctx.textBaseline = 'middle';
     ctx.fillStyle = color;
     var str = String(Math.max(0, value));
-    var padLen = align === 'center' ? 4 : 2;
-    while (str.length < padLen) str = '0' + str;
+    var padTo = padLen > 0 ? padLen : (align === 'center' ? 4 : 2);   // [v67] 允许指定最小位数
+    while (str.length < padTo) str = '0' + str;
+    // [v66 用户 2026-12-01] 顶栏底色去掉后，白色分数会压在亮天空上「看不见」。
+    //   新增可选深色描边（strokeText 先描后填），只给顶栏调用点传，其他调用点行为不变。
+    if (strokeColor) {
+      ctx.lineJoin = 'round';
+      ctx.miterLimit = 2;
+      ctx.strokeStyle = strokeColor;
+      ctx.lineWidth = strokeWidth || Math.max(3, size * 0.16);
+      ctx.strokeText(str, x, y);
+    }
     ctx.fillText(str, x, y);
     ctx.restore();
   }
@@ -6057,18 +6138,20 @@ function createRenderer(ctx, canvas) {
     ctx.restore();
   }
 
-  function drawScoreTallyTitle(timer) {
+  function drawScoreTallyTitle(timer, panelCX) {
+    // [D3-V18C] 标题组跟着面板中心走（竖版时 panelCX 恰好等于 VIEW_W/2）
+    var cx = (typeof panelCX === 'number') ? panelCX : (cx);
     var flipP = easeOutBack(clamp(timer / 0.58, 0, 1));
     var settle = clamp((timer - 0.46) / 0.28, 0, 1);
     var scaleY = Math.max(0.06, flipP);
     var skew = (1 - clamp(timer / 0.58, 0, 1)) * -0.22;
     var laurelP = clamp((timer - 0.12) / 0.48, 0, 1);
 
-    drawScoreTallyLaurel(VIEW_W / 2 - 108, 89, -1, laurelP);
-    drawScoreTallyLaurel(VIEW_W / 2 + 108, 89, 1, laurelP);
+    drawScoreTallyLaurel(cx - 108, 89, -1, laurelP);
+    drawScoreTallyLaurel(cx + 108, 89, 1, laurelP);
 
     ctx.save();
-    ctx.translate(VIEW_W / 2, 94);
+    ctx.translate(cx, 94);
     ctx.transform(1, 0, skew, scaleY, 0, 0);
     ctx.textAlign = 'center';
     ctx.textBaseline = 'middle';
@@ -6095,10 +6178,10 @@ function createRenderer(ctx, canvas) {
     ctx.textAlign = 'center';
     ctx.fillStyle = 'rgba(255,225,118,' + (0.34 + 0.46 * settle) + ')';
     ctx.font = 'bold 10px ' + UI_FONT;
-    ctx.fillText('SCORE TALLY', VIEW_W / 2, 123);
+    ctx.fillText('SCORE TALLY', cx, 123);
     var pulse = (Math.sin(nowSec() * 5.5) + 1) * 0.5;
-    drawScoreTallySparkle(VIEW_W / 2 + 72, 68, 5 + pulse * 2, settle * (0.45 + pulse * 0.55));
-    drawScoreTallySparkle(VIEW_W / 2 - 67, 115, 3.5 + (1 - pulse) * 1.5, settle * 0.72);
+    drawScoreTallySparkle(cx + 72, 68, 5 + pulse * 2, settle * (0.45 + pulse * 0.55));
+    drawScoreTallySparkle(cx - 67, 115, 3.5 + (1 - pulse) * 1.5, settle * 0.72);
     ctx.restore();
   }
 
@@ -6243,15 +6326,19 @@ function createRenderer(ctx, canvas) {
     if (cfg.isTutorialStage && cfg.isTutorialStage()) { drawTutorialStageSummary(); return; }
     maybeSpawnScoreConfetti();
 
-    var PANEL_X = 38;
+    // [D3-V18C 2026-11-29 用户] 「过关计分板的宽度跟之前竖版的是一样的」
+    //   → 面板宽度锁死竖版规格 464（竖屏 VIEW_W=540 减左右各 38），不再随横屏 1707 拉满；
+    //     横屏下整块面板水平居中，内部元素全部按面板左右边界推算，字号/行高/图标尺寸保持原样。
+    var PANEL_W = 464;
+    var PANEL_X = Math.round((VIEW_W - PANEL_W) * 0.5);
+    var PANEL_CX = PANEL_X + PANEL_W * 0.5;
     var PANEL_Y = 54;
     var PANEL_H = 864;
-    var PANEL_W = VIEW_W - PANEL_X * 2;
     var tallyTimer = Math.max(0, Number(cfg.finishState.tallyTimer) || 0);
 
     ctx.fillStyle = 'rgba(0,0,0,.60)';
     ctx.fillRect(0, 0, VIEW_W, VIEW_H);
-    // [v18 2026-10-11] 面板高度按内容自适应，整格上下居中（去掉底部空白）
+    // [v18 2026-10-11] 面板高度按内容自适应
     var tallyRows0 = Math.max(1, (cfg.finishState.scoreItems || []).length);
     var contentBottom0 = 164 + tallyRows0 * 50 - 25;
     if (cfg.runStats && cfg.runStats.collectedFoodKinds && cfg.runStats.collectedFoodKinds.length) contentBottom0 = Math.max(contentBottom0, 652);
@@ -6259,7 +6346,18 @@ function createRenderer(ctx, canvas) {
     if (nextView0.wrap || cfg.kioskActive) contentBottom0 = Math.max(contentBottom0, 756);
     else contentBottom0 = Math.max(contentBottom0, 892);
     PANEL_H = contentBottom0 - PANEL_Y + 26;
+    // [D3-V18D 2026-11-29 用户] 「计分板的高度也居中」
+    //   → 恢复原版那句整格上下居中（面板高度按内容自适应，垂直居中于 960 高画面），
+    //     宽度仍锁竖版 464（D3-V18C），水平居中不变。
     var tallyDy = Math.max(12, Math.round((VIEW_H - PANEL_H) / 2)) - PANEL_Y;
+    // [D3-V18D] 验收用几何透出（仅 ?tallydemo=1 时由 core 打开 __tallyGeomOn，线上不写）
+    if (typeof window !== 'undefined' && window.__tallyGeomOn) {
+      window.__tallyGeom = {
+        viewW: VIEW_W, viewH: VIEW_H,
+        x: PANEL_X, y: PANEL_Y + tallyDy, w: PANEL_W, h: PANEL_H,
+        cx: PANEL_CX, dy: tallyDy
+      };
+    }
     ctx.save();
     ctx.translate(0, tallyDy);
     roundRect(ctx, PANEL_X, PANEL_Y, PANEL_W, PANEL_H, 28);
@@ -6273,15 +6371,20 @@ function createRenderer(ctx, canvas) {
     ctx.lineWidth = 2;
     ctx.stroke();
 
-    drawScoreTallyTitle(tallyTimer);
+    drawScoreTallyTitle(tallyTimer, PANEL_CX);
 
     var items = cfg.finishState.scoreItems || [];
     var values = cfg.finishState.tallyValues || [];
     var startY = 164;
     var rowH = 50;
-    var iconX = 74;
-    var labelX = 103;
-    var valueX = VIEW_W - 64;
+    // [v22 2026-11-29 用户] 「计分板的分数要放在中间格子以内」：
+    //   面板已改成横屏居中（PANEL_X = (1707-464)/2 = 622），但这两列还是竖屏时的屏幕绝对
+    //   坐标 74 / 103 —— 图标和项目名被画到屏幕最左边（面板外），只剩分数孤零零贴在面板右缘。
+    //   改回「面板相对坐标」：原始竖屏 PANEL_X=38 时 iconX=74 / labelX=103，
+    //   即 +36 / +65；这样 464 宽面板内「图标 | 名称+英文 | 分数」三列完整落格。
+    var iconX = PANEL_X + 36;
+    var labelX = PANEL_X + 65;
+    var valueX = PANEL_X + PANEL_W - 26;
     var introDelay = 0.64;
     var itemDelay = 0.58;
     var iconDuration = 0.22;
@@ -6304,8 +6407,8 @@ function createRenderer(ctx, canvas) {
       if (iconP <= 0 && !cfg.finishState.tallyComplete) continue;
 
       if (item.total) {
-        roundRect(ctx, 58, y - 26, VIEW_W - 116, 54, 14);
-        var totalGrad = ctx.createLinearGradient(58, y - 26, VIEW_W - 58, y + 28);
+        roundRect(ctx, PANEL_X + 20, y - 26, PANEL_W - 40, 54, 14);
+        var totalGrad = ctx.createLinearGradient(PANEL_X + 20, y - 26, PANEL_X + PANEL_W - 20, y + 28);
         totalGrad.addColorStop(0, 'rgba(26,133,76,.22)');
         totalGrad.addColorStop(0.5, 'rgba(37,174,93,.16)');
         totalGrad.addColorStop(1, 'rgba(19,91,57,.22)');
@@ -6320,8 +6423,8 @@ function createRenderer(ctx, canvas) {
         ctx.strokeStyle = 'rgba(255,255,255,.075)';
         ctx.lineWidth = 1;
         ctx.beginPath();
-        ctx.moveTo(58, y - 28);
-        ctx.lineTo(VIEW_W - 58, y - 28);
+        ctx.moveTo(PANEL_X + 20, y - 28);
+        ctx.lineTo(PANEL_X + PANEL_W - 20, y - 28);
         ctx.stroke();
         ctx.restore();
       }
@@ -6379,9 +6482,9 @@ function createRenderer(ctx, canvas) {
     if (usedKinds.length) {
       var showKinds = usedKinds.slice(0, 6);
       var iconSize = 39;
-      var step = Math.min(52, (VIEW_W - 116) / Math.max(1, showKinds.length));
+      var step = Math.min(52, (PANEL_W - 40) / Math.max(1, showKinds.length));
       var totalW = (showKinds.length - 1) * step;
-      var startX = VIEW_W / 2 - totalW / 2;
+      var startX = PANEL_CX - totalW / 2;
       var iconY = 626 + Math.sin(nowSec() * 2.2) * 3;
       ctx.save();
       ctx.globalAlpha = 0.97;
@@ -6401,45 +6504,48 @@ function createRenderer(ctx, canvas) {
       ctx.fillStyle = '#ffd95c';
       ctx.font = 'bold 20px ' + UI_FONT;
       ctx.textAlign = 'center';
-      ctx.fillText('第10关完成，穿越门即将开启', VIEW_W / 2, 688);
+      ctx.fillText('第10关完成，穿越门即将开启', PANEL_CX, 688);
       ctx.fillStyle = 'rgba(255,255,255,.68)';
       ctx.font = '14px ' + UI_FONT;
-      ctx.fillText('过场结束后从第1关开始，并进入下一轮', VIEW_W / 2, 718);
+      ctx.fillText('过场结束后从第1关开始，并进入下一轮', PANEL_CX, 718);
       ctx.fillStyle = '#6ef0a7';
       ctx.font = 'bold 15px ' + UI_FONT;
       var upcomingRound = Math.max(1, Math.round(Number(cfg.progress && cfg.progress.round) || 1)) + 1;
       var upcomingPhysicsRate = 1 + Math.max(0, upcomingRound - 1) * 0.05;
       var upcomingCrowRate = upcomingRound <= 2 ? 1 : 1 + Math.max(0, upcomingRound - 2) * 0.10;
       var upcomingCrowText = upcomingRound === 2 ? '乌鸦全关' : ('乌鸦速度×' + upcomingCrowRate.toFixed(2));
-      ctx.fillText('长度×' + (1 + Math.max(0, upcomingRound - 1) * 0.5).toFixed(1) + ' · 物理×' + upcomingPhysicsRate.toFixed(2) + ' · ' + upcomingCrowText, VIEW_W / 2, 746);
+      ctx.fillText('长度×' + (1 + Math.max(0, upcomingRound - 1) * 0.5).toFixed(1) + ' · 物理×' + upcomingPhysicsRate.toFixed(2) + ' · ' + upcomingCrowText, PANEL_CX, 746);
     } else if (cfg.finishState.tallyComplete && cfg.kioskActive) {
       // [kiosk 2026-10-11 下午] 现场记分板：不显示「下一关/再玩一次」，只提示按空白键推进
       ctx.fillStyle = '#6ef0a7';
       ctx.font = 'bold 24px ' + UI_FONT;
       ctx.textAlign = 'center';
-      ctx.fillText('按 空白键 继续', VIEW_W / 2, 716);
+      ctx.fillText('按 空白键 继续', PANEL_CX, 716);
       ctx.fillStyle = 'rgba(255,255,255,.55)';
       ctx.font = '13px ' + UI_FONT;
-      ctx.fillText('PRESS SPACE TO CONTINUE', VIEW_W / 2, 748);
+      ctx.fillText('PRESS SPACE TO CONTINUE', PANEL_CX, 748);
     } else if (cfg.finishState.tallyComplete) {
-      var replay = { x: VIEW_W / 2 - 92, y: 690 + tallyDy, w: 154, h: 88, r: 77 };
-      var next = { x: VIEW_W / 2 + 92, y: 690 + tallyDy, w: 154, h: 88, r: 77 };
+      // [D3-V18D] 整块面板已 translate(0, tallyDy)：绘制一律用面板内坐标 BTN_Y，
+      //   hotspot 必须记屏幕坐标（点击判定不经过 translate），所以单独 + tallyDy，避免双重偏移。
+      var BTN_Y = 690;
+      var replay = { x: PANEL_CX - 92, y: BTN_Y + tallyDy, w: 154, h: 88, r: 77 };
+      var next = { x: PANEL_CX + 92, y: BTN_Y + tallyDy, w: 154, h: 88, r: 77 };
       hotspots.replay = replay;
       hotspots.nextLevel = next;
-      drawReplayIcon(replay.x, replay.y, replay.r);
-      drawNextIcon(next.x, next.y, next.r);
+      drawReplayIcon(PANEL_CX - 92, BTN_Y, replay.r);
+      drawNextIcon(PANEL_CX + 92, BTN_Y, next.r);
 
       ctx.fillStyle = 'rgba(255,255,255,.90)';
       ctx.font = 'bold 15px ' + UI_FONT;
       ctx.textAlign = 'center';
-      ctx.fillText('再玩一次', replay.x, replay.y + 61);
-      ctx.fillText(nextView.locked ? '尚未解锁' : '下一关', next.x, next.y + 61);
+      ctx.fillText('再玩一次', replay.x, BTN_Y + 61);
+      ctx.fillText(nextView.locked ? '尚未解锁' : '下一关', next.x, BTN_Y + 61);
       ctx.fillStyle = 'rgba(255,255,255,.42)';
       ctx.font = '10px ' + UI_FONT;
-      ctx.fillText('REPLAY', replay.x, replay.y + 78);
-      ctx.fillText(nextView.locked ? 'LOCKED' : 'NEXT LEVEL', next.x, next.y + 78);
+      ctx.fillText('REPLAY', replay.x, BTN_Y + 78);
+      ctx.fillText(nextView.locked ? 'LOCKED' : 'NEXT LEVEL', next.x, BTN_Y + 78);
 
-      roundRect(ctx, 62, 786, VIEW_W - 124, 76, 16);
+      roundRect(ctx, PANEL_X + 24, 786, PANEL_W - 48, 76, 16);
       ctx.fillStyle = nextView.locked ? 'rgba(255,216,95,.10)' : 'rgba(110,240,167,.10)';
       ctx.fill();
       ctx.strokeStyle = nextView.locked ? 'rgba(255,216,95,.36)' : 'rgba(110,240,167,.32)';
@@ -6449,35 +6555,37 @@ function createRenderer(ctx, canvas) {
       if (nextView.locked) {
         ctx.fillStyle = 'rgba(255,255,255,.88)';
         ctx.font = 'bold 16px ' + UI_FONT;
-        ctx.fillText('第' + nextView.formalNumber + '关 ' + nextView.title, VIEW_W / 2, 812);
+        ctx.fillText('第' + nextView.formalNumber + '关 ' + nextView.title, PANEL_CX, 812);
         ctx.fillStyle = '#ffd85f';
         ctx.font = 'bold 23px ' + UI_FONT;
-        ctx.fillText('尚需 ' + nextView.remaining + ' 分解锁', VIEW_W / 2, 843);
+        ctx.fillText('尚需 ' + nextView.remaining + ' 分解锁', PANEL_CX, 843);
       } else {
         ctx.fillStyle = '#6ef0a7';
         ctx.font = 'bold 19px ' + UI_FONT;
-        ctx.fillText('第' + nextView.formalNumber + '关 ' + nextView.title + ' 已解锁', VIEW_W / 2, 817);
+        ctx.fillText('第' + nextView.formalNumber + '关 ' + nextView.title + ' 已解锁', PANEL_CX, 817);
         ctx.fillStyle = 'rgba(255,255,255,.68)';
         ctx.font = '13px ' + UI_FONT;
-        ctx.fillText('点击屏幕任意位置进入下一关', VIEW_W / 2, 843);
+        ctx.fillText('点击屏幕任意位置进入下一关', PANEL_CX, 843);
       }
 
       ctx.fillStyle = 'rgba(255,255,255,.38)';
       ctx.font = '11px ' + UI_FONT;
-      ctx.fillText(nextView.locked ? '点击后选择已解锁关卡继续' : '左侧“再玩一次”按钮除外', VIEW_W / 2, 884);
+      ctx.fillText(nextView.locked ? '点击后选择已解锁关卡继续' : '左侧“再玩一次”按钮除外', PANEL_CX, 884);
     } else {
       ctx.fillStyle = 'rgba(255,255,255,.64)';
       ctx.font = '13px ' + UI_FONT;
       ctx.textAlign = 'center';
-      ctx.fillText(cfg.kioskActive ? '按 空白键 直接出计分结果' : '图标出现后依序显示分数 · 点击可跳过', VIEW_W / 2, 704);
+      ctx.fillText(cfg.kioskActive ? '按 空白键 直接出计分结果' : '图标出现后依序显示分数 · 点击可跳过', PANEL_CX, 704);
       ctx.fillStyle = 'rgba(255,255,255,.38)';
       ctx.font = '10px ' + UI_FONT;
-      ctx.fillText('ICON FIRST · SCORE NEXT', VIEW_W / 2, 724);
+      ctx.fillText('ICON FIRST · SCORE NEXT', PANEL_CX, 724);
     }
     ctx.restore();
     drawPlayRewardBanner();
     updateAndDrawScoreConfetti(Date.now());
   }
+
+
 
   function drawCuteCircleButton(x, y, r, topColor, shadowColor, pressed) {
     pressed = pressed || false;
@@ -6737,7 +6845,7 @@ function createRenderer(ctx, canvas) {
 
   function drawFrame(nextCfg) {
     cfg = nextCfg || {};
-    VIEW_W = cfg.VIEW_W || 540;
+    VIEW_W = cfg.VIEW_W || 1707;   // [HZ-LANDSCAPE] 16:9
     VIEW_H = cfg.VIEW_H || 960;
     dpr = cfg.dpr || 1;
     fitScale = cfg.fitScale || 1;

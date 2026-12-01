@@ -52,7 +52,7 @@
     // 第四关封面/游戏画面真正满屏;顶栏仅一条细带浮在上方,视频层 z-index 更高可完整盖住。
     '<div id="l4Bar" style="position:absolute;left:0;top:0;right:0;z-index:2;min-height:40px;background:linear-gradient(90deg,rgba(22,36,60,.88),rgba(36,70,110,.72));color:#e8f1ff;' +
     'display:flex;align-items:center;justify-content:space-between;gap:12px;padding:5px 16px;font:600 14px/1.4 system-ui,sans-serif;text-shadow:0 1px 3px #000a;">' +
-    '<span>第四关 · 九龙救白蛇　|　前三关累计 <b id="l4Carry" style="color:#ffd85f;">0</b> 分</span>' +
+    '<span>第四关 · 九龙救白蛇　|　杭州限定版关卡累计 <b id="l4Carry" style="color:#ffd85f;">0</b> 分</span>' +
     '<span style="display:flex;gap:8px;">' +
     '<button id="l4Replay" type="button" style="padding:4px 11px;border:none;border-radius:7px;background:#3a5f8f;color:#fff;font:600 12px system-ui;cursor:pointer;">重玩本关</button>' +
     '<button id="l4Skip" type="button" style="padding:4px 11px;border:none;border-radius:7px;background:#e8a33d;color:#1a1200;font:700 12px system-ui;cursor:pointer;">跳过 → 看合计</button>' +
@@ -148,6 +148,16 @@
       try { frame.style.opacity = '1'; } catch (e) {}
     }); });
   }
+  // v1.99 — iframe 在过场影片期间就预加载;封面曲必须等第四关首页真正露出才起。
+  // 用显式的宿主消息告诉游戏「可以播了」,影片没播完时 iframe 内保持静默。
+  var l4HomeVisible = false;
+  function postHomeVisible() {
+    if (!l4HomeVisible) return;
+    try {
+      var w = frame && frame.contentWindow;
+      if (w) { w.postMessage({ source: 'jiulong-host', command: 'home-visible' }, '*'); log('L4 home-visible posted'); }
+    } catch (e) { log('postHomeVisible err', e); }
+  }
   function fullscreenL4() {
     try {
       var el = ov;
@@ -172,6 +182,7 @@
       setTimeout(focusL4, 450);
       setTimeout(focusL4, 900);
       armSpaceStart();   // v0.88 — 等游戏就绪后自动点击窗口,让空格键直接启动
+      postHomeVisible(); // v1.99 — 若首页已露出(影片先结束/重玩),新 iframe 就绪后立刻补发
       // v0.87 — iframe 导航后 contentWindow 是【新的】window；旧的全屏手势监听绑在 about:blank
       // 的旧 window 上已失效。必须在新 window 上重绑，首次点击/按键才能补请求全屏。
       try {
@@ -186,26 +197,12 @@
 
   // 浏览器要求 requestFullscreen 必须发生在用户手势里：load 回调那种自动请求常被拒。
   // 兜底：第四关已显示、尚未全屏时，用户第一次点击/按键（真机必然发生）立即补请求全屏，一次即可。
-  // [2026-11-24 全屏修复] 但第四关一旦已经开局（过了封面/开场），按键只做游戏操作，
-  //   绝不再补请求浏览器全屏 —— 否则玩家第一下发球按空格就把整屏切成全屏（画面跳变）。
   var fsArmed = false;
-  var L4_PRE_GAME_PHASES = { intro: 1, menu: 1, loading: 1, load: 1, ready: 1, boot: 1 };
-  function l4RunStarted() {
-    try {
-      var cw = frame && frame.contentWindow;
-      var st = (cw && cw.JiulongGame && cw.JiulongGame.getState) ? cw.JiulongGame.getState() : null;
-      if (!st) return false;                    // 状态未知：保持原行为（允许补一次全屏）
-      var ph = String(st.phase || '');
-      if (!ph) return false;
-      return !L4_PRE_GAME_PHASES[ph];
-    } catch (e) { return false; }
-  }
   function fullscreenOnFirstGesture() {
     if (fsArmed) return;
     try {
       if (ov.style.display !== 'flex') return;              // 第四关还没显示
       if (document.fullscreenElement) { fsArmed = true; return; }
-      if (l4RunStarted()) { log('fullscreen skipped (run started)'); return; }
       var req = (ov.requestFullscreen || ov.webkitRequestFullscreen || ov.msRequestFullscreen);
       if (!req) return;
       var p = req.call(ov);
@@ -230,16 +227,30 @@
     var src = frame ? (frame.src || '') : '';
     return src.indexOf('jiulong') >= 0;
   }
-  // [2026-11-24 用户要求·最终] 过场影片【完整播放，空格不可跳过/快进】。
-  // 根因：三关通关后玩家习惯连按空格推进；旧逻辑第一个空格就把穿越动画掐掉 → "没有过场视频"。
-  // 现在影片期间一律吞掉空格(仅 preventDefault 防页面滚动)，完整播完 10.9s 后才加载第四关
-  // iframe、停在封面(intro)；玩家看到封面后再按空格才开始游戏。
-  // 影片有 ended / error / 30s 超时三重兜底，不会因禁止跳过而卡死。
-  // 影片期间 l4SpaceVisible() 会返回 false,必须先在这里接管,否则空格落到父页面。
+  // [2026-11-27 用户要求] 第三关过关后的过场影片【不可跳过】：
+  //   影片期间空格/点击一律只吞不推进，必须看到片尾才露出第四关首页。
+  //   旧 v1.x 允许空格/点击跳过影片（transSkipAwaitRelease + 350ms 静默窗），已整体移除。
+  //   仅保留「加载失败 error / 30s 超时」兜底，防坏片把流程卡死在黑屏。
+  var spaceHeldDuringTrans = false;   // 影片期间空格是否处于按下状态（用于片尾防长按连带启动）
+  var transNeedRelease = false;       // 片尾时仍按着空格 → 必须先松手才允许操作第四关
   function relaySpace(e) {
     if (e.code !== 'Space') return;
-    if (vLayer && vLayer.style.display === 'flex') {
-      if (e.type === 'keydown') { e.preventDefault(); log('Space swallowed during transition (no skip)'); }
+    var inTrans = !!(vLayer && vLayer.style.display === 'flex');
+    if (e.type === 'keydown') spaceHeldDuringTrans = true;
+    else if (e.type === 'keyup') spaceHeldDuringTrans = false;
+
+    // ① 过场影片播放中：空格一律吞掉，绝不跳片（用户 11-27：过关视频不可跳过）。
+    if (inTrans) {
+      e.preventDefault();
+      try { e.stopPropagation(); } catch (e0) {}
+      if (e.type === 'keydown' && !e.repeat) log('Space swallowed: transition film is unskippable');
+      return;
+    }
+    // ② 影片刚播完但空格还按着（长按越过片尾）：等松手，避免同一次长按把首页也一起跳过。
+    if (transNeedRelease) {
+      e.preventDefault();
+      try { e.stopPropagation(); } catch (e0) {}
+      if (e.type === 'keyup') transNeedRelease = false;
       return;
     }
     if (!l4SpaceVisible()) return;
@@ -409,31 +420,122 @@
   // 平时原样放行,所以不会影响待机视频的正常轮播。
   try { armParentAudioGuard(); } catch (e) {}
 
+  // —— [2026-11-27 用户报告] 过场影片播放期间，按空格会让第四关在后台自己开场 ——
+  // 根因：影片期间 iframe 是并行预加载的；一旦焦点落在 iframe（用户点过画面 / iframe 抢焦点），
+  //   物理空格直接进 iframe 的 window，父页面 relaySpace 根本收不到 → 第四关把 intro 推进到 cinema。
+  // 对策（同源，无需改第四关）：
+  //   ① 在 iframe 的 window 上挂【捕获阶段】keydown/keyup 拦截器先手吞掉空格：第四关自己的监听是
+  //      window 冒泡阶段（game.js `window.addEventListener('keydown', …)`），capture 一定先跑，
+  //      stopImmediatePropagation 后它收不到。
+  //   ② iframe 设 pointer-events:none，点击不再能把焦点送进去。
+  //   ③ 每 400ms 巡视：焦点若跑到 iframe 就 blur 回父窗口；iframe 重载换了 contentWindow 时顺带补挂。
+  //   影片一结束（finishTransition）全部解除，第四关恢复收键盘。
+  var lockTimer = 0, lockWin = null, lockDoc = null, lockFn = null;
+  function isSpaceKey(e) {
+    return !!(e && (e.code === 'Space' || e.key === ' ' || e.key === 'Spacebar' || e.keyCode === 32));
+  }
+  // ⚠️ 必须按【文档】判重，不能按 contentWindow 判重：iframe 的 WindowProxy 跨导航是同一个对象，
+  //    用 cw===lockWin 判重会导致「只挂在 about:blank 上」，真正导航到 jiulong.html 后拦截器就没了
+  //    （2026-11-27 首版踩坑：锁设了但空格照样进第四关）。
+  function hookLock() {
+    var cw = null, doc = null;
+    try { cw = frame && frame.contentWindow; } catch (e) { return; }
+    try { doc = cw && cw.document; } catch (e) { return; }
+    if (!cw || !doc) return;
+    if (doc === lockDoc) return;
+    try {
+      lockFn = function (e) {
+        if (!isSpaceKey(e)) return;
+        try { e.preventDefault(); } catch (x1) {}
+        try { e.stopImmediatePropagation(); } catch (x2) {}
+      };
+      cw.addEventListener('keydown', lockFn, true);
+      cw.addEventListener('keyup', lockFn, true);
+      lockWin = cw; lockDoc = doc;
+      log('L4 input locked (' + String(doc.URL || '').split('/').pop().slice(0, 32) + ')');
+    } catch (e) { log('L4 lock hook err', e); }
+  }
+  function lockFrameInput() {
+    if (!frame) return;
+    try { frame.style.pointerEvents = 'none'; } catch (e) {}
+    try { frame.setAttribute('aria-hidden', 'true'); } catch (e) {}
+    try { if (document.activeElement === frame) frame.blur(); } catch (e) {}
+    hookLock();
+    // iframe 导航完成后立刻补挂（不等下一次巡视）
+    try { frame.addEventListener('load', hookLock); } catch (eLd) {}
+    clearInterval(lockTimer);
+    lockTimer = setInterval(function () {
+      try {
+        if (document.activeElement === frame) {
+          try { frame.blur(); } catch (e1) {}
+          try { window.focus(); } catch (e2) {}
+        }
+      } catch (e) {}
+      hookLock();
+    }, 250);
+  }
+  function unlockFrameInput() {
+    clearInterval(lockTimer); lockTimer = 0;
+    if (frame) {
+      try { frame.style.pointerEvents = ''; } catch (e) {}
+      try { frame.removeAttribute('aria-hidden'); } catch (e) {}
+      try { frame.removeEventListener('load', hookLock); } catch (eLd2) {}
+    }
+    if (lockWin && lockFn) {
+      try { lockWin.removeEventListener('keydown', lockFn, true); } catch (e) {}
+      try { lockWin.removeEventListener('keyup', lockFn, true); } catch (e) {}
+    }
+    lockWin = null; lockDoc = null; lockFn = null;
+  }
+
   // —— 过场影片：三关过关 → 全屏播影片 → 播完才进第四关 ——
   var transCallback = null, transTimer = 0, transDone = true;
+  var playTries = 0, playRetryTimer = 0;
   function beginTransition(cb) {
     transCallback = cb || null;
     transDone = false;
+    playTries = 0;
+    transNeedRelease = false;      // 新一轮影片开始，清掉上一轮残留的长按锁
+    spaceHeldDuringTrans = false;
+    clearTimeout(playRetryTimer);
     if (!video || !vLayer) { finishTransition(); return; }
     vLayer.style.display = 'flex';
     try { video.currentTime = 0; } catch (e) {}
     try { video.muted = false; video.volume = 1; } catch (e) {}
+    // 重新拉一次源：上一轮若以 error 收场，元素会停在失败状态，不 load() 会一直放不出来
+    try { video.load(); } catch (eL) {}
+    lockFrameInput();   // 影片期间封死第四关的键盘入口（防空格在后台把第四关开起来）
+    startPlay();
+    clearTimeout(transTimer);
+    // [2026-11-27 不可跳过] 超时兜底放宽到 45s：片长 10.94s，只有坏片/断流才会走到这里。
+    transTimer = setTimeout(function () { log('transition timeout → force advance'); finishTransition(); }, 45000);
+    log('transition video begin');
+  }
+  // 播放重试：① 被浏览器拦有声自动播放 → 静音重试；② 资源还没就绪 → 短延时重试（最多 6 次≈4.2s）。
+  // 只有全部重试都失败才放弃推进，避免「加载慢」被误判成「播放失败」而跳片。
+  function startPlay() {
     var p = null;
     try { p = video.play(); } catch (e) { p = null; }
-    if (p && typeof p.catch === 'function') {
-      p.catch(function () {
-        // 浏览器拦截有声自动播放 → 静音重试，保证过场仍能推进
-        try { video.muted = true; video.play(); } catch (e2) { finishTransition(); }
-      });
-    }
-    clearTimeout(transTimer);
-    transTimer = setTimeout(finishTransition, 30000);  // 兜底：影片 10s，30s 仍未结束强制推进
-    log('transition video started dur=' + (isFinite(video.duration) ? video.duration : '?'));
+    if (!p || typeof p.catch !== 'function') { log('transition playing'); return; }
+    p.catch(function (err) {
+      log('play rejected try=' + playTries + ' ' + (err && err.name));
+      if (playTries === 0) { playTries++; try { video.muted = true; } catch (e1) {} return startPlay(); }
+      if (playTries < 6) {
+        playTries++;
+        clearTimeout(playRetryTimer);
+        playRetryTimer = setTimeout(startPlay, 700);
+        return;
+      }
+      log('transition play gave up → advance');
+      finishTransition();
+    });
   }
   function finishTransition() {
     if (transDone) return;
     transDone = true;
     clearTimeout(transTimer);
+    clearTimeout(playRetryTimer);
+    try { unlockFrameInput(); } catch (eU) {}   // 影片结束 → 第四关恢复收键盘
     try { video.pause(); } catch (e) {}
     if (vLayer) vLayer.style.display = 'none';
     var cb = transCallback; transCallback = null;
@@ -441,14 +543,20 @@
   }
   function cancelTransition() { transCallback = null; finishTransition(); }
   try {
-    video.addEventListener('ended', finishTransition);
-    video.addEventListener('error', finishTransition);
-    // v0.87 — "跳过影片"按钮点击是用户手势，借它提前请求全屏（load 自动请求常被浏览器拒）
-    // v1.17 — l4VideoSkip 已在 v1.16 被 remove()；判空保护，避免 TypeError 中断本 try 块、
-    //         连带 vLayer 的点击跳过也绑不上。空格跳过影片由 relaySpace 接管，不依赖该按钮。
+    // [2026-11-27] 片尾自然结束才推进。若此刻空格还按着（长按越过片尾），
+    //   置 transNeedRelease，要求先松手，防止同一次长按直接跳过第四关封面。
+    video.addEventListener('ended', function () {
+      transNeedRelease = !!spaceHeldDuringTrans;
+      if (transNeedRelease) log('film ended while Space held → require keyup before L4');
+      finishTransition();
+    });
+    // 兜底：影片加载/解码失败不能把流程永久卡在黑屏（正常路径不会触发）
+    video.addEventListener('error', function () { log('transition video error → fallback advance'); finishTransition(); });
+    // [2026-11-27] 影片不可跳过：点击画面不再推进流程，只借用户手势补一次全屏请求。
+    // v1.16 已移除「跳过影片」按钮，这里再兜底删一次，杜绝任何鼠标跳过入口。
     var _vskip = document.getElementById('l4VideoSkip');
-    if (_vskip) _vskip.addEventListener('click', function () { fullscreenL4(); finishTransition(); });
-    if (vLayer) vLayer.addEventListener('click', function (e) { if (e.target === vLayer) { fullscreenL4(); finishTransition(); } });
+    if (_vskip) { try { _vskip.remove(); } catch (eV) { _vskip.style.display = 'none'; } }
+    if (vLayer) vLayer.addEventListener('click', function () { try { fullscreenL4(); } catch (eFs) {} });
   } catch (e) { log('transition bind err', e); }
 
   function enter(summary) {
@@ -488,10 +596,18 @@
     try { window.__kioskCompleteHoldMs = 3600000; } catch (e) {}
     startMute();   // 预览时静音父页面待机/前三关音效（过场影片除外）
     ov.style.display = 'flex';   // 先显示容器，影片层才能盖住待机画面；iframe 此时仍是 about:blank
-    // 先播过场影片，播完才显示第四关 iframe 与其开头画面
+    // v1.88 — 用户 11-26：播完过场影片要【直接显示第四关首页】,不要黑屏等按键。
+    //   根因:旧逻辑等影片播完才设 iframe.src,47MB 单文件加载期间只剩黑底 → 用户以为"要按键才打开"。
+    //   改为【影片播放期间并行预加载 iframe】(保持 opacity:0 被视频层盖住),加载/fade 在 load 回调里完成;
+    //   影片一结束就直接露出已就绪的首页封面,不再有加载黑屏。
+    if (frame) frame.src = 'jiulong.html?embed=1&l4fill=1&carry=' + carry + '&_t=' + Date.now();
+    l4HomeVisible = false;   // v1.99 — 新一局重新等影片结束才放封面曲
     beginTransition(function () {
-      if (frame) frame.src = 'jiulong.html?embed=1&l4fill=1&carry=' + carry + '&_t=' + Date.now();
-      log('L4 iframe shown after transition');
+      // 影片结束:iframe 已在加载/已就绪,直接钉住不透明,确保首页立刻可见。
+      if (frame) { try { frame.style.opacity = '1'; } catch (e) {} }
+      l4HomeVisible = true;
+      postHomeVisible();
+      log('L4 home revealed right after transition (iframe preloaded)');
     });
   }
 
@@ -524,7 +640,13 @@
     log('L4 finish level=' + lv + ' carry=' + carry + ' final=' + finalTotal + ' cleared=' + isCleared);
     cancelTransition();   // 若影片仍在播，直接收掉，不再露出第四关
     ov.style.display = 'none';
+    l4HomeVisible = false;   // v1.99 — 收关后下一轮重新等首页露出
     if (frame) frame.src = 'about:blank';
+    // v1.91 — 用户 11-26:整个结束过程都要能空格快进。iframe 收起后焦点若还留在
+    //   about:blank,父页面 showWin 的 keydown 收不到空格 → 计分板/500强榜快进失效。
+    try { if (frame && frame.blur) frame.blur(); } catch (eFb) {}
+    try { if (document.activeElement && document.activeElement.blur) document.activeElement.blur(); } catch (eAb) {}
+    try { window.focus(); } catch (eWf) {}
     stopMute();   // 第四关结束，恢复父页面音效（回到总分榜/待机）
     try { window.__kioskCompleteHoldMs = 18000; } catch (e2) {}
     if (typeof origOnComplete === 'function') origOnComplete(merged);
@@ -536,6 +658,7 @@
     startMute();          // v0.93 — 上一轮 finish() 已经解除了静音,重玩必须重新掐住待机
     try { fsArmed = false; } catch (e) {}   // 重玩后允许在首次手势再请求一次全屏
     var carry = pending ? Math.max(0, Math.round(Number(pending.total) || 0)) : 0;
+    l4HomeVisible = true;    // v1.99 — 重玩不播过场影片,新 iframe 就绪即视为首页露出
     if (frame) frame.src = 'jiulong.html?embed=1&l4fill=1&carry=' + carry + '&_t=' + Date.now();
     ov.style.display = 'flex';
   }
@@ -604,6 +727,7 @@
       //   真正需要退全屏的只有 finish() 结算回待机那一处。
       log('session gate reset');
     },
+    // 仅供验收脚本/开发者控制台使用；现场玩家侧已无任何跳过入口（2026-11-27 需求：影片不可跳过）
     skipVideo: finishTransition,
     videoState: function () {
       return {

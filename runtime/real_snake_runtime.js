@@ -277,7 +277,17 @@
     kind = kind === 'qing' ? 'qing' : 'bai';
     var cached = spriteCache[kind];
     var now = Date.now ? Date.now() : 0;
-    if (cached && (cached.ready || (!cached.failed && cached.loading) || now - cached.lastTry < 2500)) return cached.ready ? cached.img : null;
+    // [SNAKE-PRELOAD 2026-11-27] 失败退避从 2500ms 缩到 600ms：旧值下一次吃到酒时若首请求失败，
+    //   要干等 2.5 秒才重试，期间只能画卡通兜底蛇（现场表现为「没有马上变成蛇」）。
+    if (cached && (cached.ready || (!cached.failed && cached.loading) || now - cached.lastTry < 600)) {
+      if (cached.ready) return cached.img;
+      // 预热已把同一 URL 拉过一遍时，浏览器可能已解码但 onload 尚未回调 → 用 complete 立即认领。
+      if (cached.img && cached.img.complete && cached.img.naturalWidth > 0) {
+        cached.ready = true; cached.loading = false; cached.failed = false;
+        return cached.img;
+      }
+      return null;
+    }
     var img = null;
     try {
       if (typeof wx !== 'undefined' && wx.createImage) img = wx.createImage();

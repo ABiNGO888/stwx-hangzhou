@@ -39,7 +39,10 @@ module.exports = {
     var getMenuFadeAlpha = typeof config.getMenuFadeAlpha === 'function' ? config.getMenuFadeAlpha : function() { return 1; };
     var lowDeviceBgSkip = 0;
 
-    var VIEW_W = 540;
+    // [HZ-LANDSCAPE 2026-11-29] 真横屏取景窗：世界仍是 7000×960 横向卷轴，
+    //   原 540×960 只是竖屏取景窗；改为 1707×960（16:9）→ 画面正立、人物比例正常、
+    //   铺满横屏、无黑边，物理/关卡坐标/重力方向都不用动（相机只跟 X）。
+    var VIEW_W = 1707;
     var VIEW_H = 960;
     var DT = 1 / 60;
     var GAME_SPEED = 0.9;
@@ -323,6 +326,7 @@ module.exports = {
     var autoDrs = false;                       // 仅 ?q=auto 时置 true
     var lastDrsFrameMs = 0;                    // 最近一次 DRS 评估的平均帧间隔（ms）
     var drsAccumMs = 0, drsFrames = 0, drsUpStreak = 0, drsDownStreak = 0;
+    var govDownStreak = 0, govUpStreak2 = 0;   // [v18] 帧预算兜底（画布分辨率阶梯）的连续窗计数
     var tierDownStreak = 0;                    // [v29] 特效档自动降级判定連续慢评估计数
     var lastDrawSuppressed = false;
     var lastDrawAtMs = 0;
@@ -386,7 +390,8 @@ module.exports = {
         tierForced: (typeof window !== 'undefined' && window.__sxTierForced === true) === true,
         autoTier: performanceTier !== 'high' && !(typeof window !== 'undefined' && window.__sxTierForced === true),
         scene: String(scene || ''),
-        suppressed: (typeof window !== 'undefined') && window.__kioskDrawSuppressed === true
+        suppressed: (typeof window !== 'undefined') && window.__kioskDrawSuppressed === true,
+        govActive: qualityLocked !== true   // [v18] 帧预算兜底是否在值守（?q= / ?dpr= 锁档后为 false）
       };
     }
 
@@ -1024,6 +1029,18 @@ module.exports = {
       // 仅当核心自身需要显示加载页时才创建暖身图；正常启动由启动层完整播放后直接进入主页。
       warmupSprite = makeImageAsset(warmupConfig.image);
     }
+    // [SNAKE-PRELOAD 2026-11-27] 雄黄酒变蛇（白娘子/小青）的真蛇贴图「启动即预热」。
+    // 现象：吃到雄黄酒要变蛇时，要过一会儿才真的变蛇，前一段时间只看得见卡通兜底蛇。
+    // 原因：real_snake_runtime 的 getImage() 是「首次绘制那一刻才 new Image + 赋 src」的懒加载，
+    //   而这两张图线上单张耗时 0.4~0.5s（响应无 Cache-Control，重复请求也不加速），
+    //   加上 PNG 解码（2048×682）与首次 drawImage 上传纹理，冷启动第一局就会明显滞后；
+    //   若首请求失败，旧逻辑要等 2500ms 才重试，滞后更夸张。
+    // 做法：把两张图挂进启动图片管线提前拉取+解码；real_snake 之后对同一 URL new Image 命中
+    //   浏览器解码缓存（实测 <1ms），首帧即可绘制真蛇，不改任何变蛇玩法逻辑。
+    var snakeFormArtAssets = {
+      bai: makeImageAsset('res_skins/real_snakes/white_body.png'),
+      qing: makeImageAsset('res_skins/real_snakes/green_body.png')
+    };
     var foodArtAssets = {};
     var dailyRewardIcon = makeImageAsset('res_ui_extra/ui/daily_reward_potato.png');
     // v36：用户要求线下大屏首页封面改用「杭州限定版」封面（hangzhou-cover.jpg，940×1672，与旧三侠版同比例，
@@ -4813,6 +4830,16 @@ module.exports = {
     }
     function loadLevel(index) {
       var idx = clampStageIndex(index);
+      // [v60 2026-12-01] 线下闯关进行中：本轮 kioskApplyMap() 套用的地图必须压过编辑器覆盖层。
+      //   旧逻辑先读覆盖层 → 现场机器三关永远同一张（用户实测「只有地图丙」）就是这个原因。
+      //   非编辑模式下才生效，避免影响现场地图编辑器本身的加载。
+      try {
+        if (kioskRun && kioskRun.active === true && kioskForcedLevel &&
+            kioskForcedLevel.idx === idx && kioskForcedLevel.level &&
+            !(typeof window !== 'undefined' && window.__kioskEditorMode === true)) {
+          return applyPackStageMetadata(normalizeLevel(clone(kioskForcedLevel.level)), idx);
+        }
+      } catch (eKF) {}
       // 2026-10-10 恢复编辑器覆盖层自动加载：游戏内编辑器保存的地图写在
       // LEVEL_OVERRIDES_KEY，重启后照常生效（否则「编辑器加的道具再次进入就消失」）。
       // 安全性由 syncLevelPackStorage 的指纹机制保证 —— level_pack.json 一旦变化，
@@ -6840,7 +6867,15 @@ module.exports = {
     var KIOSK_LEFTOVER_POTATO_BONUS = 100;   // [2026-10-17 需求] 结算时每颗剩余黄金番薯 +100 分
     var KIOSK_DEATH_RETURN_MS = 3400;   // 阵亡提示「游戏结束 请再次扫码」的停留时长（随后自动回首页）
     var KIOSK_RESCUE_TIMEOUT_MS = 10000;   // 2026-10-12：番薯救援 10 秒未按键 → 挑战失败 → 游戏结束 → 回首页
-    var kioskRun = { active: false, index: 0, results: [], dying: false, complete: false, order: [], videoPending: '', roundSnapshot: 0, mapOrder: [], potatoes: 0, portalAdvance: null };
+    // [v40 2026-11-30 用户] waitStart = 开局「待发」门：从选关进左卡时，关卡加载好但物理先冻结，
+    //   阿蜥停在起始的空中位置等待，中央提示「按下按钮开始」；玩家按第一下空白键才放行物理，
+    //   阿蜥随即自由下落（本关正常开局）。每关各自等一次；死亡复活不经过 startRun，不会二次等待。
+    var kioskRun = { active: false, index: 0, results: [], dying: false, complete: false, order: [], videoPending: '', roundSnapshot: 0, mapOrder: [], mapUsed: [], potatoes: 0, portalAdvance: null, waitStart: false };
+    // [v60 2026-12-01 用户「还是一样的只有地图丙」] 真凶：loadLevel() 优先读编辑器覆盖层
+    //   （LEVEL_OVERRIDES_KEY），而 kioskApplyMap() 只写 STAGES —— 现场机器里一旦存了覆盖层，
+    //   三关的随机地图被整体绕过，永远渲染覆盖层那张（= 地图丙）。这里记下本轮强制使用的关卡，
+    //   在 loadLevel 里压过覆盖层，保证「本轮抽到哪张就真的渲染哪张」。
+    var kioskForcedLevel = null;
     // 现场运行的实际出场顺序（阿蜥过关后按 1/2 概率变身，决定第2/3位出场）；未变身前=默认序
     function kioskOrder() {
       return (kioskRun.order && kioskRun.order.length === KIOSK_CHARACTER_ORDER.length) ? kioskRun.order : KIOSK_CHARACTER_ORDER;
@@ -8091,6 +8126,31 @@ module.exports = {
       crowVanishFx.length = w;
     }
 
+    // [v40 2026-11-30 用户] 开局待发门（arm / release）。
+    //   只在「从选关层进入的 iframe」生效（window.__d3SkipGate），独立打开待机页/编辑器调试不受影响。
+    //   提示文字由宿主页（index.html）提供 __d3ShowStartHint / __d3HideStartHint；没有也不影响开局（只是无提示）。
+    //   兜底：等待超过 KIOSK_START_GATE_TIMEOUT_MS 无人按键 → 自动放行，避免大屏永远停在等待画面
+    //   （放行后游戏照常跑，最终阵亡 → 结算 → 3 秒回待机，链路能自己回到有人值守的状态）。
+    var KIOSK_START_GATE_TIMEOUT_MS = 40000;
+    function armKioskStartGate() {
+      if (!kioskRun.active) return false;
+      var fromPick = false;
+      try { fromPick = (typeof window !== 'undefined' && window.__d3SkipGate === true); } catch (e) {}
+      if (!fromPick) { kioskRun.waitStart = false; return false; }
+      kioskRun.waitStart = true;
+      kioskRun.waitStartAt = nowMs();
+      try { if (window.__d3ShowStartHint) window.__d3ShowStartHint(); } catch (eHint) {}
+      return true;
+    }
+    function releaseKioskStartGate() {
+      if (!(kioskRun.active && kioskRun.waitStart)) return false;
+      kioskRun.waitStart = false;
+      kioskRun.waitStartAt = 0;
+      try { if (window.__d3HideStartHint) window.__d3HideStartHint(); } catch (eHint) {}
+      // 放行瞬间把「按住时长」清零：这颗按键只用于开始，绝不连带触发一次长按挂舌。
+      try { if (player) { player.attachHoldTime = 0; player.skillInputLock = Math.max(Number(player.skillInputLock) || 0, 0.12); } } catch (eP) {}
+      return true;
+    }
     function startRun(resetSession) {
       if (resetSession === undefined) resetSession = true;
       clearReviveCheckpoint();
@@ -8117,6 +8177,8 @@ module.exports = {
       leaderboardOpen = false; leaderboardAutoReturnToMenu = false; leaderboardScrollY = 0; deathTimer = 0; deathLeaderboardShown = false;
       setScene('playing');
       maybeSpawnPortal(true);
+      // [v40 2026-11-30 用户] 从选关进左卡的每一关：先冻结物理、阿蜥悬在空中等按键再开始。
+      armKioskStartGate();
       // 每日任务「完成 1 局」不再在开局记功（2026-10-09 用户反馈：没玩就白送 +1）——
       // 改为一局真正打完才记：最终阵亡见 soul_departure 分支、通关见 finish 分支的 creditDailyTask('play_run')。
     }
@@ -9069,7 +9131,17 @@ module.exports = {
     // 现场每一轮随机抽一张（本轮内不重复），背景统一杭州。网页右上角三连击可打开「地图编辑器」
     // 覆盖这三张图（存 localStorage，优先于内置默认）。
     var KIOSK_MAP_STORAGE_KEY = 'super_tongue_axi_hz_kiosk_maps_v1';
+    // [v56 用户 2026-12-01] 跨局记忆：记住上一局三张图的顺序与「最后一张」，
+    //   新一局既不重演上一局的顺序，也不以刚玩过的那张开场（顾客连续玩不会连看同一张图）。
+    var KIOSK_MAP_LAST_ORDER_KEY = 'super_tongue_axi_hz_kiosk_map_last_order_v1';
+    // [v59 用户 2026-12-01] 跨局记忆改「内存优先」：现场大屏可能禁写 localStorage / 配额已满，
+    //   只靠 storage 会导致每局都被当成「第一局」→ 纯随机洗牌 → 连续几局同一张（用户实测）。
+    //   同一页面里的多次开局（待机→选关→开局→结算→回待机）内存态一直有效，足够覆盖连续游玩。
+    var kioskMapMem = { order: null, lastUsed: -1 };
     var kioskEditorTargetIndex = null;   // [地图编辑器] 非空=现场地图编辑器正在编辑第 N 张（甲/乙/丙），保存写回该槽
+    // [v59 用户 2026-12-01] 内置「甲」硬编码：现场 level_pack 或 localStorage 被改成乙/丙时，
+    //   仍有一张可靠的第三布局可用，保证三关必定三张不同（不再依赖现场数据恰好互异）。
+    var KIOSK_MAP_VARIANT_A = {"version":43,"name":"L4","theme":"hangzhou","backgroundImage":"res_scene/backgrounds/bg_hangzhou.jpg","backgroundFit":"viewport-height","backgroundTravelRatio":1,"width":7000,"height":960,"start":{"x":101,"y":180},"finish":{"x":6800,"y":0,"w":56,"h":960},"anchors":[{"id":"a2","x":479,"y":187},{"id":"a3","x":792,"y":162},{"id":"a4","x":1164,"y":202},{"id":"a5","x":1409,"y":190},{"id":"a6","x":1658,"y":136},{"id":"a7","x":2020,"y":127},{"id":"a8","x":2303,"y":112},{"id":"a9","x":2607,"y":200},{"id":"a10","x":2915,"y":177},{"id":"a11","x":3238,"y":220},{"id":"a12","x":3505,"y":161},{"id":"a13","x":3854,"y":138},{"id":"a14","x":4229,"y":251},{"id":"a15","x":4716,"y":217},{"id":"a16","x":5089,"y":382},{"id":"a17","x":5911,"y":292},{"id":"a18","x":6166,"y":329},{"id":"a19","x":5640,"y":327},{"id":"a20","x":5343,"y":180},{"id":"a21","x":6398,"y":293},{"id":"a22","x":6641,"y":162}],"foods":[{"id":"f1","x":381,"y":574,"kind":"dingsheng_gao","points":25,"collected":false},{"id":"f3","x":985,"y":329,"kind":"bubble_tea","points":25,"collected":false},{"id":"f4","x":1220,"y":517,"kind":"longjing_xiaren","points":25,"collected":false},{"id":"f5","x":1552,"y":295,"kind":"xihu_cuyu","points":25,"collected":false},{"id":"f6","x":1901,"y":496,"kind":"dingsheng_gao","points":25,"collected":false},{"id":"f7","x":2155,"y":260,"kind":"red_braised_pork","points":25,"collected":false},{"id":"f9","x":2743,"y":635,"kind":"longjing_xiaren","points":25,"collected":false},{"id":"f10","x":3070,"y":360,"kind":"xihu_cuyu","points":25,"collected":false},{"id":"f11","x":4057,"y":120,"kind":"dingsheng_gao","points":25,"collected":false},{"id":"f12","x":3540,"y":703,"kind":"red_braised_pork","points":25,"collected":false},{"id":"f_xionghuangjiu","x":1367,"y":360,"kind":"xionghuangjiu","points":200,"collected":false,"eggItem":true},{"id":"fnew1","x":2808,"y":334,"kind":"bubble_tea","points":25,"collected":false},{"id":"fnew2","x":4410,"y":715,"kind":"bubble_tea","points":25,"collected":false},{"id":"fnew4","x":746,"y":283,"kind":"red_braised_pork","points":25,"collected":false},{"id":"fnew5","x":4571,"y":271,"kind":"dingsheng_gao","points":25,"collected":false},{"id":"fnew6","x":3592,"y":126,"kind":"dingsheng_gao","points":25,"collected":false},{"id":"fnew7","x":3355,"y":561,"kind":"longjing_xiaren","points":25,"collected":false},{"id":"fnew8","x":5206,"y":596,"kind":"longjing_xiaren","points":25,"collected":false},{"id":"fnew9","x":4807,"y":611,"kind":"pianercuan","points":25,"collected":false},{"id":"fnew10","x":4111,"y":544,"kind":"xihu_cuyu","points":25,"collected":false},{"id":"f13","x":5729,"y":699,"kind":"longjing_xiaren","points":25,"collected":false},{"id":"f14","x":6688,"y":264,"kind":"dingsheng_gao","points":25,"collected":false},{"id":"f15","x":6583,"y":730,"kind":"longjing_xiaren","points":25,"collected":false},{"id":"f16","x":6170,"y":659,"kind":"longjing_xiaren","points":25,"collected":false},{"id":"f17","x":6707,"y":474,"kind":"xihu_cuyu","points":25,"collected":false},{"id":"f18","x":5939,"y":800,"kind":"dingsheng_gao","points":25,"collected":false},{"id":"fz1_con1","x":493,"y":346,"kind":"congbaohui","points":25,"collected":false},{"id":"fz1_con2","x":3777,"y":467,"kind":"congbaohui","points":25,"collected":false},{"id":"fz1_gui1","x":2396,"y":628,"kind":"guihuatangou","points":25,"collected":false},{"id":"fz1_gui2","x":6034,"y":253,"kind":"guihuatangou","points":25,"collected":false},{"id":"fz1_pia1","x":1775,"y":489,"kind":"pianercuan","points":25,"collected":false},{"id":"fz1_pia2","x":5814,"y":417,"kind":"pianercuan","points":25,"collected":false},{"id":"f19","x":697,"y":594,"kind":"longjing_xiaren","points":25,"collected":false},{"id":"f20","x":1858,"y":239,"kind":"guihuatangou","points":25,"collected":false},{"id":"f21","x":5402,"y":665,"kind":"pianercuan","points":25,"collected":false},{"id":"f22","x":6333,"y":756,"kind":"guihuatangou","points":25,"collected":false}],"bumpers":[{"id":"b1","x":661,"y":733,"r":42,"power":1.46,"hazard":false,"tutorialPropType":""},{"id":"b2","x":1468,"y":574,"r":36,"power":1,"hazard":true,"tutorialPropType":""},{"id":"b3","x":2148,"y":558,"r":44,"power":1.5,"hazard":false,"tutorialPropType":""},{"id":"b4","x":2559,"y":717,"r":38,"power":1,"hazard":true,"tutorialPropType":""},{"id":"b5","x":3062,"y":713,"r":42,"power":1.48,"hazard":false,"tutorialPropType":""},{"id":"b6","x":3506,"y":161,"r":40,"power":1.44,"hazard":false,"tutorialPropType":""},{"id":"b7","x":5712,"y":843,"r":40,"power":1.44,"hazard":false,"tutorialPropType":""},{"id":"b8","x":6171,"y":793,"r":40,"power":1.44,"hazard":false,"tutorialPropType":""},{"id":"b9","x":6398,"y":292,"r":40,"power":1.44,"hazard":false,"tutorialPropType":""},{"id":"b10","x":3851,"y":607,"r":40,"power":1.44,"hazard":false,"tutorialPropType":""},{"id":"b11","x":4894,"y":849,"r":40,"power":1.44,"hazard":false,"tutorialPropType":""}],"walls":[{"id":"w1","x":410,"y":760,"w":179,"h":24,"bounce":1.48,"spring":true,"axis":"horizontal","powerSpring":false,"oneShot":false,"material":"","powerMultiplier":1,"used":false,"removed":false,"disappearTimer":0,"springAnim":0,"springAnimVelocity":0,"tutorialPropType":""},{"id":"w2","x":1151,"y":456,"w":26,"h":220,"bounce":1.55,"spring":true,"axis":"vertical","powerSpring":false,"oneShot":false,"material":"","powerMultiplier":1,"used":false,"removed":false,"disappearTimer":0,"springAnim":0,"springAnimVelocity":0,"tutorialPropType":""},{"id":"w4","x":2803,"y":731,"w":189,"h":24,"bounce":1.5,"spring":true,"axis":"horizontal","powerSpring":false,"oneShot":false,"material":"","powerMultiplier":1,"used":false,"removed":false,"disappearTimer":0,"springAnim":0,"springAnimVelocity":0,"tutorialPropType":""},{"id":"w7","x":819,"y":641,"w":200,"h":28,"bounce":1.24,"spring":true,"axis":"horizontal","powerSpring":false,"powerMultiplier":1,"oneShot":false,"springType":"","material":"wall","used":false,"removed":false,"disappearTimer":0,"springAnim":0,"springAnimVelocity":0,"tutorialPropType":""},{"id":"w9","x":1213,"y":593,"w":200,"h":28,"bounce":1.24,"spring":true,"axis":"horizontal","powerSpring":false,"powerMultiplier":1,"oneShot":false,"springType":"","material":"wall","used":false,"removed":false,"disappearTimer":0,"springAnim":0,"springAnimVelocity":0,"tutorialPropType":""},{"id":"w10","x":1592,"y":572,"w":200,"h":28,"bounce":1.24,"spring":true,"axis":"horizontal","powerSpring":false,"powerMultiplier":1,"oneShot":false,"springType":"","material":"wall","used":false,"removed":false,"disappearTimer":0,"springAnim":0,"springAnimVelocity":0,"tutorialPropType":""},{"id":"w11","x":2310,"y":688,"w":200,"h":28,"bounce":1.24,"spring":true,"axis":"horizontal","powerSpring":false,"powerMultiplier":1,"oneShot":false,"springType":"","material":"wall","used":false,"removed":false,"disappearTimer":0,"springAnim":0,"springAnimVelocity":0,"tutorialPropType":""},{"id":"w13","x":3281,"y":622,"w":200,"h":28,"bounce":1.24,"spring":true,"axis":"horizontal","powerSpring":false,"powerMultiplier":1,"oneShot":false,"springType":"","material":"wall","used":false,"removed":false,"disappearTimer":0,"springAnim":0,"springAnimVelocity":0,"tutorialPropType":""},{"id":"w14","x":3493,"y":758,"w":231,"h":28,"bounce":1.52,"spring":true,"axis":"horizontal","powerSpring":true,"powerMultiplier":1.2,"oneShot":false,"springType":"power","material":"wall","used":false,"removed":false,"disappearTimer":0,"springAnim":0,"springAnimVelocity":0,"tutorialPropType":""},{"id":"w15","x":3837,"y":353,"w":30,"h":210,"bounce":1.72,"spring":true,"axis":"vertical","powerSpring":false,"powerMultiplier":1,"oneShot":true,"springType":"oneShot","material":"wall","used":false,"removed":false,"disappearTimer":0,"springAnim":0,"springAnimVelocity":0,"tutorialPropType":""},{"id":"one_shot_horizontal_l3_1","x":2619,"y":689,"w":158,"h":34,"bounce":1.72,"spring":true,"axis":"horizontal","powerSpring":false,"powerMultiplier":1,"oneShot":true,"springType":"oneShot","material":"wall","used":false,"removed":false,"disappearTimer":0,"springAnim":0,"springAnimVelocity":0,"tutorialPropType":""},{"id":"w16","x":1820,"y":378,"w":30,"h":210,"bounce":1.72,"spring":true,"axis":"vertical","powerSpring":false,"powerMultiplier":1,"oneShot":true,"springType":"oneShot","material":"wall","used":false,"removed":false,"disappearTimer":0,"springAnim":0,"springAnimVelocity":0,"tutorialPropType":""},{"id":"w17","x":4009,"y":596,"w":190,"h":28,"bounce":1.24,"spring":true,"axis":"horizontal","powerSpring":false,"powerMultiplier":1,"oneShot":false,"springType":"","material":"wall","used":false,"removed":false,"disappearTimer":0,"springAnim":0,"springAnimVelocity":0,"tutorialPropType":""},{"id":"w18","x":4313,"y":788,"w":220,"h":28,"bounce":1.52,"spring":true,"axis":"horizontal","powerSpring":true,"powerMultiplier":1.2,"oneShot":false,"springType":"power","material":"wall","used":false,"removed":false,"disappearTimer":0,"springAnim":0,"springAnimVelocity":0,"tutorialPropType":""},{"id":"w19","x":4919,"y":198,"w":30,"h":210,"bounce":1.72,"spring":true,"axis":"vertical","powerSpring":false,"powerMultiplier":1,"oneShot":true,"springType":"oneShot","material":"wall","used":false,"removed":false,"disappearTimer":0,"springAnim":0,"springAnimVelocity":0,"tutorialPropType":""},{"id":"w20","x":4704,"y":508,"w":30,"h":190,"bounce":1.24,"spring":true,"axis":"vertical","powerSpring":false,"powerMultiplier":1,"oneShot":false,"springType":"","material":"wall","used":false,"removed":false,"disappearTimer":0,"springAnim":0,"springAnimVelocity":0,"tutorialPropType":""},{"id":"w21","x":5511,"y":259,"w":30,"h":190,"bounce":1.24,"spring":true,"axis":"vertical","powerSpring":false,"powerMultiplier":1,"oneShot":false,"springType":"","material":"wall","used":false,"removed":false,"disappearTimer":0,"springAnim":0,"springAnimVelocity":0,"tutorialPropType":""},{"id":"w22","x":5259,"y":473,"w":30,"h":210,"bounce":1.72,"spring":true,"axis":"vertical","powerSpring":false,"powerMultiplier":1,"oneShot":true,"springType":"oneShot","material":"wall","used":false,"removed":false,"disappearTimer":0,"springAnim":0,"springAnimVelocity":0,"tutorialPropType":""},{"id":"w23","x":4833,"y":684,"w":150,"h":34,"bounce":1.72,"spring":true,"axis":"horizontal","powerSpring":false,"powerMultiplier":1,"oneShot":true,"springType":"oneShot","material":"wall","used":false,"removed":false,"disappearTimer":0,"springAnim":0,"springAnimVelocity":0,"tutorialPropType":""},{"id":"w24","x":5012,"y":686,"w":190,"h":28,"bounce":1.24,"spring":true,"axis":"horizontal","powerSpring":false,"powerMultiplier":1,"oneShot":false,"springType":"","material":"wall","used":false,"removed":false,"disappearTimer":0,"springAnim":0,"springAnimVelocity":0,"tutorialPropType":""},{"id":"w25","x":5375,"y":749,"w":150,"h":34,"bounce":1.72,"spring":true,"axis":"horizontal","powerSpring":false,"powerMultiplier":1,"oneShot":true,"springType":"oneShot","material":"wall","used":false,"removed":false,"disappearTimer":0,"springAnim":0,"springAnimVelocity":0,"tutorialPropType":""},{"id":"w26","x":5595,"y":758,"w":34,"h":150,"bounce":0.52,"spring":false,"axis":"vertical","powerSpring":false,"powerMultiplier":1,"oneShot":false,"springType":"","material":"stump","used":false,"removed":false,"disappearTimer":0,"springAnim":0,"springAnimVelocity":0,"tutorialPropType":""},{"id":"w27","x":5790,"y":750,"w":34,"h":150,"bounce":0.52,"spring":false,"axis":"vertical","powerSpring":false,"powerMultiplier":1,"oneShot":false,"springType":"","material":"stump","used":false,"removed":false,"disappearTimer":0,"springAnim":0,"springAnimVelocity":0,"tutorialPropType":""},{"id":"w28","x":6060,"y":740,"w":34,"h":150,"bounce":0.52,"spring":false,"axis":"vertical","powerSpring":false,"powerMultiplier":1,"oneShot":false,"springType":"","material":"stump","used":false,"removed":false,"disappearTimer":0,"springAnim":0,"springAnimVelocity":0,"tutorialPropType":""},{"id":"w29","x":5831,"y":858,"w":220,"h":28,"bounce":1.52,"spring":true,"axis":"horizontal","powerSpring":true,"powerMultiplier":1.2,"oneShot":false,"springType":"power","material":"wall","used":false,"removed":false,"disappearTimer":0,"springAnim":0,"springAnimVelocity":0,"tutorialPropType":""},{"id":"w30","x":6236,"y":742,"w":34,"h":150,"bounce":0.52,"spring":false,"axis":"vertical","powerSpring":false,"powerMultiplier":1,"oneShot":false,"springType":"","material":"stump","used":false,"removed":false,"disappearTimer":0,"springAnim":0,"springAnimVelocity":0,"tutorialPropType":""},{"id":"w33","x":6286,"y":814,"w":190,"h":28,"bounce":1.24,"spring":true,"axis":"horizontal","powerSpring":false,"powerMultiplier":1,"oneShot":false,"springType":"","material":"wall","used":false,"removed":false,"disappearTimer":0,"springAnim":0,"springAnimVelocity":0,"tutorialPropType":""},{"id":"w34","x":138,"y":818,"w":190,"h":28,"bounce":1.24,"spring":true,"axis":"horizontal","powerSpring":false,"powerMultiplier":1,"oneShot":false,"springType":"","material":"wall","used":false,"removed":false,"disappearTimer":0,"springAnim":0,"springAnimVelocity":0,"tutorialPropType":""},{"id":"w35","x":6739,"y":159,"w":30,"h":210,"bounce":1.72,"spring":true,"axis":"vertical","powerSpring":false,"powerMultiplier":1,"oneShot":true,"springType":"oneShot","material":"wall","used":false,"removed":false,"disappearTimer":0,"springAnim":0,"springAnimVelocity":0,"tutorialPropType":""},{"id":"w36","x":6491,"y":801,"w":220,"h":28,"bounce":1.52,"spring":true,"axis":"horizontal","powerSpring":true,"powerMultiplier":1.2,"oneShot":false,"springType":"power","material":"wall","used":false,"removed":false,"disappearTimer":0,"springAnim":0,"springAnimVelocity":0,"tutorialPropType":""}],"windZones":[{"id":"z1","x":862,"y":180,"w":442,"h":520,"forceX":52,"forceY":-36},{"id":"z2","x":2397,"y":200,"w":442,"h":540,"forceX":58,"forceY":-34}],"isTutorial":false,"tutorialKind":"","cityId":"hangzhou","title":"杭州","titleEn":"HANGZHOU","kioskVariant":"甲"};
     var KIOSK_MAP_VARIANT_B = {"version":43,"name":"L4","theme":"hangzhou","backgroundImage":"res_scene/backgrounds/bg_hangzhou.jpg","backgroundFit":"viewport-height","backgroundTravelRatio":1,"width":7000,"height":960,"start":{"x":101,"y":180},"finish":{"x":6800,"y":0,"w":56,"h":960},"anchors":[{"id":"a2","x":200,"y":190},{"id":"a3","x":520,"y":150},{"id":"a4","x":840,"y":230},{"id":"a5","x":1160,"y":170},{"id":"a6","x":1480,"y":300},{"id":"a7","x":1800,"y":200},{"id":"a8","x":2120,"y":140},{"id":"a9","x":2440,"y":260},{"id":"a10","x":2760,"y":180},{"id":"a11","x":3080,"y":240},{"id":"a12","x":3400,"y":160},{"id":"a13","x":3720,"y":280},{"id":"a14","x":4040,"y":210},{"id":"a15","x":4360,"y":170},{"id":"a16","x":4680,"y":320},{"id":"a17","x":5000,"y":190},{"id":"a18","x":5320,"y":150},{"id":"a19","x":5640,"y":240},{"id":"a20","x":5960,"y":200},{"id":"a21","x":6280,"y":260},{"id":"a22","x":6600,"y":180}],"foods":[{"id":"f1","x":500,"y":300,"kind":"dingsheng_gao","points":25,"collected":false},{"id":"f2","x":1080,"y":420,"kind":"longjing_xiaren","points":25,"collected":false},{"id":"f3","x":1660,"y":260,"kind":"sushi_lvdoutang","points":25,"collected":false},{"id":"f4","x":2240,"y":380,"kind":"xihu_cuyu","points":25,"collected":false},{"id":"f5","x":2820,"y":340,"kind":"dingsheng_gao","points":25,"collected":false},{"id":"f6","x":3400,"y":450,"kind":"longjing_xiaren","points":25,"collected":false},{"id":"f7","x":3980,"y":280,"kind":"sushi_lvdoutang","points":25,"collected":false},{"id":"f8","x":4560,"y":400,"kind":"xihu_cuyu","points":25,"collected":false},{"id":"f9","x":5140,"y":320,"kind":"dingsheng_gao","points":25,"collected":false},{"id":"f10","x":5720,"y":440,"kind":"longjing_xiaren","points":25,"collected":false},{"id":"f11","x":6300,"y":360,"kind":"sushi_lvdoutang","points":25,"collected":false},{"id":"f_xionghuangjiu","x":6520,"y":380,"kind":"xionghuangjiu","points":200,"collected":false,"eggItem":true},{"id":"fnew1","x":1906,"y":322,"kind":"bubble_tea","points":25,"collected":false},{"id":"fnew2","x":2333,"y":294,"kind":"bubble_tea","points":25,"collected":false},{"id":"fnew3","x":3285,"y":273,"kind":"red_braised_pork","points":25,"collected":false},{"id":"fnew4","x":4425,"y":417,"kind":"red_braised_pork","points":25,"collected":false},{"id":"fnew5","x":1303,"y":388,"kind":"dingsheng_gao","points":25,"collected":false},{"id":"fnew6","x":1730,"y":394,"kind":"dingsheng_gao","points":25,"collected":false},{"id":"fnew7","x":3601,"y":388,"kind":"longjing_xiaren","points":25,"collected":false},{"id":"fnew8","x":3195,"y":446,"kind":"longjing_xiaren","points":25,"collected":false},{"id":"fnew9","x":2822,"y":457,"kind":"sushi_lvdoutang","points":25,"collected":false},{"id":"fnew10","x":2921,"y":431,"kind":"xihu_cuyu","points":25,"collected":false}],"bumpers":[{"id":"b1","x":420,"y":720,"r":40,"power":1.48,"hazard":false,"tutorialPropType":""},{"id":"b2","x":810,"y":640,"r":40,"power":1.44,"hazard":false,"tutorialPropType":""},{"id":"b3","x":1260,"y":780,"r":40,"power":1.44,"hazard":false,"tutorialPropType":""},{"id":"b4","x":1750,"y":700,"r":40,"power":1.48,"hazard":false,"tutorialPropType":""},{"id":"b5","x":2200,"y":660,"r":40,"power":1.44,"hazard":false,"tutorialPropType":""},{"id":"b6","x":2700,"y":740,"r":40,"power":1.44,"hazard":false,"tutorialPropType":""},{"id":"b7","x":3300,"y":620,"r":40,"power":1.48,"hazard":true,"tutorialPropType":""},{"id":"b8","x":3900,"y":760,"r":40,"power":1.44,"hazard":false,"tutorialPropType":""},{"id":"b9","x":4500,"y":680,"r":40,"power":1.44,"hazard":false,"tutorialPropType":""},{"id":"b10","x":5100,"y":720,"r":40,"power":1.48,"hazard":false,"tutorialPropType":""},{"id":"b11","x":5700,"y":700,"r":40,"power":1.44,"hazard":false,"tutorialPropType":""}],"walls":[{"id":"w1","x":350,"y":700,"w":190,"h":28,"bounce":1.24,"spring":true,"axis":"horizontal","powerSpring":false,"powerMultiplier":1,"oneShot":false,"springType":"","material":"wall","used":false,"removed":false,"disappearTimer":0,"springAnim":0,"springAnimVelocity":0,"tutorialPropType":""},{"id":"w2","x":900,"y":640,"w":190,"h":28,"bounce":1.24,"spring":true,"axis":"horizontal","powerSpring":false,"powerMultiplier":1,"oneShot":false,"springType":"","material":"wall","used":false,"removed":false,"disappearTimer":0,"springAnim":0,"springAnimVelocity":0,"tutorialPropType":""},{"id":"w3","x":1750,"y":760,"w":190,"h":28,"bounce":1.24,"spring":true,"axis":"horizontal","powerSpring":false,"powerMultiplier":1,"oneShot":false,"springType":"","material":"wall","used":false,"removed":false,"disappearTimer":0,"springAnim":0,"springAnimVelocity":0,"tutorialPropType":""},{"id":"w4","x":2300,"y":690,"w":190,"h":28,"bounce":1.52,"spring":true,"axis":"horizontal","powerSpring":true,"powerMultiplier":1.2,"oneShot":false,"springType":"power","material":"wall","used":false,"removed":false,"disappearTimer":0,"springAnim":0,"springAnimVelocity":0,"tutorialPropType":""},{"id":"w5","x":3150,"y":700,"w":190,"h":28,"bounce":1.24,"spring":true,"axis":"horizontal","powerSpring":false,"powerMultiplier":1,"oneShot":false,"springType":"","material":"wall","used":false,"removed":false,"disappearTimer":0,"springAnim":0,"springAnimVelocity":0,"tutorialPropType":""},{"id":"w6","x":3700,"y":740,"w":190,"h":28,"bounce":1.24,"spring":true,"axis":"horizontal","powerSpring":false,"powerMultiplier":1,"oneShot":false,"springType":"","material":"wall","used":false,"removed":false,"disappearTimer":0,"springAnim":0,"springAnimVelocity":0,"tutorialPropType":""},{"id":"w7","x":4550,"y":760,"w":190,"h":28,"bounce":1.24,"spring":true,"axis":"horizontal","powerSpring":false,"powerMultiplier":1,"oneShot":false,"springType":"","material":"wall","used":false,"removed":false,"disappearTimer":0,"springAnim":0,"springAnimVelocity":0,"tutorialPropType":""},{"id":"w8","x":5100,"y":640,"w":190,"h":28,"bounce":1.52,"spring":true,"axis":"horizontal","powerSpring":true,"powerMultiplier":1.2,"oneShot":false,"springType":"power","material":"wall","used":false,"removed":false,"disappearTimer":0,"springAnim":0,"springAnimVelocity":0,"tutorialPropType":""},{"id":"w9","x":5950,"y":700,"w":190,"h":28,"bounce":1.24,"spring":true,"axis":"horizontal","powerSpring":false,"powerMultiplier":1,"oneShot":false,"springType":"","material":"wall","used":false,"removed":false,"disappearTimer":0,"springAnim":0,"springAnimVelocity":0,"tutorialPropType":""},{"id":"w10","x":6350,"y":690,"w":190,"h":28,"bounce":1.24,"spring":true,"axis":"horizontal","powerSpring":false,"powerMultiplier":1,"oneShot":false,"springType":"","material":"wall","used":false,"removed":false,"disappearTimer":0,"springAnim":0,"springAnimVelocity":0,"tutorialPropType":""},{"id":"w11","x":6500,"y":760,"w":190,"h":28,"bounce":1.24,"spring":true,"axis":"horizontal","powerSpring":false,"powerMultiplier":1,"oneShot":false,"springType":"","material":"wall","used":false,"removed":false,"disappearTimer":0,"springAnim":0,"springAnimVelocity":0,"tutorialPropType":""},{"id":"w12","x":6350,"y":740,"w":190,"h":28,"bounce":1.52,"spring":true,"axis":"horizontal","powerSpring":true,"powerMultiplier":1.2,"oneShot":false,"springType":"power","material":"wall","used":false,"removed":false,"disappearTimer":0,"springAnim":0,"springAnimVelocity":0,"tutorialPropType":""},{"id":"w13","x":1150,"y":560,"w":30,"h":210,"bounce":1.72,"spring":true,"axis":"vertical","powerSpring":false,"powerMultiplier":1,"oneShot":true,"springType":"oneShot","material":"wall","used":false,"removed":false,"disappearTimer":0,"springAnim":0,"springAnimVelocity":0,"tutorialPropType":""},{"id":"w14","x":3950,"y":540,"w":30,"h":210,"bounce":1.72,"spring":true,"axis":"vertical","powerSpring":false,"powerMultiplier":1,"oneShot":true,"springType":"oneShot","material":"wall","used":false,"removed":false,"disappearTimer":0,"springAnim":0,"springAnimVelocity":0,"tutorialPropType":""},{"id":"w15","x":6050,"y":560,"w":30,"h":210,"bounce":1.72,"spring":true,"axis":"vertical","powerSpring":false,"powerMultiplier":1,"oneShot":true,"springType":"oneShot","material":"wall","used":false,"removed":false,"disappearTimer":0,"springAnim":0,"springAnimVelocity":0,"tutorialPropType":""},{"id":"w16","x":250,"y":750,"w":34,"h":150,"bounce":0.52,"spring":false,"axis":"vertical","powerSpring":false,"powerMultiplier":1,"oneShot":false,"springType":"","material":"stump","used":false,"removed":false,"disappearTimer":0,"springAnim":0,"springAnimVelocity":0,"tutorialPropType":""},{"id":"w17","x":2850,"y":760,"w":34,"h":150,"bounce":0.52,"spring":false,"axis":"vertical","powerSpring":false,"powerMultiplier":1,"oneShot":false,"springType":"","material":"stump","used":false,"removed":false,"disappearTimer":0,"springAnim":0,"springAnimVelocity":0,"tutorialPropType":""},{"id":"w18","x":5250,"y":750,"w":34,"h":150,"bounce":0.52,"spring":false,"axis":"vertical","powerSpring":false,"powerMultiplier":1,"oneShot":false,"springType":"","material":"stump","used":false,"removed":false,"disappearTimer":0,"springAnim":0,"springAnimVelocity":0,"tutorialPropType":""}],"windZones":[{"id":"z1","x":4600,"y":180,"w":442,"h":520,"forceX":50,"forceY":-30}],"isTutorial":false,"tutorialKind":"","cityId":"hangzhou","title":"杭州","titleEn":"HANGZHOU","kioskVariant":"B"};
     var KIOSK_MAP_VARIANT_C = {"version":43,"name":"L4","theme":"hangzhou","backgroundImage":"res_scene/backgrounds/bg_hangzhou.jpg","backgroundFit":"viewport-height","backgroundTravelRatio":1,"width":7000,"height":960,"start":{"x":101,"y":180},"finish":{"x":6800,"y":0,"w":56,"h":960},"anchors":[{"id":"a2","x":210,"y":160},{"id":"a3","x":525,"y":260},{"id":"a4","x":840,"y":140},{"id":"a5","x":1155,"y":300},{"id":"a6","x":1470,"y":180},{"id":"a7","x":1785,"y":240},{"id":"a8","x":2100,"y":120},{"id":"a9","x":2415,"y":320},{"id":"a10","x":2730,"y":200},{"id":"a11","x":3045,"y":160},{"id":"a12","x":3360,"y":280},{"id":"a13","x":3675,"y":140},{"id":"a14","x":3990,"y":340},{"id":"a15","x":4305,"y":220},{"id":"a16","x":4620,"y":180},{"id":"a17","x":4935,"y":300},{"id":"a18","x":5250,"y":150},{"id":"a19","x":5565,"y":260},{"id":"a20","x":5880,"y":190},{"id":"a21","x":6195,"y":240},{"id":"a22","x":6510,"y":170}],"foods":[{"id":"f1","x":560,"y":340,"kind":"longjing_xiaren","points":25,"collected":false},{"id":"f2","x":1130,"y":280,"kind":"sushi_lvdoutang","points":25,"collected":false},{"id":"f3","x":1700,"y":440,"kind":"xihu_cuyu","points":25,"collected":false},{"id":"f4","x":2270,"y":320,"kind":"dingsheng_gao","points":25,"collected":false},{"id":"f5","x":2840,"y":400,"kind":"longjing_xiaren","points":25,"collected":false},{"id":"f6","x":3410,"y":260,"kind":"sushi_lvdoutang","points":25,"collected":false},{"id":"f7","x":3980,"y":420,"kind":"xihu_cuyu","points":25,"collected":false},{"id":"f8","x":4550,"y":300,"kind":"dingsheng_gao","points":25,"collected":false},{"id":"f9","x":5120,"y":380,"kind":"longjing_xiaren","points":25,"collected":false},{"id":"f10","x":5690,"y":340,"kind":"sushi_lvdoutang","points":25,"collected":false},{"id":"f11","x":6260,"y":300,"kind":"xihu_cuyu","points":25,"collected":false},{"id":"f_xionghuangjiu","x":6640,"y":360,"kind":"xionghuangjiu","points":200,"collected":false,"eggItem":true},{"id":"fnew1","x":4253,"y":409,"kind":"bubble_tea","points":25,"collected":false},{"id":"fnew2","x":2405,"y":448,"kind":"bubble_tea","points":25,"collected":false},{"id":"fnew3","x":6200,"y":461,"kind":"red_braised_pork","points":25,"collected":false},{"id":"fnew4","x":4637,"y":250,"kind":"red_braised_pork","points":25,"collected":false},{"id":"fnew5","x":3158,"y":294,"kind":"dingsheng_gao","points":25,"collected":false},{"id":"fnew6","x":4915,"y":361,"kind":"dingsheng_gao","points":25,"collected":false},{"id":"fnew7","x":423,"y":381,"kind":"longjing_xiaren","points":25,"collected":false},{"id":"fnew8","x":5029,"y":259,"kind":"longjing_xiaren","points":25,"collected":false},{"id":"fnew9","x":3920,"y":254,"kind":"sushi_lvdoutang","points":25,"collected":false},{"id":"fnew10","x":1425,"y":251,"kind":"xihu_cuyu","points":25,"collected":false}],"bumpers":[{"id":"b1","x":560,"y":700,"r":40,"power":1.5,"hazard":false,"tutorialPropType":""},{"id":"b2","x":1050,"y":760,"r":40,"power":1.44,"hazard":false,"tutorialPropType":""},{"id":"b3","x":1600,"y":640,"r":40,"power":1.44,"hazard":true,"tutorialPropType":""},{"id":"b4","x":2050,"y":720,"r":40,"power":1.44,"hazard":false,"tutorialPropType":""},{"id":"b5","x":2600,"y":680,"r":40,"power":1.5,"hazard":false,"tutorialPropType":""},{"id":"b6","x":3100,"y":780,"r":40,"power":1.44,"hazard":false,"tutorialPropType":""},{"id":"b7","x":3700,"y":620,"r":40,"power":1.44,"hazard":true,"tutorialPropType":""},{"id":"b8","x":4150,"y":740,"r":40,"power":1.44,"hazard":false,"tutorialPropType":""},{"id":"b9","x":4700,"y":660,"r":40,"power":1.5,"hazard":false,"tutorialPropType":""},{"id":"b10","x":5250,"y":770,"r":40,"power":1.44,"hazard":true,"tutorialPropType":""},{"id":"b11","x":5900,"y":700,"r":40,"power":1.44,"hazard":false,"tutorialPropType":""}],"walls":[{"id":"w1","x":280,"y":760,"w":190,"h":28,"bounce":1.24,"spring":true,"axis":"horizontal","powerSpring":false,"powerMultiplier":1,"oneShot":false,"springType":"","material":"wall","used":false,"removed":false,"disappearTimer":0,"springAnim":0,"springAnimVelocity":0,"tutorialPropType":""},{"id":"w2","x":980,"y":600,"w":190,"h":28,"bounce":1.52,"spring":true,"axis":"horizontal","powerSpring":true,"powerMultiplier":1.2,"oneShot":false,"springType":"power","material":"wall","used":false,"removed":false,"disappearTimer":0,"springAnim":0,"springAnimVelocity":0,"tutorialPropType":""},{"id":"w3","x":1680,"y":800,"w":190,"h":28,"bounce":1.24,"spring":true,"axis":"horizontal","powerSpring":false,"powerMultiplier":1,"oneShot":false,"springType":"","material":"wall","used":false,"removed":false,"disappearTimer":0,"springAnim":0,"springAnimVelocity":0,"tutorialPropType":""},{"id":"w4","x":2380,"y":660,"w":190,"h":28,"bounce":1.24,"spring":true,"axis":"horizontal","powerSpring":false,"powerMultiplier":1,"oneShot":false,"springType":"","material":"wall","used":false,"removed":false,"disappearTimer":0,"springAnim":0,"springAnimVelocity":0,"tutorialPropType":""},{"id":"w5","x":3080,"y":760,"w":190,"h":28,"bounce":1.24,"spring":true,"axis":"horizontal","powerSpring":false,"powerMultiplier":1,"oneShot":false,"springType":"","material":"wall","used":false,"removed":false,"disappearTimer":0,"springAnim":0,"springAnimVelocity":0,"tutorialPropType":""},{"id":"w6","x":3780,"y":720,"w":190,"h":28,"bounce":1.52,"spring":true,"axis":"horizontal","powerSpring":true,"powerMultiplier":1.2,"oneShot":false,"springType":"power","material":"wall","used":false,"removed":false,"disappearTimer":0,"springAnim":0,"springAnimVelocity":0,"tutorialPropType":""},{"id":"w7","x":4480,"y":800,"w":190,"h":28,"bounce":1.24,"spring":true,"axis":"horizontal","powerSpring":false,"powerMultiplier":1,"oneShot":false,"springType":"","material":"wall","used":false,"removed":false,"disappearTimer":0,"springAnim":0,"springAnimVelocity":0,"tutorialPropType":""},{"id":"w8","x":5180,"y":600,"w":190,"h":28,"bounce":1.24,"spring":true,"axis":"horizontal","powerSpring":false,"powerMultiplier":1,"oneShot":false,"springType":"","material":"wall","used":false,"removed":false,"disappearTimer":0,"springAnim":0,"springAnimVelocity":0,"tutorialPropType":""},{"id":"w9","x":5880,"y":760,"w":190,"h":28,"bounce":1.24,"spring":true,"axis":"horizontal","powerSpring":false,"powerMultiplier":1,"oneShot":false,"springType":"","material":"wall","used":false,"removed":false,"disappearTimer":0,"springAnim":0,"springAnimVelocity":0,"tutorialPropType":""},{"id":"w10","x":6200,"y":660,"w":190,"h":28,"bounce":1.52,"spring":true,"axis":"horizontal","powerSpring":true,"powerMultiplier":1.2,"oneShot":false,"springType":"power","material":"wall","used":false,"removed":false,"disappearTimer":0,"springAnim":0,"springAnimVelocity":0,"tutorialPropType":""},{"id":"w11","x":6450,"y":800,"w":190,"h":28,"bounce":1.24,"spring":true,"axis":"horizontal","powerSpring":false,"powerMultiplier":1,"oneShot":false,"springType":"","material":"wall","used":false,"removed":false,"disappearTimer":0,"springAnim":0,"springAnimVelocity":0,"tutorialPropType":""},{"id":"w12","x":6200,"y":720,"w":190,"h":28,"bounce":1.24,"spring":true,"axis":"horizontal","powerSpring":false,"powerMultiplier":1,"oneShot":false,"springType":"","material":"wall","used":false,"removed":false,"disappearTimer":0,"springAnim":0,"springAnimVelocity":0,"tutorialPropType":""},{"id":"w13","x":900,"y":500,"w":30,"h":230,"bounce":1.72,"spring":true,"axis":"vertical","powerSpring":false,"powerMultiplier":1,"oneShot":true,"springType":"oneShot","material":"wall","used":false,"removed":false,"disappearTimer":0,"springAnim":0,"springAnimVelocity":0,"tutorialPropType":""},{"id":"w14","x":2150,"y":480,"w":30,"h":230,"bounce":1.72,"spring":true,"axis":"vertical","powerSpring":false,"powerMultiplier":1,"oneShot":true,"springType":"oneShot","material":"wall","used":false,"removed":false,"disappearTimer":0,"springAnim":0,"springAnimVelocity":0,"tutorialPropType":""},{"id":"w15","x":3350,"y":520,"w":30,"h":230,"bounce":1.72,"spring":true,"axis":"vertical","powerSpring":false,"powerMultiplier":1,"oneShot":true,"springType":"oneShot","material":"wall","used":false,"removed":false,"disappearTimer":0,"springAnim":0,"springAnimVelocity":0,"tutorialPropType":""},{"id":"w16","x":4450,"y":470,"w":30,"h":230,"bounce":1.72,"spring":true,"axis":"vertical","powerSpring":false,"powerMultiplier":1,"oneShot":true,"springType":"oneShot","material":"wall","used":false,"removed":false,"disappearTimer":0,"springAnim":0,"springAnimVelocity":0,"tutorialPropType":""},{"id":"w17","x":5550,"y":510,"w":30,"h":230,"bounce":1.72,"spring":true,"axis":"vertical","powerSpring":false,"powerMultiplier":1,"oneShot":true,"springType":"oneShot","material":"wall","used":false,"removed":false,"disappearTimer":0,"springAnim":0,"springAnimVelocity":0,"tutorialPropType":""},{"id":"w18","x":6350,"y":500,"w":30,"h":230,"bounce":1.72,"spring":true,"axis":"vertical","powerSpring":false,"powerMultiplier":1,"oneShot":true,"springType":"oneShot","material":"wall","used":false,"removed":false,"disappearTimer":0,"springAnim":0,"springAnimVelocity":0,"tutorialPropType":""},{"id":"w19","x":1750,"y":770,"w":34,"h":150,"bounce":0.52,"spring":false,"axis":"vertical","powerSpring":false,"powerMultiplier":1,"oneShot":false,"springType":"","material":"stump","used":false,"removed":false,"disappearTimer":0,"springAnim":0,"springAnimVelocity":0,"tutorialPropType":""},{"id":"w20","x":4850,"y":760,"w":34,"h":150,"bounce":0.52,"spring":false,"axis":"vertical","powerSpring":false,"powerMultiplier":1,"oneShot":false,"springType":"","material":"stump","used":false,"removed":false,"disappearTimer":0,"springAnim":0,"springAnimVelocity":0,"tutorialPropType":""}],"windZones":[{"id":"z1","x":1500,"y":160,"w":442,"h":520,"forceX":-46,"forceY":-30},{"id":"z2","x":4900,"y":200,"w":442,"h":540,"forceX":58,"forceY":-36}],"isTutorial":false,"tutorialKind":"","cityId":"hangzhou","title":"杭州","titleEn":"HANGZHOU","kioskVariant":"C"};
     function kioskValidateMap(m) {
@@ -9080,11 +9152,63 @@ module.exports = {
       if (!m.start || !m.finish || !Number(m.width)) return false;
       return true;
     }
-    function kioskMapDefaults() {
+    /* [v46 用户 2026-12-01] 用户实测「前三关玩了三次都是地图丙」→ 两张图根因：
+       ① 【甲槽漂移】旧 kioskMapDefaults() 每次都现取 STAGES[杭州]，而 kioskApplyMap 正是把
+          STAGES[杭州] 换成上一关套用的那张 → 第 2 关再取默认时，甲槽已经是刚才那张图了。
+          于是同一局里第 1/3 关可能落到同一张图，另一张永远不出现（无 localStorage 时尤其明显）。
+          修法：首次用到时就快照一份「关卡包原始杭州关」，之后永远以快照为甲槽，绝不再漂。
+       ② 【重复槽】现场地图编辑器/旧版遗留可能把三张存成同一样子 → 三关永远同一张。
+          修法：读取时按布局签名去重，重复槽用内置甲/乙/丙按序补齐，保证「三关三张图不重复」恒成立。 */
+    var KIOSK_MAP_BASE = null;
+    function kioskMapBase() {
+      if (KIOSK_MAP_BASE) return KIOSK_MAP_BASE;
       var idx = kioskFindHangzhouStage();
       var a = idx >= 0 ? clone(STAGES[idx]) : null;
-      if (!kioskValidateMap(a)) a = clone(KIOSK_MAP_VARIANT_B);
-      return [a, clone(KIOSK_MAP_VARIANT_B), clone(KIOSK_MAP_VARIANT_C)];
+      if (!kioskValidateMap(a)) a = clone(KIOSK_MAP_VARIANT_A);
+      // [v59 用户 2026-12-01] 关键兜底：现场 level_pack 的杭州关若已被改成乙/丙（签名撞车），
+      //   defaults 里就只剩 2 种布局 → 去重补出来的第三张会和已用槽重复（实测会得到 丙/乙/乙）。
+      //   撞车一律改用内置甲，保证 defaults 恒有三张互不相同的布局可用。
+      var sA = kioskMapSig(a);
+      if (sA === kioskMapSig(KIOSK_MAP_VARIANT_B) || sA === kioskMapSig(KIOSK_MAP_VARIANT_C))
+        a = clone(KIOSK_MAP_VARIANT_A);
+      KIOSK_MAP_BASE = a;
+      return KIOSK_MAP_BASE;
+    }
+    function kioskMapDefaults() {
+      return [clone(kioskMapBase()), clone(KIOSK_MAP_VARIANT_B), clone(KIOSK_MAP_VARIANT_C)];
+    }
+    // 布局签名：宽度 + 锚点数/首锚点 + 食物/墙/弹床/风区数量，足够判定「是不是同一张图」
+    function kioskMapSig(m) {
+      try {
+        var a0 = (m.anchors && m.anchors[0])
+          ? (Math.round(Number(m.anchors[0].x) || 0) + ':' + Math.round(Number(m.anchors[0].y) || 0)) : '-';
+        return [Number(m.width) || 0, (m.anchors || []).length, a0, (m.foods || []).length,
+          (m.walls || []).length, (m.bumpers || []).length, (m.windZones || []).length].join('|');
+      } catch (e) { return 'bad'; }
+    }
+    // 三张互不相同：重复槽用内置三张里「还没被用过」的那张替补
+    function kioskDistinctMaps(arr) {
+      var out = [], seen = {}, defs = null, i;
+      for (i = 0; i < arr.length; i++) {
+        var m = arr[i], sig = kioskMapSig(m);
+        if (seen[sig]) {
+          if (!defs) defs = kioskMapDefaults();
+          var pick = null;
+          // [v59] 只从「整盘都还没用过」的槽里挑，旧的 k2 兜底会挑到已在 out 里的同一张
+          for (var k = 0; k < defs.length; k++) if (!seen[kioskMapSig(defs[k])]) { pick = defs[k]; break; }
+          if (pick) { m = clone(pick); sig = kioskMapSig(m); }
+        }
+        seen[sig] = 1; out.push(m);
+      }
+      // [v59] 最终强校验：补完仍有重复（内置被占满 / 现场数据全烂）→ 整盘换成内置甲/乙/丙
+      var chk = {}, dup = false;
+      for (i = 0; i < out.length; i++) {
+        var s2 = kioskMapSig(out[i]);
+        if (chk[s2]) { dup = true; break; }
+        chk[s2] = 1;
+      }
+      if (dup) out = kioskMapDefaults();
+      return out;
     }
     // 读取三张现场地图：localStorage 覆盖（地图编辑器写入）→ 内置默认。返回 {maps, source, savedAt}
     //   [v35] 存储格式升级为 {maps:[甲,乙,丙], savedAt:时间戳}（兼容旧版纯数组）；savedAt 用于
@@ -9098,14 +9222,14 @@ module.exports = {
           var arr = Array.isArray(parsed) ? parsed : (parsed && Array.isArray(parsed.maps) ? parsed.maps : null);
           if (arr && arr.length === 3 && arr.every(kioskValidateMap)) {
             return {
-              maps: arr.map(function (m) { return clone(m); }),
+              maps: kioskDistinctMaps(arr.map(function (m) { return clone(m); })),
               source: 'editor',
               savedAt: (!Array.isArray(parsed) && Number(parsed.savedAt) > 0) ? Number(parsed.savedAt) : 0
             };
           }
         }
       } catch (e) {}
-      return { maps: defaults, source: 'builtin', savedAt: 0 };
+      return { maps: kioskDistinctMaps(defaults), source: 'builtin', savedAt: 0 };
     }
     // —— 供网页地图编辑器调用（index.html 右上角三连击） ——
     window.__kioskMapsGet = function () {
@@ -9326,10 +9450,83 @@ module.exports = {
       }
       return a;
     }
+    // [v58] 新一局的地图顺序：与上一局「错位」——同一位置绝不重复同一张地图。
+    //   实测 v57 漏洞：只避开「上局最后一张」时，第1局首图乙、第2局首图仍可能是乙
+    //   （顾客连玩两局第一关就看到同一张，正是用户反馈的「刚玩过又出现」）。
+    //   v58 硬约束：新局 c[i] !== last[i]（i=0/1/2 三个位置全部不同），
+    //   并且首图再避开「实际最后套用的那张」（顾客只玩第一关就走也覆盖）。
+    //   3 张图的错排恒有 2 种，随机二选一；本局内部仍是甲乙丙各一次。
+    function kioskRunMapOrder() {
+      var last = null, lastUsed = -1;
+      // [v59] 先读内存态（现场禁写 storage 时也能跨局错位），再用 storage 补
+      if (Array.isArray(kioskMapMem.order) && kioskMapMem.order.length === 3) last = kioskMapMem.order.slice();
+      if (Number(kioskMapMem.lastUsed) >= 0 && Number(kioskMapMem.lastUsed) <= 2) lastUsed = Number(kioskMapMem.lastUsed);
+      try {
+        var raw = String(wx.getStorageSync(KIOSK_MAP_LAST_ORDER_KEY) || '');
+        if (raw) {
+          var p = JSON.parse(raw);
+          var o = p && (Array.isArray(p) ? p : p.order);
+          if (!last && Array.isArray(o) && o.length === 3 && o.slice().sort().join(',') === '0,1,2') {
+            last = o.map(function (x) { return Number(x); });
+          }
+          if (lastUsed < 0 && p && !Array.isArray(p) && Number(p.lastUsed) >= 0 && Number(p.lastUsed) <= 2) lastUsed = Number(p.lastUsed);
+          if (lastUsed < 0 && p && !Array.isArray(p) && Number(p.lastEnd) >= 0 && Number(p.lastEnd) <= 2) lastUsed = Number(p.lastEnd);
+        }
+      } catch (eLast) {}
+      var ALL = [[0,1,2],[0,2,1],[1,0,2],[1,2,0],[2,0,1],[2,1,0]];
+      var pool = [], i;
+      for (i = 0; i < ALL.length; i++) {
+        var c = ALL[i];
+        if (last && (c[0] === last[0] || c[1] === last[1] || c[2] === last[2])) continue;  // 错位：同位置不同图
+        if (lastUsed >= 0 && c[0] === lastUsed) continue;                                   // 首图避开刚玩过的
+        pool.push(c);
+      }
+      var a = null;
+      if (pool.length) a = pool[Math.floor(Math.random() * pool.length)];
+      else {                                      // 兜底：至少保证「整体不同 + 首图不同」
+        for (var t = 0; t < 16; t++) {
+          var d = kioskMapOrder();
+          if (last && d.join(',') === last.join(',')) continue;
+          if (lastUsed >= 0 && d[0] === lastUsed) continue;
+          a = d; break;
+        }
+        if (!a) { a = kioskMapOrder(last); if (lastUsed >= 0 && a[0] === lastUsed) a = [a[1], a[2], a[0]]; }
+      }
+      kioskMapMem.order = a.slice(); kioskMapMem.lastUsed = a[0];   // [v59] 内存先落地
+      try { wx.setStorageSync(KIOSK_MAP_LAST_ORDER_KEY, JSON.stringify({ order: a, lastUsed: a[0], at: Date.now() })); } catch (eSave) {}
+      return a;
+    }
+    // [v57] 真正套图时立即记住：即使顾客只玩了第一关就离开，下次也不会再拿到同一张。
+    function kioskMapRememberUsed(mi) {
+      kioskMapMem.lastUsed = mi;   // [v59] 内存先记，storage 失败也不影响跨局错位
+      try {
+        var raw = String(wx.getStorageSync(KIOSK_MAP_LAST_ORDER_KEY) || '');
+        var p = null;
+        if (raw) { try { p = JSON.parse(raw); } catch (eP) {} }
+        if (!p || Array.isArray(p)) p = {};
+        p.lastUsed = mi;
+        p.at = Date.now();
+        wx.setStorageSync(KIOSK_MAP_LAST_ORDER_KEY, JSON.stringify(p));
+      } catch (eM) {}
+    }
     // 把第 mapIndex 张现场地图套到杭州关槽位上（仅现场闯关期间生效，普通游玩不受影响）
     function kioskApplyMap(mapIndex) {
       var r = kioskLoadMaps();
-      var mi = ((mapIndex % r.maps.length) + r.maps.length) % r.maps.length;
+      var nMaps = r.maps.length;
+      var mi = ((mapIndex % nMaps) + nMaps) % nMaps;
+      // [v56] 本局硬兜底：按布局签名记账，已玩过的图绝不再套第二次。
+      //   即使 mapOrder 被外部改写 / 编辑器把槽位存成同一张，也保证三关三张不同的图。
+      try {
+        if (!Array.isArray(kioskRun.mapUsed)) kioskRun.mapUsed = [];
+        var sigWant = kioskMapSig(r.maps[mi]);
+        if (kioskRun.mapUsed.indexOf(sigWant) >= 0) {
+          for (var q = 1; q < nMaps; q++) {
+            var cand = (mi + q) % nMaps;
+            if (kioskRun.mapUsed.indexOf(kioskMapSig(r.maps[cand])) < 0) { mi = cand; sigWant = kioskMapSig(r.maps[cand]); break; }
+          }
+        }
+        if (kioskRun.mapUsed.indexOf(sigWant) < 0) kioskRun.mapUsed.push(sigWant);
+      } catch (eUsed) {}
       var m = r.maps[mi];
       if (!kioskValidateMap(m)) {
         // [v70] 存储槽位数据损坏/不合法 → 回退该槽位的内置默认图。
@@ -9343,6 +9540,10 @@ module.exports = {
       copy.name = 'L4';              // 食物池/编辑器/主题逻辑全部按 L4 走
       copy.kioskVariant = ['甲', '乙', '丙'][mi];
       STAGES[idx] = copy;
+      // [v60] 同时登记为「本轮强制关卡」：loadLevel 会优先返回它，压过编辑器覆盖层。
+      //   只写 STAGES 在本机会被 LEVEL_OVERRIDES 覆盖掉（三关同图根因）。
+      kioskForcedLevel = { idx: idx, level: clone(copy) };
+      kioskMapRememberUsed(mi);   // [v57] 实际套图即记账（顾客中途离开也算「玩过」）
       return true;
     }
 
@@ -9429,7 +9630,7 @@ module.exports = {
     function kioskEndRun() {
       kioskRun.active = false; kioskRun.dying = false; kioskRun.complete = false;
       kioskRun.index = 0; kioskRun.results = [];
-      kioskRun.order = []; kioskRun.videoPending = ''; kioskRun.mapOrder = []; kioskRun.potatoes = 0;
+      kioskRun.order = []; kioskRun.videoPending = ''; kioskRun.mapOrder = []; kioskRun.mapUsed = []; kioskRun.potatoes = 0;
       kioskRun.portalAdvance = null;   // [v32] 收掉未完成的穿越推进标记
       try { if (kioskRun.roundSnapshot) { progress.round = kioskRun.roundSnapshot; progress.pendingRoundTarget = 0; saveProgress(); } } catch (e) {}
       kioskRun.roundSnapshot = 0;
@@ -9476,6 +9677,15 @@ module.exports = {
       setTimeout(function () { if (kioskRun.complete) kioskEndRun(); }, holdMs);
     }
     try { if (typeof window !== 'undefined') window.__kioskQuickClearTest = function () { kioskQuickClearTest(); }; } catch (eExp) {}
+    // [v18 2026-11-29] 记分板排版自检开关：?tallydemo=1 时才挂 __tallyDemo()，
+    //   直接走一次真实 finishRun()（→ finish_slowmo → score_tally），用来给横屏记分板截图验收。
+    //   无该参数时一行都不执行，线上行为完全不变。
+    try {
+      if (typeof window !== 'undefined' && window.location && /[?&]tallydemo=1(?:[&#]|$)/.test(String(window.location.search || ''))) {
+        window.__tallyDemo = function () { try { finishRun(); return true; } catch (eTD0) { return String(eTD0 && eTD0.message || eTD0); } };
+        window.__tallyGeomOn = true;   // [D3-V18D] 允许 render 透出记分板几何给验收脚本
+      }
+    } catch (eTD1) {}
     // —— 2026-10-11 下午（第12版）现场三轮推进 ——
     // 记录本角色得分（过关后由 score_tally 记分板流程收尾时调用 advance；阵亡直接结束）
     function kioskFinishCharacter(success) {
@@ -10418,6 +10628,9 @@ module.exports = {
     }
 
     function stepGameplay(dt) {
+      // [v40 2026-11-30 用户] 开局待发门：物理整帧跳过 —— 阿蜥冻结在起始空中位置等玩家按键。
+      //   只跳物理，不动「update 里的眨眼/音频看门狗」，所以等待时画面仍是活的（会眨眼），只是不移动。
+      if (kioskRun.active && kioskRun.waitStart) return;
       // 只加速游戏内物理位移，不加速 UI、计分计时、乌鸦生成间隔或受击失效时长。
       var motionDt = dt * currentRoundPhysicsSpeedMultiplier();
       // 2026-10-01：变蛇期间接管整帧 —— 不受重力、不跑舌头物理、不碰障碍与乌鸦。
@@ -10687,6 +10900,11 @@ module.exports = {
         return;
       }
       if (!player && scene !== 'menu') player = makePlayer();
+      // [v40] 待发门超时兜底：没人按键时自动放行，避免大屏卡在「按下按钮开始」不动。
+      if (kioskRun.active && kioskRun.waitStart &&
+          kioskRun.waitStartAt && (nowMs() - kioskRun.waitStartAt) > KIOSK_START_GATE_TIMEOUT_MS) {
+        releaseKioskStartGate();
+      }
       // 眨眼计时独立于物理旋转：暂停、复活弹窗或技能界面都不会把半闭眼状态冻结。
       if (player) updateCurlBlink(dt);
       if (rewardDialog.active) {
@@ -11495,11 +11713,14 @@ module.exports = {
               try { dailyLoginPopup.active = false; dailyLoginPopup.pending = false; } catch (e) {}
               kioskRun.active = true; kioskRun.index = 0; kioskRun.results = [];
               kioskRun.dying = false; kioskRun.complete = false;
+              kioskRun.waitStart = false;   // [v40] 新一轮先清待发门，由 startRun 按需重新 arm
+              kioskRun.waitStartAt = 0;
               // [2026-10-31 需求3] 每位顾客「登入」开局都固定 5 颗黄金番薯：上一个顾客花掉的不继承。
               try { resetKioskPotatoForSession(); } catch (ignoreKioskPotatoReset) {}
               kioskRun.order = KIOSK_CHARACTER_ORDER.slice();   // 固定出场：阿蜥→白娘子→小青
               kioskRun.videoPending = ''; kioskRun.roundSnapshot = 0;
-              kioskRun.mapOrder = kioskMapOrder();   // 每轮开局随机分配三张地图（三关不重复）
+              kioskRun.mapOrder = kioskRunMapOrder();   // [v56] 随机三张 + 跨局不重演/不与上一局末张重复
+              kioskRun.mapUsed = [];                   // [v56] 清空本局「已用地图签名」账本
               kioskRun.potatoes = KIOSK_START_POTATOES;     // 2026-10-11 下午：登录直接送 5 颗番薯
               goldenSkillState.points = KIOSK_START_POTATOES;
               if (!kioskStartCharacter(0)) { kioskRun.active = false; return { ok: false, reason: 'no_hangzhou_stage' }; }
@@ -11848,15 +12069,31 @@ module.exports = {
               return { ok: true };
             } catch (e) { return { ok: false, reason: String(e) }; }
           };
+          // [v40 2026-11-30 用户] 开局待发门：宿主页按键处理先查这里 ——
+          //   激活时这颗按键只用来「开始」（阿蜥松开下落），不进入长按挂舌，避免开局就误发舌头。
+          window.__kioskStartGate = function () {
+            try { return !!(kioskRun.active && kioskRun.waitStart); } catch (e) { return false; }
+          };
+          window.__kioskStartGo = function () {
+            try { return releaseKioskStartGate(); } catch (e) { return false; }
+          };
           window.__kioskRunState = function () {
             try {
               return {
                 active: !!kioskRun.active, index: kioskRun.index, total: kioskOrder().length,
                 skinId: kioskOrder()[kioskRun.index] || '', dying: !!kioskRun.dying, complete: !!kioskRun.complete,
                 videoPending: kioskRun.videoPending || '', round: kioskRun.index + 1,
+                waitStart: !!kioskRun.waitStart,
+                // [v40] 验收用：待发门是否真把物理冻住了（两次采样 y 不变 = 冻结，按键后 y 变大 = 已下落）
+                playerPos: (player && isFinite(Number(player.x)) && isFinite(Number(player.y)))
+                  ? { x: Math.round(Number(player.x) * 100) / 100, y: Math.round(Number(player.y) * 100) / 100,
+                      vx: Math.round(Number(player.vx) * 100) / 100, vy: Math.round(Number(player.vy) * 100) / 100,
+                      attach: player.attachIndex === null ? -1 : Number(player.attachIndex) }
+                  : null,
                 potatoes: Math.max(0, Number(kioskRun.potatoes) || 0),
                 skillPoints: Math.max(0, Number(goldenSkillState && goldenSkillState.points) || 0),
                 mapOrder: (kioskRun.mapOrder || []).slice(), mapVariant: String(runtimeLevel && runtimeLevel.kioskVariant || ''),
+                mapUsed: (kioskRun.mapUsed || []).slice(),   // [v56] 本局已用地图布局签名（验收不重复）
                 mapWidth: Number(runtimeLevel && runtimeLevel.width) || 0,
                 // [v70] 本关实际布局签名（验收三关地图确实不同用）：锚点数/首锚点坐标/食物墙数
                 mapSig: (function () {
@@ -12025,6 +12262,32 @@ module.exports = {
               }
             } else {
               tierDownStreak = 0;
+            }
+          }
+          // [HZ-LANDSCAPE v18 2026-11-29 帧预算兜底] 现场要求「前三关横屏稳 60fps」。
+          //   特效档降级（上面的 TIER）对「填充率本身就撑不住」的弱机没用 —— 还差的就是像素量。
+          //   这里加一条**只在真正掉帧时**才动的画布分辨率阶梯，机器够快时永远不触发：
+          //   · 采样窗 48 帧（约 0.8s），连续 4 窗（约 3.2s）平均帧时 > 20ms（≈<50fps）才降一档，
+          //     每档 ×0.88，最低 0.75（1440p 屏幕上 3440→2580，肉眼仍清晰；再低就糊）；
+          //   · 连续 8 窗（约 6.4s）<15.5ms 才回升一档，避免临界点上抖动；
+          //   · ?q=off / ?q=1 / ?dpr= 人工锁定后完全不干预；页面不可见、画布被浮层盖住时不采样。
+          //   只在 playing 采样：选关页/结算页/过场不参与，不会误降。
+          if (!qualityLocked && scene === 'playing'
+              && !(typeof document !== 'undefined' && document.hidden)
+              && !(typeof window !== 'undefined' && window.__kioskDrawSuppressed === true)) {
+            if (_avgMs > 20) { govDownStreak++; govUpStreak2 = 0; }
+            else if (_avgMs < 15.5) { govUpStreak2++; govDownStreak = 0; }
+            else { govDownStreak = 0; govUpStreak2 = 0; }
+            if (govDownStreak >= 4 && qualityScale > 0.7501) {
+              govDownStreak = 0;
+              qualityScale = Math.max(0.75, qualityScale * 0.88);
+              applyCanvasResolution();
+              try { console.log('[GOV] 掉帧兜底 → q=' + qualityScale.toFixed(2) + ' avg=' + _avgMs.toFixed(1) + 'ms'); } catch (eG1) {}
+            } else if (govUpStreak2 >= 8 && qualityScale < 0.999) {
+              govUpStreak2 = 0;
+              qualityScale = Math.min(1, qualityScale * 1.08);
+              applyCanvasResolution();
+              try { console.log('[GOV] 帧率富余 → 恢复 q=' + qualityScale.toFixed(2)); } catch (eG2) {}
             }
           }
         }

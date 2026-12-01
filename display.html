@@ -3,7 +3,7 @@
 <head>
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width,initial-scale=1,viewport-fit=cover">
-<title>超级舌阿蜥 · 台湾限定关卡</title>
+<title>超级舌阿蜥 · 杭州限定关卡</title>
 <style>
   html,body{margin:0;padding:0;height:100%;background:#0b1e33;overflow:hidden;
     font-family:system-ui,"PingFang SC","Microsoft YaHei",sans-serif;}
@@ -165,7 +165,7 @@
     var loading = document.getElementById('qrLoading');
     var status = document.getElementById('qrState');
     var params = new URLSearchParams(location.search);
-    var kiosk = params.get('kiosk') || 'hz01';
+    var kiosk = params.get('kiosk') || 'tw01';
     var generation = 0, sessionId = '', pollTimer = 0, retryTimer = 0;
     var creating = false, checking = false, confirmed = false;
 
