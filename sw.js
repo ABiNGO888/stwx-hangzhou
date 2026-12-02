@@ -1,4 +1,4 @@
-// [D3-V70-RESULT-RESCAN] 用户 2026-12-01：结算页（500强榜）看完回待机后，按空白键还能继续玩。根因：3.0 的关卡全跑在 #d3Layer 的 iframe 里，顶层 index.html 的 canvas 从没进过 playing 场景，所以「场景回 menu → __armGate()」那条 1.2s 轮询一次都没命中；dian3.js backToIdle() 只发 {cmd:close} → __d3ClosePick() 仅关弹层，qrDismissed 与 __kioskSessionAuthorized 仍停在「本局已收码」，kioskAction() ③ 于是跳过出码、跳过门禁直接 __kioskRunStart() 开局。修法：新增 __kioskGateResetHard()（无视 skipgate/active_run 硬复位授权+会话+码状态并重摆新码），__d3ClosePick() 在 was=true 时先调它。验收 _verify_v70_space.js 11/0。
+// [D3-V71-TW-GATE-RING] 2026-12-02 台湾站同步杭州 v71：前三关开局待发时角色外圈加【一个】黄色加粗虚线圆环（顺时针 9s/圈 + 1.5s 呼吸缩放），提示玩家按空格才开始；纯视觉层，不改门禁与物理。v70 的结算回待机重扫码修复（__kioskGateResetHard）保留。
 // [D3-V68-RANK-GOLD-F] 用户 2026-12-01：收尾一致性——无挑战数据时结算底部那句「第 N 名 / 暂时没上榜」原来还是旧版黄色+8 向硬描边，统一换成方案 F（Noto Sans SC 900 + 金色柔光，未上榜改浅紫白），全页字体配色不再混搭。
 // [D3-V67-HUD-TOPRIGHT] 用户 2026-12-01：前三关计分区（★ 本局得分 + 番薯数量）从屏幕正中搬到右上角，整簇单行右对齐、连击倍率放数字下方，版面中央不再有任何 HUD 遮挡人物动作。
 // [D3-V66-TOPBAR-GOLD-F] 用户 2026-12-01：①前三关游戏顶栏那条深色底（画布 98px 深绿黑渐变 + 外壳 44px 黑渐变）整条去掉，分数/头像/昵称/本局得分胶囊直接叠在游戏画面上，数字加深色描边保读；②待机页「微信爆款小游戏 / 限时扫码免费体验」渐变由红→橘改为绿→黄，外描边由深红改深琥珀；③结算挑战文案改用方案 F「极简金白」：Noto Sans SC 900 + 只用金/浅紫白两色、去硬描边。

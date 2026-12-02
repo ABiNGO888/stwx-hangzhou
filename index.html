@@ -1868,6 +1868,144 @@
         return true;
       };
     })();
+    // [v71 2026-12-02 用户] 开局待发「黄色虚线提示圈」：从左卡进前三关时，三位角色（阿蜥／白娘子／小青）
+    //   都悬停在关卡左上角的出生点、等第一下按钮才落下来开局。只靠底部一行字，现场顾客看不出
+    //   「这个小人为什么不动 / 该按哪儿」→ 在角色外圈画一圈黄色虚线，持续循环放大缩小 + 顺时针转。
+    //   [v71b 用户同日] 只要【一个圈】、加粗、顺时针：去掉了原来垫在下面的深色描边圈（两个圈看起来脏），
+    //   单笔 7 单位（≈6.4px）圆头虚线；背景是浅色山水也不糊 —— 对比交给同一条线的两层投影
+    //   （紧深色压边 + 宽暖黄发光），不是第二根线。
+    //   ⚠️ 纯视觉层：pointer-events:none，不挡按键、不参与游戏绘制、不改任何 physics/门禁逻辑。
+    //   位置每帧从 __kioskRunState().playerPos + __kioskGameState().fitScale/offX/offY 反解，
+    //   与 core 的 ctx.setTransform(dpr*fitScale,0,0,dpr*fitScale,dpr*offX,dpr*offY) 完全同源，
+    //   所以侧别（左/右卡）、分辨率、fit 模式变化都不用另外维护一套坐标。
+    //   单帧取不到位置时最多重试 90 帧（≈1.5s），仍取不到就自动收圈，避免残留脏圈。
+    (function () {
+      var RBASE = 46;                       // fitScale=1 时的圈半径(px)：角色半径 29.9 → 1.54×，圈贴在身体外沿
+      var DASH_N = 10;                      // 一圈 10 段：笔画加粗后要减段数，否则看着像密集齿纹
+      var PERIOD = (2 * Math.PI * 50) / DASH_N;   // viewBox 内半径 50 → 周长 / 段数
+      var DASH_ON = PERIOD * 0.45;                // 实线段 45%（圆头会再向外各补半个笔宽），整圈整除无接缝
+      var STYLE_ID = '__d3GateRingStyle';
+      var SHOW_FN = window.__d3ShowStartHint;
+      var HIDE_FN = window.__d3HideStartHint;
+      var host = null, box = null, raf = 0, miss = 0, armed = false;
+
+      // 从选关进左卡时，dian3 会先盖一层「正在进入…」加载面板（PRE_GAME_SETTLE_MS≈1.5s），
+      //   这层面板撤掉之前画面里根本没有落在出生点的角色 —— 圈必须等它撤了再出现，
+      //   否则就是在「启动插画 + 深色底」上凭空飘一个黄圈（2026-12-02 实测踩到）。
+      //   读父页 #loading.on 是同一批次 already 在用的判据；跨域/独立打开时读不到 → 视为已就绪。
+      function parentLoadingOn() {
+        try {
+          var p = window.parent;
+          if (!p || p === window) return false;
+          var el = p.document && p.document.getElementById('loading');
+          return !!(el && el.classList.contains('on'));
+        } catch (e) { return false; }
+      }
+
+      function injectStyle() {
+        if (document.getElementById(STYLE_ID)) return;
+        var st = document.createElement('style');
+        st.id = STYLE_ID;
+        st.textContent = [
+          '#__d3GateRing{position:fixed;left:0;top:0;width:0;height:0;z-index:2147482550;',
+          '  pointer-events:none;opacity:0;transition:opacity .3s ease;will-change:opacity;}',
+          '#__d3GateRing.on{opacity:1;}',
+          '#__d3GateRing .box{position:absolute;left:0;top:0;transform:translate(-50%,-50%);}',
+          '#__d3GateRing svg{display:block;width:100%;height:100%;overflow:visible;',
+          '  transform-origin:50% 50%;animation:d3RingPulse 1.5s ease-in-out infinite;}',
+          /* [v71b 用户] 只有一个圈：去掉原来的深色描边圈，单笔加粗到 7 单位（≈6.4px），圆头虚线段；
+             背景是浅色山水也不糊，靠两层 drop-shadow 撑对比 —— 一层紧的深色压边、一层宽的暖黄发光，
+             都是同一条虚线的投影，不是第二个圈。 */
+          '#__d3GateRing .spin{animation:d3RingSpin 9s linear infinite;}',   /* 顺时针匀速转 */
+          '#__d3GateRing .line{fill:none;stroke:#ffe14d;stroke-width:7;stroke-linecap:round;',
+          '  filter:drop-shadow(0 0 2.5px rgba(74,38,0,.9)) drop-shadow(0 0 9px rgba(255,205,70,.95));}',
+          '@keyframes d3RingPulse{0%,100%{transform:scale(.93)}50%{transform:scale(1.09)}}',
+          '@keyframes d3RingSpin{from{transform:rotate(0)}to{transform:rotate(360deg)}}'
+        ].join('\n');
+        (document.head || document.documentElement).appendChild(st);
+      }
+      function ensure() {
+        if (host) return host;
+        injectStyle();
+        host = document.createElement('div');
+        host.id = '__d3GateRing';
+        box = document.createElement('div');
+        box.className = 'box';
+        var NS = 'http://www.w3.org/2000/svg';
+        var svg = document.createElementNS(NS, 'svg');
+        svg.setAttribute('viewBox', '-50 -50 100 100');
+        var g = document.createElementNS(NS, 'g');
+        g.setAttribute('class', 'spin');
+        var line = document.createElementNS(NS, 'circle');
+        line.setAttribute('class', 'line');
+        line.setAttribute('cx', '0'); line.setAttribute('cy', '0'); line.setAttribute('r', '50');
+        line.setAttribute('stroke-dasharray', DASH_ON.toFixed(2) + ' ' + (PERIOD - DASH_ON).toFixed(2));
+        g.appendChild(line); svg.appendChild(g); box.appendChild(svg);
+        host.appendChild(box);
+        (document.body || document.documentElement).appendChild(host);
+        return host;
+      }
+      // 每帧反解一次位置：门禁放行（waitStart=false）立刻收圈，避免残留
+      function step() {
+        raf = 0;
+        if (!armed) return;
+        var rs = null;
+        try { rs = window.__kioskRunState ? window.__kioskRunState() : null; } catch (e) { rs = null; }
+        if (!rs || !rs.waitStart) { hide(); return; }
+        var pos = rs.playerPos;
+        if (!pos || !isFinite(pos.x) || !isFinite(pos.y)) {
+          if (++miss > 90) { hide(); return; }   // ≈1.5s 取不到 → 收圈，宁可不显示也不留脏圈
+          raf = requestAnimationFrame(step);
+          return;
+        }
+        miss = 0;
+        var gs = null;
+        try { gs = window.__kioskGameState ? window.__kioskGameState() : null; } catch (e) { gs = null; }
+        var s = (gs && isFinite(gs.fitScale) && gs.fitScale > 0) ? gs.fitScale : 1;
+        var ox = (gs && isFinite(gs.offX)) ? gs.offX : 0;
+        var oy = (gs && isFinite(gs.offY)) ? gs.offY : 0;
+        // 画布 CSS 尺寸 == 窗口尺寸时 k=1（当前大屏即如此）；将来若画布被 CSS 缩放，这里自动跟上
+        var k = 1, cv = document.querySelector('canvas');
+        if (cv) {
+          var rc = cv.getBoundingClientRect(), iw = window.innerWidth || 0;
+          if (rc.width > 1 && iw > 1) k = rc.width / iw;
+        }
+        var R = Math.max(24, RBASE * s * k);
+        host.style.left = ((pos.x * s + ox) * k) + 'px';
+        host.style.top = ((pos.y * s + oy) * k) + 'px';
+        box.style.width = (2 * R) + 'px';
+        box.style.height = (2 * R) + 'px';
+        // 加载面板还在 → 只定位不上屏（首帧出来那一拍才淡入，避免在启动插画上凭空飘）
+        var want = !parentLoadingOn();
+        if (want !== host.classList.contains('on')) {
+          if (want) host.classList.add('on'); else host.classList.remove('on');
+        }
+        raf = requestAnimationFrame(step);
+      }
+      function show() {
+        ensure();
+        miss = 0;
+        armed = true;
+        if (!raf) raf = requestAnimationFrame(step);   // 上屏由 step 逐帧判定（等加载面板撤）
+        return true;
+      }
+      function hide() {
+        armed = false;
+        if (raf) { cancelAnimationFrame(raf); raf = 0; }
+        if (host) host.classList.remove('on');
+        return true;
+      }
+      // 挂在 core 已有的两个钩子上（armKioskStartGate / releaseKioskStartGate 各调一次），
+      //   core 侧一行都不用改，也就不会碰任何门禁逻辑。
+      window.__d3ShowStartHint = function () {
+        try { show(); } catch (e) {}
+        return SHOW_FN ? SHOW_FN.apply(this, arguments) : true;
+      };
+      window.__d3HideStartHint = function () {
+        try { hide(); } catch (e) {}
+        return HIDE_FN ? HIDE_FN.apply(this, arguments) : true;
+      };
+    })();
     function onKioskKeyDown(e) {
       if (KIOSK_DBG) kioskDbgLine(e);          // 调试时记录任意按键（含非空格键）
       if (!isKioskKey(e)) return;
