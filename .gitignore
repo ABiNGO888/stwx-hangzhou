@@ -1,0 +1,9 @@
+# 杭州店 3.0 部署目录常见排除项
+cdp_v70ver/
+*.log
+*.cache
+*.tmp
+*.bak
+*.swp
+.DS_Store
+Thumbs.db
