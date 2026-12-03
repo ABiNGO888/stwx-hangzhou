@@ -1,0 +1,7 @@
+2026-11-19 pushed by automation 9bc0c051 (只读巡检+昨日统计)
+yesterday=2026-11-18 raw_rows=28 scans=16 finished=12 unfinished=4 visitor_sessions=13 visitor_players=7 internal_sessions=3 visitor_max=6275 visitor_avg=2569.2 finish_rate=0.75 peak=11:00-11:59 kiosks=hz01
+补跑缺漏日 2026-11-17 raw_rows=27 (missingRecent14Days 已清空)
+cumulative_visitors_since_2026-11-04=133
+files=_morning_summary/2026-11-19_现场统计汇总.xlsx ; 2026/2026-11-18.xlsx ; 2026/2026-11-17.xlsx(补)
+巡检=HTTP200; idx ba3096bd==基线; sw d12ec1f4==基线; CACHE stwx-hz-main; DAILY LB CHECK 8/9(唯一FAIL=临界区1003→999→999已知数据夹具误报,复测一致); 今日半局0条; 冷启动脚本_verify_tmp/_a1_verify_live_safe.js缺失已跳过; 上海未纳入
+处置=全程只读,未修复/未改代码/未重部署/未bump/未发邮件

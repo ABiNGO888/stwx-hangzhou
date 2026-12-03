@@ -1,0 +1,26 @@
+[
+  {
+    "path": ".github",
+    "blob_href": "https://github.com/ABiNGO888/stwx-hangzhou/blob/d73190ba8f05fe83b88837dde1964dcb7aee7690/.github",
+    "start_line": 1,
+    "start_column": null,
+    "end_line": 1,
+    "end_column": null,
+    "annotation_level": "failure",
+    "title": ".github#L1",
+    "message": "Branch \"v2-with-l4\" is not allowed to deploy to github-pages due to environment protection rules.",
+    "raw_details": null
+  },
+  {
+    "path": ".github",
+    "blob_href": "https://github.com/ABiNGO888/stwx-hangzhou/blob/d73190ba8f05fe83b88837dde1964dcb7aee7690/.github",
+    "start_line": 1,
+    "start_column": null,
+    "end_line": 1,
+    "end_column": null,
+    "annotation_level": "failure",
+    "title": "",
+    "message": "The deployment was rejected or didn't satisfy other protection rules.",
+    "raw_details": ""
+  }
+]

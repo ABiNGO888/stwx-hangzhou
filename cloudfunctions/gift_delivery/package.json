@@ -1,0 +1,9 @@
+{
+  "name": "gift_delivery",
+  "version": "1.0.0",
+  "description": "微信小游戏礼包道具发货回调（黄金番薯）",
+  "main": "index.js",
+  "dependencies": {
+    "wx-server-sdk": "~2.6.3"
+  }
+}

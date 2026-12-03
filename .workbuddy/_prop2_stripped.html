@@ -1,0 +1,598 @@
+<!DOCTYPE html>
+<html lang="zh-CN">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1.0">
+<title>超级舌阿蜥 · 商业综合体三方联营合作提案</title>
+<style>
+:root{
+  --bg:#e8f5fd; --paper:#fffdf5; --ink:#1b3324; --sub:#5d7566;
+  --green:#23823f; --green2:#2f9e4f; --green3:#63c47e;
+  --orange:#e8412c; --orange2:#ffc21a; --line:#cfe3d6; --gold:#f5a623;
+  --pink:#ff5b8a; --sky:#3aa0e8;
+}
+*{margin:0;padding:0;box-sizing:border-box;-webkit-print-color-adjust:exact;print-color-adjust:exact}
+html,body{background:#cfe6f5;font-family:"PingFang SC","Microsoft YaHei","Hiragino Sans GB","Source Han Sans SC",sans-serif;color:var(--ink)}
+.stage{width:100vw;min-height:100vh;display:flex;flex-direction:column;align-items:center;gap:26px;padding:34px 0 90px}
+.slide{width:1280px;height:720px;flex:0 0 auto;background:var(--bg);position:relative;overflow:hidden;box-shadow:0 18px 50px rgba(0,0,0,.45);transform-origin:top center}
+/* ---------- common ---------- */
+.pad{padding:52px 70px}
+.eyebrow{font-size:15px;font-weight:700;letter-spacing:2px;color:var(--orange);margin-bottom:14px;display:flex;align-items:center;gap:10px}
+.eyebrow::before{content:"";width:26px;height:3px;background:var(--orange);display:block}
+h2.title{font-size:38px;line-height:1.25;font-weight:800;letter-spacing:.5px;color:var(--ink)}
+.rule{height:1px;background:var(--line);margin:20px 0 30px}
+.foot{position:absolute;left:70px;right:70px;bottom:26px;display:flex;justify-content:space-between;align-items:center;font-size:12px;color:#9a9d95;border-top:1px solid var(--line);padding-top:12px}
+.foot b{color:var(--green);font-weight:700}
+.pageno{position:absolute;right:70px;top:52px;font-size:13px;letter-spacing:2px;color:#b6b9b0;font-weight:700}
+.greenbar{background:var(--green);color:#eef3ee}
+.orange{color:var(--orange)} .greenc{color:var(--green)} .muted{color:var(--sub)}
+.tag{display:inline-block;font-size:13px;font-weight:700;color:var(--green);border:1px solid var(--green);border-radius:20px;padding:4px 14px}
+/* ---------- cover ---------- */
+.cover{background:linear-gradient(135deg,var(--sky) 0%,#2aa15a 100%)}
+.cover .photo{position:absolute;left:0;top:0;width:57%;height:100%;overflow:hidden}
+.cover .photo img{width:100%;height:100%;object-fit:cover}
+.cover .shade{position:absolute;left:0;top:0;width:62%;height:100%;background:linear-gradient(90deg,rgba(58,160,232,.04) 35%,rgba(31,122,72,.5) 72%,rgba(35,130,63,.96) 100%)}
+.cover .right{position:absolute;right:0;top:0;width:55%;height:100%;padding:76px 66px 0 0;display:flex;flex-direction:column;justify-content:center}
+.cover .brand{position:absolute;top:44px;right:60px;display:flex;align-items:center;gap:12px}
+.cover .brand span{font-size:16px;color:#fff;letter-spacing:2px;font-weight:800;background:rgba(0,0,0,.16);padding:7px 16px;border-radius:22px;border:1px solid rgba(255,255,255,.35)}
+.cover .kicker{font-size:15px;color:#ffd93d;font-weight:700;letter-spacing:3px;margin-bottom:22px}
+.cover h1{font-size:64px;line-height:1.08;color:#fff;font-weight:900;letter-spacing:2px;text-shadow:0 3px 0 #1b7a3d,0 6px 20px rgba(0,0,0,.3)}
+.cover h1 em{font-style:normal;color:var(--pink);text-shadow:0 3px 0 #fff,0 6px 20px rgba(0,0,0,.3)}
+.cover .sub{margin-top:20px;font-size:22px;color:#fff;font-weight:600;letter-spacing:1px}
+.cover .slogan{margin-top:34px;display:flex;gap:10px;flex-wrap:wrap}
+.cover .slogan span{font-size:14px;color:#fff;background:rgba(255,255,255,.13);border:1px solid rgba(255,255,255,.45);border-radius:22px;padding:7px 16px}
+.cover .meta{position:absolute;left:66px;bottom:52px;color:#eaf6ff;font-size:14px;line-height:2}
+.cover .meta b{color:#ffd93d}
+.cover .vline{position:absolute;left:57%;top:0;width:4px;height:100%;background:var(--orange)}
+/* ---------- toc ---------- */
+.toc-grid{display:grid;grid-template-columns:1fr 1fr;gap:26px 70px;margin-top:6px}
+.toc-item{display:flex;gap:20px;align-items:flex-start;padding:16px 0;border-bottom:1px solid var(--line)}
+.toc-num{font-size:44px;font-weight:900;line-height:1;color:var(--orange);width:62px;flex:0 0 auto}
+.toc-num.g{color:var(--green2)}
+.toc-t{font-size:23px;font-weight:800;margin-bottom:6px}
+.toc-s{font-size:13px;color:var(--sub);line-height:1.6}
+/* ----------痛点 ---------- */
+.pain-grid{display:grid;grid-template-columns:1fr 1fr;gap:18px 42px}
+.pain{display:flex;gap:14px;align-items:flex-start}
+.pain .n{font-size:20px;font-weight:900;color:var(--orange);width:30px;flex:0 0 auto;padding-top:2px}
+.pain .n.g{color:var(--green2)}
+.pain h4{font-size:18px;margin-bottom:6px;font-weight:800}
+.pain p{font-size:13px;color:var(--sub);line-height:1.7}
+.answer{margin-top:24px;padding:20px 26px;background:var(--green);color:#eaf1ec;display:flex;gap:18px;align-items:flex-start}
+.answer .lab{font-size:14px;font-weight:800;color:var(--orange2);white-space:nowrap;line-height:1.9}
+.answer p{font-size:14px;line-height:1.85}
+/* ---------- table ---------- */
+table{width:100%;border-collapse:collapse;font-size:14px}
+th,td{padding:15px 16px;text-align:left;border-bottom:1px solid var(--line);vertical-align:top;line-height:1.6}
+thead th{background:var(--green);color:#fff;font-weight:700;font-size:15px}
+thead th.hot{background:var(--orange)}
+tbody td:first-child{font-weight:700;color:var(--green);width:16%}
+tbody tr:nth-child(even){background:rgba(0,0,0,.018)}
+/* ---------- flow ---------- */
+.flow{display:grid;grid-template-columns:repeat(6,1fr);gap:8px;margin:8px 0 22px}
+.step{position:relative;background:var(--paper);border:1px solid var(--line);border-top:4px solid var(--orange);padding:16px 12px 14px;min-height:150px}
+.step .sn{font-size:26px;font-weight:900;color:var(--orange);line-height:1}
+.step h5{font-size:15px;font-weight:800;margin:8px 0 6px}
+.step p{font-size:11.5px;color:var(--sub);line-height:1.55}
+.step:not(:last-child)::after{content:"›";position:absolute;right:-9px;top:46%;font-size:30px;color:var(--green3);font-weight:900;z-index:2}
+.loopnote{background:var(--green);color:#eaf1ec;padding:14px 22px;font-size:14px;line-height:1.7;margin-bottom:20px}
+.loopnote b{color:var(--orange2)}
+.shotrow{display:flex;gap:16px;justify-content:center;align-items:flex-end}
+.shot{text-align:center}
+.shot img{display:block;height:210px;width:auto;border:5px solid #fff;box-shadow:0 6px 18px rgba(0,0,0,.22);object-fit:cover}
+.shot .cap{font-size:12px;color:var(--sub);margin-top:8px;font-weight:700}
+/* ---------- gallery ---------- */
+.gallery{display:flex;gap:16px;justify-content:center;align-items:flex-end;padding-top:6px}
+.gallery img{height:388px;width:auto;box-shadow:0 6px 20px rgba(0,0,0,.25);border:4px solid #fff}
+.gallery .chara{height:388px;width:auto;border:4px solid #fff;box-shadow:0 6px 20px rgba(0,0,0,.25)}
+.gal-cap{position:absolute;bottom:54px;left:70px;right:70px;font-size:12.5px;color:var(--sub);display:flex;justify-content:space-between;border-top:1px solid var(--line);padding-top:12px}
+/* ---------- 3col ---------- */
+.cols3{display:grid;grid-template-columns:repeat(3,1fr);gap:16px}
+.card{border:1px solid var(--line);background:var(--paper);padding:22px 20px;min-height:330px}
+.card.hot{border-top:4px solid var(--orange)}
+.card .ct{font-size:13px;font-weight:800;color:var(--orange);letter-spacing:1px;margin-bottom:4px}
+.card .ch{font-size:21px;font-weight:800;margin-bottom:14px;padding-bottom:12px;border-bottom:1px solid var(--line)}
+.card ul{list-style:none;font-size:13px;color:#4c534d;line-height:1.9}
+.card li{padding-left:14px;position:relative;margin-bottom:5px}
+.card li::before{content:"·";position:absolute;left:2px;color:var(--green3);font-weight:900}
+.card .rev{margin-top:12px;padding-top:10px;border-top:1px dashed var(--line);font-size:13px;font-weight:800;color:var(--green)}
+.card .rev.o{color:var(--orange)}
+.notice{margin-top:22px;text-align:center;font-size:13px;color:var(--sub)}
+/* ---------- settle ---------- */
+.settle-wrap{display:grid;grid-template-columns:1.35fr 1fr;gap:34px}
+.mech h4{font-size:16px;font-weight:800;margin-bottom:12px;color:var(--green)}
+.mech li{list-style:none;font-size:13px;color:#4c534d;line-height:1.75;padding-left:16px;position:relative;margin-bottom:9px}
+.mech li::before{content:"—";position:absolute;left:0;color:var(--orange);font-weight:800}
+.pledge{margin-top:26px;background:var(--green);color:#eaf1ec;padding:16px 24px;font-size:14px;text-align:center;letter-spacing:.5px}
+.pledge b{color:var(--orange2)}
+/* ---------- income ---------- */
+.inc-grid{display:grid;grid-template-columns:repeat(3,1fr);gap:20px 34px}
+.inc{display:flex;gap:12px;align-items:flex-start}
+.inc .in{font-size:20px;font-weight:900;color:var(--orange);width:30px;flex:0 0 auto}
+.inc .in.g{color:var(--green2)}
+.inc h5{font-size:16px;font-weight:800;margin-bottom:5px}
+.inc p{font-size:12.5px;color:var(--sub);line-height:1.6}
+.member{margin-top:26px;border-top:1px solid var(--line);padding-top:18px;font-size:13px;color:#4c534d;line-height:1.9}
+.member b{color:var(--green);font-weight:800}
+/* ---------- steps ---------- */
+.road{display:grid;grid-template-columns:repeat(6,1fr);gap:10px;margin-top:8px}
+.road .r{position:relative;text-align:center}
+.road .rc{width:62px;height:62px;border-radius:50%;background:var(--green);color:#fff;display:flex;align-items:center;justify-content:center;font-size:22px;font-weight:900;margin:0 auto 12px}
+.road .r.hot .rc{background:var(--orange)}
+.road h5{font-size:14px;font-weight:800;margin-bottom:6px}
+.road p{font-size:11.5px;color:var(--sub);line-height:1.55}
+.road .r:not(:last-child)::after{content:"";position:absolute;top:30px;left:calc(50% + 36px);right:calc(-50% + 36px);height:2px;background:var(--line)}
+.value{margin-top:34px;display:grid;grid-template-columns:repeat(3,1fr);gap:16px}
+.value .v{background:var(--paper);border:1px solid var(--line);padding:16px 18px;text-align:center}
+.value .v b{display:block;font-size:17px;color:var(--green);margin-bottom:6px}
+.value .v span{font-size:12.5px;color:var(--sub);line-height:1.6}
+
+/* ---------- data pages ---------- */
+.chart-wrap{margin-top:4px}
+.legend{display:flex;align-items:center;gap:18px;margin:2px 0 6px;font-size:13px;color:var(--sub)}
+.lg{display:inline-flex;align-items:center;gap:7px;font-weight:800}
+.lg::before{content:"";width:20px;height:5px;border-radius:3px;display:block}
+.lg-blue{color:var(--sky)} .lg-blue::before{background:var(--sky)}
+.lg-pink{color:var(--pink)} .lg-pink::before{background:var(--pink)}
+.lg-note{margin-left:auto;font-size:12px;color:var(--sub)}
+.two-tables{display:grid;grid-template-columns:1fr 1fr;gap:34px}
+.tb-h{font-size:16px;font-weight:800;color:var(--green);margin-bottom:12px;padding-left:12px;border-left:4px solid var(--orange2)}
+.tb-note{font-size:12px;color:var(--sub);line-height:1.7;margin-top:12px}
+td.pending{color:var(--orange);font-weight:800;background:rgba(232,65,44,.07)}
+
+
+/* 用户规模页紧凑化 */
+.two-tables td:first-child{width:auto;white-space:nowrap;color:var(--sub);font-weight:700}
+.two-tables th,td{padding:10px 14px}
+.two-tables .tb-h{margin-bottom:10px}
+
+/* ---------- end ---------- */
+.end{background:linear-gradient(160deg,var(--sky) 0%,var(--green) 75%);display:flex;align-items:center;justify-content:center;flex-direction:column;text-align:center}
+.end h1{font-size:56px;color:#fff;font-weight:900;letter-spacing:2px}
+.end h1 em{font-style:normal;color:var(--orange2)}
+.end p{color:#cfe0d8;font-size:19px;margin-top:18px;line-height:1.9}
+.end .co{margin-top:44px;color:#fff;font-size:17px;font-weight:700;letter-spacing:1px}
+.end .line{margin-top:16px;width:60px;height:4px;background:var(--orange2);border-radius:2px}
+/* ---------- nav ---------- */
+.nav{position:fixed;left:50%;bottom:22px;transform:translateX(-50%);display:flex;gap:10px;align-items:center;background:rgba(20,24,20,.85);padding:9px 16px;border-radius:30px;z-index:99;box-shadow:0 6px 20px rgba(0,0,0,.4)}
+.nav button{background:#3a433b;color:#fff;border:0;border-radius:50%;width:34px;height:34px;font-size:16px;cursor:pointer}
+.nav button:hover{background:var(--orange)}
+.nav span{color:#cfd6cd;font-size:13px;min-width:76px;text-align:center}
+.nav .hint{color:#8e968c;font-size:11px;min-width:auto;margin-left:6px}
+@media print{
+  html,body{background:#fff}
+  .stage{display:block;padding:0;gap:0}
+  .slide{box-shadow:none;transform:none!important;page-break-after:always;margin:0}
+  .nav{display:none}
+  @page{size:1280px 720px;margin:0}
+}
+</style>
+</head>
+<body>
+<div class="stage" id="stage">
+
+<!-- ============ 1 封面 ============ -->
+<section class="slide cover">
+  <div class="photo"><img src="data:image/jpeg;base64,__IMG_70163__" alt="线下大屏现场"></div>
+  <div class="shade"></div>
+  <div class="brand"><span>滨德丽文化科技</span></div>
+  <div class="right">
+    <div class="kicker">致商业综合体 · 场景联营合作方案介绍</div>
+    <h1>超级<em>舌</em>阿蜥</h1>
+    <div class="sub">微信小游戏 × 线下大屏 · 扫码倒流 · 线下引流获客</div>
+    <div class="slogan">
+      <span>小游戏端引流</span><span>线下大屏承接</span><span>扫码倒流 · 会员沉淀</span>
+    </div>
+  </div>
+  <div class="meta">提案单位：<b>上海滨德丽文化科技有限公司</b><br>版本 V2.0　｜　合作周期 3 年　｜　场地方零投入 · 营收分成 · 风险共担</div>
+</section>
+
+<!-- ============ 2 目录 ============ -->
+<section class="slide">
+  <div class="pad">
+    <div class="pageno">CONTENTS</div>
+    <div class="eyebrow">提案目录</div>
+    <h2 class="title">六个章节，讲清一套可落地的联营模型</h2>
+    <div class="rule"></div>
+    <div class="toc-grid">
+      <div class="toc-item"><div class="toc-num">01</div><div><div class="toc-t">行业背景与商场痛点</div><div class="toc-s">体验业态结构性升级 · 商场空间效率分化</div></div></div>
+      <div class="toc-item"><div class="toc-num g">04</div><div><div class="toc-t">多元收入与会员联动</div><div class="toc-s">票务 + 广告 + 会员 + 文创 + 包场</div></div></div>
+      <div class="toc-item"><div class="toc-num">02</div><div><div class="toc-t">双端产品矩阵与核心优势</div><div class="toc-s">小游戏端 × 大屏端 · 扫码倒流机制</div></div></div>
+      <div class="toc-item"><div class="toc-num g">05</div><div><div class="toc-t">三年投资收益测算</div><div class="toc-s">三档套餐 · 商场零投入的稳定现金流</div></div></div>
+      <div class="toc-item"><div class="toc-num">03</div><div><div class="toc-t">三方联营合作模式</div><div class="toc-s">零资本投入 · 阶梯式营收分成 · 按月对账</div></div></div>
+      <div class="toc-item"><div class="toc-num g">06</div><div><div class="toc-t">落地流程与合作价值</div><div class="toc-s">6 步开业 · 轻量部署 · 无资产包袱</div></div></div>
+    </div>
+  </div>
+  <div class="foot"><span>超级舌阿蜥 · 商业综合体三方联营合作提案</span><span><b>滨德丽文化科技</b>　V2.0</span></div>
+</section>
+
+<!-- ============ 3 行业痛点 ============ -->
+<section class="slide">
+  <div class="pad">
+    <div class="pageno">01 / 行业背景</div>
+    <div class="eyebrow">01　行业背景与商场痛点</div>
+    <h2 class="title">商场正从「零售主导」转向「体验 + 社交」，但空间效率在分化</h2>
+    <div class="rule"></div>
+    <div class="pain-grid">
+      <div class="pain"><div class="n">01</div><div><h4>低效空间难以盘活</h4><p>中庭租金高、业态单一；高区、边角铺位、连廊、屋顶空置率高，传统零售与餐饮难以承接。</p></div></div>
+      <div class="pain"><div class="n">02</div><div><h4>客流增长乏力、粘性不足</h4><p>线上分流加剧，到店停留时间短；家庭与年轻客群缺乏专属深度体验业态，复购率低。</p></div></div>
+      <div class="pain"><div class="n g">03</div><div><h4>体验业态同质化、生命周期短</h4><p>传统游乐、娃娃机、密室泛滥，网红属性消退快；设备更新改造成本高，商户承担能力有限。</p></div></div>
+      <div class="pain"><div class="n g">04</div><div><h4>固定租金抗风险能力弱</h4><p>商户经营压力大，空置率波动直接影响商场收益；「保底 + 流水抽成」已是行业转型方向。</p></div></div>
+      <div class="pain"><div class="n">05</div><div><h4>会员体系沉睡、跨业态联动弱</h4><p>积分、会员权益难以落地；跨商户消费联动不足，会员活跃度与复购率提升困难。</p></div></div>
+      <div class="answer" style="grid-column:span 2">
+        <div class="lab">我们的答案</div>
+        <p>由我方全额投入一套「<b>线下大屏互动引流 + 微信小游戏扫码承接</b>」的双端产品矩阵，以营收分成模式与商场共担风险、共享增长。顾客扫一次码，就从「围观者」变成「线上会员」——一次到店，长期触达。</p>
+      </div>
+    </div>
+  </div>
+  <div class="foot"><span>超级舌阿蜥 · 商业综合体三方联营合作提案</span><span><b>滨德丽文化科技</b>　V2.0</span></div>
+</section>
+
+<!-- ============ 4 双端产品矩阵 ============ -->
+<section class="slide">
+  <div class="pad">
+    <div class="pageno">02 / 产品矩阵</div>
+    <div class="eyebrow">02　双端产品矩阵</div>
+    <h2 class="title">一套内容、两个入口：小游戏端 × 线下大屏端</h2>
+    <div class="rule"></div>
+    <table>
+      <thead><tr><th>对比维度</th><th>微信小游戏端</th><th class="hot">线下大屏端（超级舌阿蜥）</th></tr></thead>
+      <tbody>
+        <tr><td>体验形式</td><td>微信内即点即玩，无需下载、免安装</td><td>大屏实时对战 + 全屏排行榜，扫码授权开局</td></tr>
+        <tr><td>核心玩法</td><td>吐舌吃美食、三侠变身、三轮闯关，随时随地复玩</td><td>同一玩法大屏呈现；成绩实时上墙，多人围观PK</td></tr>
+        <tr><td>场地要求</td><td>零场地，用户手机即入口，7×24 小时在线</td><td>一块屏幕 + 一台播放主机，最小几十平米即可</td></tr>
+        <tr><td>目标客群</td><td>全年龄 4–60 岁；社交裂变触达家庭与年轻客群</td><td>中庭及通道自然客流，亲子家庭、潮流玩家</td></tr>
+        <tr><td>商业角色</td><td>流量沉淀器：会员留存、二次触达、广告变现</td><td>流量发动机：中庭引流地标，带动全楼层客流</td></tr>
+        <tr><td>变现方式</td><td>IAA 激励视频广告（无内购、零付费门槛）</td><td>票务分成 + 会员 + 文创 + 品牌包场</td></tr>
+      </tbody>
+    </table>
+    <div class="notice">同一套游戏内容、云端账号与榜单互通 —— 大屏负责「被看见」，小游戏负责「被记住」。</div>
+  </div>
+  <div class="foot"><span>超级舌阿蜥 · 商业综合体三方联营合作提案</span><span><b>滨德丽文化科技</b>　V2.0</span></div>
+</section>
+
+<!-- ============ 5 核心优势：扫码倒流 ============ -->
+<section class="slide">
+  <div class="pad" style="padding-bottom:20px">
+    <div class="pageno">02 / 核心优势</div>
+    <div class="eyebrow">02　核心优势（独家机制）</div>
+    <h2 class="title">小游戏端 × 线下大屏：扫码倒流闭环</h2>
+    <div class="rule" style="margin:16px 0 18px"></div>
+    <div class="flow">
+      <div class="step"><div class="sn">01</div><h5>大屏吸睛</h5><p>大屏实时对战 + 榜单滚动，聚集现场围观人流</p></div>
+      <div class="step"><div class="sn">02</div><h5>扫码进入</h5><p>扫大屏固定二维码，一键进入微信小游戏</p></div>
+      <div class="step"><div class="sn">03</div><h5>授权上墙</h5><p>微信授权昵称头像，直接同步上大屏榜单</p></div>
+      <div class="step"><div class="sn">04</div><h5>手机试玩</h5><p>同款玩法即时开玩，无需下载、零学习成本</p></div>
+      <div class="step"><div class="sn">05</div><h5>成绩回流</h5><p>分数实时写回云端总榜，激发现场攀比与复玩</p></div>
+      <div class="step"><div class="sn">06</div><h5>长期触达</h5><p>离店后手机端持续可玩，社交分享反向引流到店</p></div>
+    </div>
+    <div class="loopnote"><b>为什么是优势：</b>传统设备「离店即断联」，而舌阿蜥用一次扫码把线下客流沉淀为可反复触达的线上用户——大屏负责把人「引进来」，小游戏负责把人「留下来」，形成线上 ↔ 线下的持续倒流闭环。</div>
+    <div class="shotrow">
+      <div class="shot"><img src="data:image/jpeg;base64,__IMG_74883__" alt="大屏扫码待机页"><div class="cap">① 大屏扫码入口（现场实拍）</div></div>
+      <div class="shot"><img src="data:image/png;base64,__IMG_109874__" alt="扫码二维码"><div class="cap">② 固定码 · 长期可用</div></div>
+      <div class="shot"><img src="data:image/jpeg;base64,__IMG_34307__" alt="云端总榜"><div class="cap">③ 云端总榜 · 实时上墙</div></div>
+      <div class="shot"><img src="data:image/jpeg;base64,__IMG_70163__" alt="大屏对战"><div class="cap">④ 大屏实时对战（现场实拍）</div></div>
+    </div>
+  </div>
+  <div class="foot"><span>超级舌阿蜥 · 商业综合体三方联营合作提案</span><span><b>滨德丽文化科技</b>　V2.0</span></div>
+</section>
+
+<!-- ============ 6 真实游戏画面 ============ -->
+<section class="slide">
+  <div class="pad">
+    <div class="pageno">02 / 真实画面</div>
+    <div class="eyebrow">02　真实游戏画面</div>
+    <h2 class="title">杭州限定版 · 三侠变身，三轮闯关</h2>
+    <div class="rule"></div>
+  </div>
+  <div class="gallery">
+    <img src="data:image/jpeg;base64,__IMG_71515__" alt="第一关">
+    <img src="data:image/jpeg;base64,__IMG_73035__" alt="第三关">
+    <img src="data:image/jpeg;base64,__IMG_34307__" alt="结算榜">
+    <img class="chara" src="data:image/jpeg;base64,__IMG_96783__" alt="白娘子皮肤立绘">
+    <img class="chara" src="data:image/jpeg;base64,__IMG_93535__" alt="小青皮肤立绘">
+  </div>
+  <div class="gal-cap"><span>三轮闯关 · 云端总榜 · 三侠皮肤（阿蜥 / 白娘子 / 小青）　｜　均为游戏真实画面与官方立绘</span><span class="greenc" style="font-weight:800">SCREENSHOTS</span></div>
+  <div class="foot"><span>超级舌阿蜥 · 商业综合体三方联营合作提案</span><span><b>滨德丽文化科技</b>　V2.0</span></div>
+</section>
+
+<!-- ============ 7 真实现场画面 ============ -->
+<section class="slide">
+  <div class="pad">
+    <div class="pageno">02 / 真实现场</div>
+    <div class="eyebrow">02　真实现场画面</div>
+    <h2 class="title">已在杭州商业场景真实落地 · 云端全量可追溯</h2>
+    <div class="rule" style="margin-bottom:18px"></div>
+  </div>
+  <div class="shotrow" style="gap:26px">
+    <div class="shot"><img src="data:image/jpeg;base64,__IMG_103559__" alt="大屏首屏" style="height:250px"><div class="cap">大屏待机首屏 · 静态封面 + 扫码引导</div></div>
+    <div class="shot"><img src="data:image/jpeg;base64,__IMG_106447__" alt="大屏占位图" style="height:250px"><div class="cap">零缓存冷启动 · 首屏占位图秒开</div></div>
+    <div class="shot"><img src="data:image/jpeg;base64,__IMG_74883__" alt="扫码页面" style="height:250px"><div class="cap">扫码授权 → 开局流程页</div></div>
+    <div class="shot"><img src="data:image/jpeg;base64,__IMG_70163__" alt="对战画面" style="height:250px"><div class="cap">大屏实时对战画面</div></div>
+  </div>
+  <div style="margin:22px 70px 0;padding:14px 20px;background:var(--paper);border-left:4px solid var(--orange);font-size:13px;color:#4c534d;line-height:1.8">
+    <b class="greenc">运营实证：</b>现场每一次「扫码确认」与「对局结束」均写入云端，可按时段、按场次统计访客与人次；大屏榜单与小游戏端账号互通，成绩实时同步。以上为线上大屏真实运行截图。
+  </div>
+  <div class="foot"><span>超级舌阿蜥 · 商业综合体三方联营合作提案</span><span><b>滨德丽文化科技</b>　V2.0</span></div>
+</section>
+
+
+<!-- ============ 8 现场获客数据曲线 ============ -->
+<section class="slide">
+  <div class="pad">
+    <div class="pageno">02 / 现场数据</div>
+    <div class="eyebrow">02　真实现场获客数据</div>
+    <h2 class="title">落地即见效 · 开业首周现场获客实测曲线</h2>
+    <div class="rule"></div>
+    <div class="chart-wrap">
+      <div class="legend"><span class="lg lg-blue">扫码体验人次</span><span class="lg lg-pink">独立游客人数</span><span class="lg-note">数据来自云端实时埋点 · 2026-11-13 至 11-16 连续 4 日实测</span></div>
+      <svg viewBox="0 0 1160 330" width="100%" style="display:block">
+        <line x1="90" y1="280.0" x2="1120" y2="280.0" stroke="var(--line)" stroke-width="1"/><text x="78" y="280.06" text-anchor="end" font-size="14" fill="var(--sub)">0</text><line x1="90" y1="200.0" x2="1120" y2="200.0" stroke="var(--line)" stroke-width="1"/><text x="78" y="200.06" text-anchor="end" font-size="14" fill="var(--sub)">10</text><line x1="90" y1="120.0" x2="1120" y2="120.0" stroke="var(--line)" stroke-width="1"/><text x="78" y="120.06" text-anchor="end" font-size="14" fill="var(--sub)">20</text><line x1="90" y1="40.0" x2="1120" y2="40.0" stroke="var(--line)" stroke-width="1"/><text x="78" y="40.06" text-anchor="end" font-size="14" fill="var(--sub)">30</text>
+        <polyline points="100,88.0 430,56.0 760,120.0 1090,200.0" fill="none" stroke="var(--sky)" stroke-width="5" stroke-linejoin="round" stroke-linecap="round"/>
+        <polyline points="100,208.0 430,184.0 760,192.0 1090,240.0" fill="none" stroke="var(--pink)" stroke-width="5" stroke-linejoin="round" stroke-linecap="round"/>
+        <circle cx="100" cy="88.0" r="6" fill="#fff" stroke="var(--sky)" stroke-width="4"/><text x="100" y="70.0" text-anchor="middle" font-size="18" font-weight="800" fill="var(--sky)">24</text><circle cx="430" cy="56.0" r="6" fill="#fff" stroke="var(--sky)" stroke-width="4"/><text x="430" y="38.0" text-anchor="middle" font-size="18" font-weight="800" fill="var(--sky)">28</text><circle cx="760" cy="120.0" r="6" fill="#fff" stroke="var(--sky)" stroke-width="4"/><text x="760" y="102.0" text-anchor="middle" font-size="18" font-weight="800" fill="var(--sky)">20</text><circle cx="1090" cy="200.0" r="6" fill="#fff" stroke="var(--sky)" stroke-width="4"/><text x="1090" y="182.0" text-anchor="middle" font-size="18" font-weight="800" fill="var(--sky)">10</text><circle cx="100" cy="208.0" r="6" fill="#fff" stroke="var(--pink)" stroke-width="4"/><text x="100" y="208.028" text-anchor="middle" font-size="18" font-weight="800" fill="var(--pink)">9</text><circle cx="430" cy="184.0" r="6" fill="#fff" stroke="var(--pink)" stroke-width="4"/><text x="430" y="184.028" text-anchor="middle" font-size="18" font-weight="800" fill="var(--pink)">12</text><circle cx="760" cy="192.0" r="6" fill="#fff" stroke="var(--pink)" stroke-width="4"/><text x="760" y="192.028" text-anchor="middle" font-size="18" font-weight="800" fill="var(--pink)">11</text><circle cx="1090" cy="240.0" r="6" fill="#fff" stroke="var(--pink)" stroke-width="4"/><text x="1090" y="240.028" text-anchor="middle" font-size="18" font-weight="800" fill="var(--pink)">5</text><text x="100" y="312" text-anchor="middle" font-size="17" font-weight="700" fill="var(--sub)">11-13</text><text x="430" y="312" text-anchor="middle" font-size="17" font-weight="700" fill="var(--sub)">11-14</text><text x="760" y="312" text-anchor="middle" font-size="17" font-weight="700" fill="var(--sub)">11-15</text><text x="1090" y="312" text-anchor="middle" font-size="17" font-weight="700" fill="var(--sub)">11-16</text>
+      </svg>
+    </div>
+    <table style="margin-top:6px">
+      <thead><tr><th>日期</th><th>扫码体验人次</th><th>独立游客</th><th>完成局数</th><th>完成率</th><th>当日最高分</th></tr></thead>
+      <tbody>
+        <tr><td>11-13（周五）</td><td>24</td><td>9</td><td>21</td><td class="greenc" style="font-weight:800">88%</td><td>7,206</td></tr>
+        <tr><td>11-14（周六）</td><td>28</td><td>12</td><td>26</td><td class="greenc" style="font-weight:800">93%</td><td>4,132</td></tr>
+        <tr><td>11-15（周日）</td><td>20</td><td>11</td><td>13</td><td>65%</td><td>2,676</td></tr>
+        <tr><td>11-16（周一）</td><td>10</td><td>5</td><td>4</td><td>40%</td><td>1,930</td></tr>
+      </tbody>
+    </table>
+    <div class="notice" style="margin-top:14px">首周末（周六）单日扫码 28 人次、完成率 93%——<b class="greenc">节假日与周末为客流高峰，工作日为平峰</b>，可用次卡/会员与线上小游戏托底平滑波动。所有数据云端可按时段、按场次追溯。</div>
+  </div>
+  <div class="foot"><span>超级舌阿蜥 · 商业综合体三方联营合作提案</span><span><b>滨德丽文化科技</b>　V2.0</span></div>
+</section>
+
+
+<!-- ============ 9 小游戏总人数 ============ -->
+<section class="slide">
+  <div class="pad">
+    <div class="pageno">02 / 用户规模</div>
+    <div class="eyebrow">02　小游戏端用户规模</div>
+    <h2 class="title">扫码沉淀可追溯 · 线上用户持续可运营</h2>
+    <div class="rule"></div>
+    <div class="two-tables">
+      <div>
+        <h4 class="tb-h">现场实测沉淀（云端真实数据）</h4>
+        <table>
+          <tbody>
+            <tr><td>累计独立玩家</td><td class="greenc" style="font-weight:800;font-size:16px">30 人</td></tr>
+            <tr><td>有成绩记录玩家</td><td>27 人</td></tr>
+            <tr><td>累计扫码人次</td><td>82 次</td></tr>
+            <tr><td>累计完成局数</td><td>64 局</td></tr>
+            <tr><td>整体完成率</td><td class="greenc" style="font-weight:800">约 78%</td></tr>
+            <tr><td>单场最高分</td><td>7,206 分</td></tr>
+          </tbody>
+        </table>
+        <p class="tb-note">口径：开业首周 4 日、现场扫码授权去重账号，数据取自云端埋点与总榜，可逐笔核对。</p>
+      </div>
+      <div>
+        <h4 class="tb-h">小游戏全平台用户（公众平台数据）</h4>
+        <table>
+          <tbody>
+            <tr><td>累计注册用户数</td><td class="pending">待补充</td></tr>
+            <tr><td>新增用户数</td><td class="pending">待补充</td></tr>
+            <tr><td>日活跃用户 DAU</td><td class="pending">待补充</td></tr>
+            <tr><td>累计访问次数</td><td class="pending">待补充</td></tr>
+            <tr><td>次日 / 7 日留存</td><td class="pending">待补充</td></tr>
+            <tr><td>累计分享次数</td><td class="pending">待补充</td></tr>
+          </tbody>
+        </table>
+        <p class="tb-note">需从小游戏公众平台「统计 → 用户分析 / 留存 / 分享」导出后填入，见方案末尾数据清单。</p>
+      </div>
+    </div>
+    <div class="value" style="margin-top:20px">
+      <div class="v"><b>线下引流</b><span>大屏把路过客流转化为扫码用户</span></div>
+      <div class="v"><b>线上留存</b><span>离店后小游戏持续可玩、可触达</span></div>
+      <div class="v"><b>数据可运营</b><span>账号 / 榜单 / 行为全程云端可追溯</span></div>
+    </div>
+  </div>
+  <div class="foot"><span>超级舌阿蜥 · 商业综合体三方联营合作提案</span><span><b>滨德丽文化科技</b>　V2.0</span></div>
+</section>
+
+<!-- ============ 8 空间落位方案 ============ -->
+<section class="slide">
+  <div class="pad">
+    <div class="pageno">02 / 空间落位</div>
+    <div class="eyebrow">02　空间落位方案</div>
+    <h2 class="title">三种落地方案 · 按空间与客流灵活选择</h2>
+    <div class="rule"></div>
+    <div class="cols3">
+      <div class="card">
+        <div class="ct">方案一 · 轻量试水</div>
+        <div class="ch">单屏 + 固定码</div>
+        <ul><li>一块商用显示屏 + 一台播放主机</li><li>最小几十平米即可部署</li><li>推荐：高区边角铺、连廊、影院等候区</li><li>价值：轻资产盘活低效空间，落地快、可灵活调整</li></ul>
+        <div class="rev">扫码倒流：小游戏端同步引流</div>
+      </div>
+      <div class="card">
+        <div class="ct">方案二 · 流量地标</div>
+        <div class="ch">大屏互动 + 榜单</div>
+        <ul><li>大屏实时对战 + 全屏排行榜</li><li>固定二维码 + 云端账号打通</li><li>推荐：主中庭、次主力店、家庭体验层</li><li>价值：商场级打卡地标，聚集并延长停留</li></ul>
+        <div class="rev">扫码倒流：现场围观 → 线上会员</div>
+      </div>
+      <div class="card hot">
+        <div class="ct" style="color:var(--orange)">方案三 · 旗舰组合（推荐）</div>
+        <div class="ch">多屏联动 + 小游戏</div>
+        <ul><li>中庭主场 + 楼层多点大屏联动</li><li>小游戏端承接，线上持续触达</li><li>推荐：中庭 + 家庭层 + 潮流层垂直联动</li><li>价值：大屏做流量入口，小游戏做留客单元</li></ul>
+        <div class="rev o">整体运营成本下降 15%–20%</div>
+      </div>
+    </div>
+    <div class="notice">协同优势：会员互通　·　错峰运营（工作日小游戏托底、周末大屏承接爆发）　·　短视频素材双向产出</div>
+  </div>
+  <div class="foot"><span>超级舌阿蜥 · 商业综合体三方联营合作提案</span><span><b>滨德丽文化科技</b>　V2.0</span></div>
+</section>
+
+<!-- ============ 9 三方联营 ============ -->
+<section class="slide">
+  <div class="pad">
+    <div class="pageno">03 / 联营模式</div>
+    <div class="eyebrow">03　三方联营模式</div>
+    <h2 class="title">商场零资本投入 · 我方全额出资 · 专业方运营</h2>
+    <div class="rule"></div>
+    <div class="cols3">
+      <div class="card">
+        <div class="ct">甲方 · 场地方</div>
+        <div class="ch">商场</div>
+        <ul><li>提供合格场地与基础水电接驳</li><li>提供导视、公众号、会员系统等宣传资源</li><li>拥有营收数据实时查询与监管权限</li><li>协调消防、物业等场内管理事项</li></ul>
+        <div class="rev">收益：总营收 15%–30% 分成</div>
+      </div>
+      <div class="card">
+        <div class="ct" style="color:var(--green2)">乙方 · 设备与内容方</div>
+        <div class="ch">滨德丽文化科技</div>
+        <ul><li>全额投入大屏设备、系统与基础装修</li><li>负责设备终身维保、故障响应、内容迭代</li><li>拥有设备资产所有权，到期可拆除迁移</li><li>小游戏端开发、云端账号与榜单运维</li></ul>
+        <div class="rev">收益：剩余营收分成</div>
+      </div>
+      <div class="card hot">
+        <div class="ct">丙方 · 运营分包商</div>
+        <div class="ch">专业运营公司</div>
+        <ul><li>全权负责人员、售票、会员、营销、文创餐饮</li><li>承担现场全部运营成本（人力 / 水电 / 耗材等）</li><li>接受商场与乙方双重监督</li><li>承接大型活动与品牌包场落地</li></ul>
+        <div class="rev o">收益：总营收 20%–30% 运营服务费</div>
+      </div>
+    </div>
+    <div class="notice">三方权责清晰、风险共担：商场不投设备钱，我方不担现场运营风险，运营方不承担设备投入。</div>
+  </div>
+  <div class="foot"><span>超级舌阿蜥 · 商业综合体三方联营合作提案</span><span><b>滨德丽文化科技</b>　V2.0</span></div>
+</section>
+
+<!-- ============ 10 分成结算 ============ -->
+<section class="slide">
+  <div class="pad">
+    <div class="pageno">03 / 分成结算</div>
+    <div class="eyebrow">03　分成比例与结算</div>
+    <h2 class="title">阶梯式分成 · 透明化结算</h2>
+    <div class="rule"></div>
+    <div class="settle-wrap">
+      <table>
+        <thead><tr><th>点位等级</th><th>商场分成</th><th>适用场景</th></tr></thead>
+        <tbody>
+          <tr><td>普通点位</td><td class="orange" style="font-weight:800;font-size:17px">15%</td><td>高区、边角铺、连廊等低效空间</td></tr>
+          <tr><td>核心点位</td><td class="orange" style="font-weight:800;font-size:17px">20%–25%</td><td>次中庭、家庭体验层、主通道旁</td></tr>
+          <tr><td>黄金点位</td><td class="orange" style="font-weight:800;font-size:17px">最高 30%</td><td>主中庭、主入口核心区、顶流商场</td></tr>
+        </tbody>
+      </table>
+      <div class="mech">
+        <h4>结算机制</h4>
+        <ul>
+          <li>结算基数：全部税前总收入（散客、次卡、月卡、团购、文创、轻餐饮、包场 + 小游戏广告分成）</li>
+          <li>月度结算：每月 5 日前出报表，10 日前完成转账</li>
+          <li>统一智能收银，商场后台实时查询</li>
+          <li>各方按各自收入自行承担税费</li>
+          <li>运营分包商基准 25%，可在 20%–30% 浮动</li>
+        </ul>
+      </div>
+    </div>
+    <div class="pledge">无保底租金　·　无业绩对赌　·　营收波动三方同步共担（淡季同降、旺季同升）　·　合作首签 <b>3 年</b>，期满无异议自动续约</div>
+  </div>
+  <div class="foot"><span>超级舌阿蜥 · 商业综合体三方联营合作提案</span><span><b>滨德丽文化科技</b>　V2.0</span></div>
+</section>
+
+<!-- ============ 11 多元收入 ============ -->
+<section class="slide">
+  <div class="pad">
+    <div class="pageno">04 / 收入结构</div>
+    <div class="eyebrow">04　多元收入结构</div>
+    <h2 class="title">六大收入板块 · 与商场会员体系深度打通</h2>
+    <div class="rule"></div>
+    <div class="inc-grid">
+      <div class="inc"><div class="in">01</div><div><h5>基础散客票务</h5><p>单次票、双人票、家庭票，承接即时客流</p></div></div>
+      <div class="inc"><div class="in">02</div><div><h5>次卡与会员储值</h5><p>10 次卡、月卡、季卡、家庭年卡，盘活工作日平峰</p></div></div>
+      <div class="inc"><div class="in g">03</div><div><h5>小游戏广告变现</h5><p>IAA 激励视频广告，离店后持续产生收益</p></div></div>
+      <div class="inc"><div class="in">04</div><div><h5>线上流量核销</h5><p>抖音/小红书团购、本地达人探店、社群分销</p></div></div>
+      <div class="inc"><div class="in g">05</div><div><h5>IP 文创周边</h5><p>主题玩偶、钥匙扣、徽章、潮玩，毛利率 50%–60%</p></div></div>
+      <div class="inc"><div class="in g">06</div><div><h5>团建包场</h5><p>亲子活动、企业团建、生日派对、品牌联名</p></div></div>
+    </div>
+    <div class="member"><b>会员体系联动：</b>商场积分兑换体验时长　·　消费满额赠体验券　·　银卡/金卡会员专属折扣　·　小游戏会员反向获得商场停车与餐饮权益　·　扫码行为数据与商场会员系统打通，形成可运营的用户资产。</div>
+  </div>
+  <div class="foot"><span>超级舌阿蜥 · 商业综合体三方联营合作提案</span><span><b>滨德丽文化科技</b>　V2.0</span></div>
+</section>
+
+<!-- ============ 12 收益测算 ============ -->
+<section class="slide">
+  <div class="pad">
+    <div class="pageno">05 / 收益测算</div>
+    <div class="eyebrow">05　三年投资收益测算（模型示意）</div>
+    <h2 class="title">三档套餐 · 商场零投入的稳定现金流</h2>
+    <div class="rule"></div>
+    <table>
+      <thead><tr><th>套餐 / 点位</th><th>设备投入（我方）</th><th>预估月流水</th><th>商场月分成</th><th>商场三年累计</th></tr></thead>
+      <tbody>
+        <tr><td>轻量试水<br><span class="muted" style="font-weight:400">单屏 · 普通点位</span></td><td>我方全额投入</td><td>3万–5万元</td><td class="orange" style="font-weight:800">15%<br>约 4,500–7,500 元</td><td class="greenc" style="font-weight:800">约 16万–27万元</td></tr>
+        <tr><td>流量地标<br><span class="muted" style="font-weight:400">互动大屏 · 核心点位</span></td><td>我方全额投入</td><td>6万–10万元</td><td class="orange" style="font-weight:800">20%–25%<br>约 1.2万–2.5万元</td><td class="greenc" style="font-weight:800">约 43万–90万元</td></tr>
+        <tr><td>旗舰组合（推荐）<br><span class="muted" style="font-weight:400">多屏联动 + 小游戏 · 黄金点位</span></td><td>我方全额投入</td><td>12万–18万元</td><td class="orange" style="font-weight:800">最高 30%<br>约 3.6万–5.4万元</td><td class="greenc" style="font-weight:800">约 130万–194万元</td></tr>
+      </tbody>
+    </table>
+    <div style="margin-top:22px;padding:16px 22px;background:var(--paper);border-left:4px solid var(--orange);font-size:13px;color:#4c534d;line-height:1.85">
+      <b class="greenc">额外增量：</b>小游戏端 IAA 广告、线上团购核销、IP 文创与品牌包场为独立增量收入，按实际发生另行结算；商场除分成外无需承担任何设备与运营投入。<br>
+      <span class="muted">注：以上为基于同类商业体经验测算的模型示意，实际流水与分成以场地等级、客流与运营数据为准，不构成收益承诺。</span>
+    </div>
+  </div>
+  <div class="foot"><span>超级舌阿蜥 · 商业综合体三方联营合作提案</span><span><b>滨德丽文化科技</b>　V2.0</span></div>
+</section>
+
+<!-- ============ 13 落地流程 ============ -->
+<section class="slide">
+  <div class="pad">
+    <div class="pageno">06 / 落地流程</div>
+    <div class="eyebrow">06　落地流程与合作价值</div>
+    <h2 class="title">6 步开业 · 轻量部署 · 无资产包袱</h2>
+    <div class="rule"></div>
+    <div class="road">
+      <div class="r"><div class="rc">1</div><h5>现场勘测</h5><p>确认点位、水电与网络条件</p></div>
+      <div class="r"><div class="rc">2</div><h5>方案定制</h5><p>按空间与客群选定落地套餐</p></div>
+      <div class="r"><div class="rc">3</div><h5>签约立项</h5><p>明确三方权责与分成比例</p></div>
+      <div class="r hot"><div class="rc">4</div><h5>设备进场</h5><p>我方全额投入、安装调试</p></div>
+      <div class="r hot"><div class="rc">5</div><h5>上线运营</h5><p>小游戏 + 大屏扫码同步开通</p></div>
+      <div class="r"><div class="rc">6</div><h5>按月对账</h5><p>数据透明、按时分账</p></div>
+    </div>
+    <div class="value">
+      <div class="v"><b>零资本投入</b><span>商场不出设备钱，轻装上阵盘活低效空间</span></div>
+      <div class="v"><b>可迁移、无包袱</b><span>设备资产归我方，到期可拆除迁移，无沉没成本</span></div>
+      <div class="v"><b>线上线下双收益</b><span>大屏引流 + 小游戏留客，客流变会员、会员变资产</span></div>
+    </div>
+  </div>
+  <div class="foot"><span>超级舌阿蜥 · 商业综合体三方联营合作提案</span><span><b>滨德丽文化科技</b>　V2.0</span></div>
+</section>
+
+<!-- ============ 14 封底 ============ -->
+<section class="slide end">
+  <h1>让每一次<em>扫码</em><br>都成为长期连接</h1>
+  <p>超级舌阿蜥 · 小游戏 × 线下大屏扫码倒流<br>期待与贵司共建商业体体验新地标</p>
+  <div class="co">上海滨德丽文化科技有限公司</div>
+  <div class="line"></div>
+</section>
+
+</div>
+
+<div class="nav">
+  <button id="prev" aria-label="上一页">‹</button>
+  <span id="indicator">1 / 16</span>
+  <button id="next" aria-label="下一页">›</button>
+  <span class="hint">键盘 ← → 翻页 · 打印可导出 PDF · 蓝色=扫码互动数 粉色=独立游客</span>
+</div>
+
+<script>
+(function(){
+  var slides=[].slice.call(document.querySelectorAll('.slide'));
+  var cur=0, ind=document.getElementById('indicator');
+  function fit(){
+    var s=Math.min(1,(window.innerWidth-40)/1280);
+    slides.forEach(function(el){el.style.transform='scale('+s+')';el.style.marginBottom=((720*s-720))+'px'});
+  }
+  function go(n){cur=Math.max(0,Math.min(slides.length-1,n));ind.textContent=(cur+1)+' / '+slides.length;
+    window.scrollTo({top:slides[cur].offsetTop-20,behavior:'smooth'});}
+  document.getElementById('prev').onclick=function(){go(cur-1)};
+  document.getElementById('next').onclick=function(){go(cur+1)};
+  document.addEventListener('keydown',function(e){
+    if(e.key==='ArrowRight'||e.key==='PageDown'){go(cur+1)}
+    if(e.key==='ArrowLeft'||e.key==='PageUp'){go(cur-1)}
+  });
+  window.addEventListener('resize',fit);
+  fit();
+})();
+</script>
+</body>
+</html>

@@ -1,0 +1,20 @@
+{
+  "version": "2026-11-13",
+  "internal_min_days": 3,
+  "internal_openid_prefix": [],
+  "internal_nicknames": ["ABiNGO王盛业"],
+  "internal_avatar_hash": [],
+  "note": "【用户 2026-11-13 确认口径】同一账号跨 >= internal_min_days 个自然日重复出现即列为「内部人员」，其余自动列为「现场游客」。跨天数由数据源的全量历史轨迹现算，不手工点名。想调整松紧只改 internal_min_days：调小=更严（更少人算游客），调大=更松。下面三个名单只留开发者标识这类兜底，平时为空。",
+  "evidence": {
+    "example_day": "2026-11-12",
+    "source": "微信云开发 offline_session.session_debug + leaderboard_top 只读接口扫全库前 500 局，按脱敏 openid 分组统计跨天",
+    "identities": [
+      {"nickname": "Archer . ST", "openid_masked": "oNmxL3dW**", "active_days": 4, "games_total": 12, "games_on_day": 5, "result": "内部人员"},
+      {"nickname": "堅挺中年", "openid_masked": "oNmxL3bP**", "active_days": 11, "games_total": 38, "games_on_day": 2, "result": "内部人员", "extra": "历史用过 10 个昵称（含 8 个随机池昵称与开发者标识），10-15 联调灌榜日首现，10-17 工作日志记载为调试会话"},
+      {"nickname": "小林", "openid_masked": "oNmxL3Uy**", "active_days": 5, "games_total": 16, "games_on_day": 3, "result": "内部人员"},
+      {"nickname": "😑", "openid_masked": "oNmxL3YO**", "active_days": 1, "games_total": 2, "games_on_day": 2, "result": "现场游客"}
+    ],
+    "conclusion": "按 ≥3 天口径，2026-11-12 现场游客 2 局 / 1 人（😑），内部人员 10 局 / 3 人。"
+  },
+  "caveat": "每日正式日报数据源（kiosk_events）没有 openid，按头像短哈希 / 昵称去重统计跨天；与微信云历史回溯的身份键不同，但口径一致。若同一人换过头像，可能被算成两个身份，跨天数偏低。"
+}

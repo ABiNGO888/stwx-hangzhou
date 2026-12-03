@@ -1,0 +1,8 @@
+date=2026-11-22
+raw_rows=40
+day_report=daily_reports/2026/2026-11-21.xlsx
+summary=daily_reports/_morning_summary/2026-11-22_现场统计汇总.xlsx
+cumulative_visitors=181
+monthly_visitors_2026-11=181
+finish_rate=0.955
+peak_hour=12:00-12:59

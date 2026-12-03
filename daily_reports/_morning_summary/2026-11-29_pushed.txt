@@ -1,0 +1,10 @@
+早班巡检+每日统计 已完成（2026-11-29）
+统计日期(昨天): 2026-11-28
+取回行数: 主库 17 条(scan 13 / run_end 4) + v2库 0 条 = 合并 17 条
+累计游客人次(11/4起): 282
+月访客总数 2026-11: 282
+真实现场游客人次: 9 / 独立游客 3 / 内部 4 局(小林跨8天,不计游客)
+交付路径:
+  daily_reports/_morning_summary/2026-11-29_现场统计汇总.xlsx
+  daily_reports/2026/2026-11-28.xlsx
+巡检结论: 三链接全绿。①旧链200/370842B,线上idx md5 a293d28a8b4c==基线、sw md5 81f1f067bae4==基线(基线11-28下午已更新),CACHE stwx-hz-main,无sw.js?v=;LB CHECK 9/9全过(本次临界区动态衔接带断言也PASS,无历史误报);当天半局0条。②v2正常(index200含l4-bridge×1/jiulong 48.0MB/mp4 37.6MB 均200)。③演示版正常(200/47.8MB/含单独测试版×2+demo-mobile-css×1/无l4-bridge/stwx-hz-main/title v1.87,仅HTTP层)。冷启动脚本_a1_verify_live_safe.js缺失跳过。上海未纳入。全程只读,无修复/重部署/发邮件。

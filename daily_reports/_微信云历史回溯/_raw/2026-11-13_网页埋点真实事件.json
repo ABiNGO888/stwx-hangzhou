@@ -1,0 +1,15 @@
+{
+  "source": "WorkBuddy 托管云 / kiosk_events（mode=read 只读）",
+  "applicationId": "wbapp_vBSSwrMyU4ud5Rt0KbmqN4",
+  "sql": "SELECT day_key, to_char(event_at AT TIME ZONE 'Asia/Shanghai','YYYY-MM-DD HH24:MI:SS') AS bj_time, event, nickname, profile_source, total, avatar_hash, session_id FROM kiosk_events ORDER BY event_at ASC LIMIT 100",
+  "fetched_at_bj": "2026-11-13 13:04:33",
+  "note": "网页 A2 埋点自 2026-11-13 上线起每次扫码/结算都写，是全量；此处为该时刻表内全部事件。session_id=ect8lar9ys8xdh40 与微信云开发 leaderboard_top 第 1 名（秦 / 7206）逐字吻合，可交叉验证昵称与分数真实性。",
+  "rows": [
+    {"avatar_hash": "aea8c5b1e", "bj_time": "2026-11-13 11:58:52", "day_key": "2026-11-13", "event": "scan_confirmed", "nickname": "秦", "profile_source": "wechat", "session_id": "sn0msvvtmd71c90a", "total": null},
+    {"avatar_hash": "aea8c5b1e", "bj_time": "2026-11-13 12:02:30", "day_key": "2026-11-13", "event": "run_end", "nickname": "秦", "profile_source": "wechat", "session_id": "sn0msvvtmd71c90a", "total": 4206},
+    {"avatar_hash": null, "bj_time": "2026-11-13 12:41:37", "day_key": "2026-11-13", "event": "scan_confirmed", "nickname": null, "profile_source": null, "session_id": "gcddfz4m4km9wqod", "total": null},
+    {"avatar_hash": "aea8c5b1e", "bj_time": "2026-11-13 12:43:08", "day_key": "2026-11-13", "event": "run_end", "nickname": "秦", "profile_source": "wechat", "session_id": "gcddfz4m4km9wqod", "total": 1520},
+    {"avatar_hash": "aea8c5b1e", "bj_time": "2026-11-13 12:44:10", "day_key": "2026-11-13", "event": "scan_confirmed", "nickname": "秦", "profile_source": "wechat", "session_id": "ect8lar9ys8xdh40", "total": null},
+    {"avatar_hash": "aea8c5b1e", "bj_time": "2026-11-13 12:49:55", "day_key": "2026-11-13", "event": "run_end", "nickname": "秦", "profile_source": "wechat", "session_id": "ect8lar9ys8xdh40", "total": 7206}
+  ]
+}

@@ -1,0 +1,455 @@
+// 云函数 account v2 —— 「超级舌阿蜥」黄金番薯服务端权威账本
+//
+// 【v2 变更（2026-09-29）】
+//   1. 换用全新集合 potato_ledger_v2：旧 player_accounts 中的测试期污染数据
+//      （51/52 颗）一次性废弃，所有玩家从 0 开始，无需手动删记录。
+//   2. 登录奖励 / 每日任务 / 消耗全部改为服务端记账，客户端只做镜像缓存，
+//      不再采信客户端上报的余额（旧 sync 的 max-merge 是污染回灌通道，已封死）。
+//   3. 首次运行自动建集合（db.createCollection），无需在控制台手动创建。
+//
+// 协议（客户端 runtime/core_runtime.js 调用）：
+//   读：     { action:'get' }
+//   每日登录：{ action:'claim_login' }                ← 按 (openid+上海日期) 幂等
+//   每日任务：{ action:'credit_task', taskId:'xx' }   ← 按 (openid+taskId+上海日期) 幂等，奖励由服务端白名单定价
+//   消耗：    { action:'spend', count:N }             ← 原子条件扣减，余额不足返回 code:'insufficient'
+//   兼容：    { action:'sync', ... }                  ← 已废弃，仅等价于 get（绝不写入客户端余额）
+//   审计：    { action:'audit' }                      ← 返回台账全貌 + 最近 50 条收支流水（只读）
+//   重置：    { action:'reset' }                       ← 服务端权威清零当前玩家台账（仅清 0，绝不发放；清测试污染值用）
+//   返回：{ ok:true, potatoBank:<权威库存>, totalEarned:<累计获得>, ledgerVersion:2 }
+//
+// 【2026-10-09 可审计化】
+//   每次发放/消耗都在服务端写 grantLog 流水（时间 / 类型 / 数量 / 变动后余额 / 上海日期键）。
+//   任何余额都能用 audit 逐笔对账，杜绝「客户端算出来的数字」。
+
+const cloud = require('wx-server-sdk');
+cloud.init({ env: cloud.DYNAMIC_CURRENT_ENV });
+const db = cloud.database();
+const _ = db.command;
+const COLLECTION = 'potato_ledger_v2';
+
+// 服务端为权威数值：与客户端 monetizationConfig 保持一致
+const DAILY_LOGIN_REWARD = 2;
+const STREAK7_BONUS = 5;
+// 每日任务奖励白名单：客户端只报 taskId，奖励金额以服务端为准（防篡改）
+const DAILY_TASK_REWARDS = { play_run: 1, clear_level: 1, share: 1 };
+const MAX_LEDGER = 1e9;
+// 每日广告入账上限（防刷）：超过后 grant_ad 返回 code:'ad_daily_cap'
+const AD_DAILY_CAP = 10;
+// 收支流水：只保留最近 50 条（db.command.push 的 slice:-LOG_CAP 自动裁剪，不占空间）
+const LOG_CAP = 50;
+
+var collectionEnsured = false;
+
+// 流水条目：t=时间戳，type=来源，amount=变动量（负数为消耗），bank=变动后余额，day=上海日期键
+function logEntry(type, amount, bank, dayKey) {
+  return {
+    t: Date.now(),
+    type: String(type || ''),
+    amount: Math.round(Number(amount) || 0),
+    bank: clampInt(bank, 0, MAX_LEDGER),
+    day: String(dayKey || shanghaiDayKey(Date.now()))
+  };
+}
+function pushLog(entries) {
+  return _.push({ each: entries.slice(0, LOG_CAP), slice: -LOG_CAP });
+}
+
+function clampInt(v, min, max) {
+  var n = Math.round(Number(v) || 0);
+  return Math.max(min, Math.min(max, n));
+}
+
+// 上海时区（UTC+8）日期键：先把当前时刻平移 +8h 再取 UTC 日期部分
+function shanghaiDayKey(ms) {
+  var d = new Date((typeof ms === 'number' ? ms : Date.now()) + 8 * 3600 * 1000);
+  return d.toISOString().slice(0, 10); // 'YYYY-MM-DD'
+}
+
+function dayDiffDays(a, b) {
+  var da = Date.parse(String(a || '') + 'T00:00:00Z');
+  var dbb = Date.parse(String(b || '') + 'T00:00:00Z');
+  if (isNaN(da) || isNaN(dbb)) return 999;
+  return Math.round((dbb - da) / 86400000);
+}
+
+// 集合不存在时自动创建（首次部署无需在控制台手动建）
+async function ensureCollection() {
+  if (collectionEnsured) return;
+  try { await db.createCollection(COLLECTION); } catch (e) { /* 已存在则忽略 */ }
+  collectionEnsured = true;
+}
+
+async function getDoc(openid) {
+  var res = await db.collection(COLLECTION).where({ playerId: openid }).limit(1).get();
+  return res.data && res.data.length ? res.data[0] : null;
+}
+
+async function handleGet(openid) {
+  var doc = await getDoc(openid);
+  if (!doc) return { ok: true, potatoBank: 0, totalEarned: 0, ledgerVersion: 2 };
+  return {
+    ok: true,
+    potatoBank: clampInt(doc.potatoBank, 0, MAX_LEDGER),
+    totalEarned: clampInt(doc.totalEarned, 0, MAX_LEDGER),
+    loginStreak: clampInt(doc.loginStreak, 0, 1e6),
+    lastLoginDay: String(doc.lastLoginDay || ''),
+    unlockedSkins: Array.isArray(doc.unlockedSkins) ? doc.unlockedSkins.slice() : [],
+    createdAt: clampInt(doc.createdAt, 0, 1e15),
+    updatedAt: clampInt(doc.updatedAt, 0, 1e15),
+    ledgerVersion: 2
+  };
+}
+
+// 审计：只读返回台账全貌 + 最近 50 条流水（供玩家/开发核对「这个数字是怎么来的」）
+async function handleAudit(openid) {
+  var doc = await getDoc(openid);
+  if (!doc) {
+    return { ok: true, exists: false, potatoBank: 0, totalEarned: 0, loginStreak: 0, lastLoginDay: '', unlockedSkins: [], grantLog: [], lastClientBank: 0, lastClientBankAt: 0, lastClientBankStage: '', lastClientBankDrift: 0, clientBankLog: [], ledgerVersion: 2 };
+  }
+  var logs = Array.isArray(doc.grantLog) ? doc.grantLog.slice(-LOG_CAP) : [];
+  // [v5.9.22] 过关上报的对账字段直接带出来，否则只能写进库却无法验证。
+  var bankLog = Array.isArray(doc.clientBankLog) ? doc.clientBankLog.slice(-10) : [];
+  return {
+    ok: true, exists: true,
+    playerId: String(doc.playerId || ''),
+    potatoBank: clampInt(doc.potatoBank, 0, MAX_LEDGER),
+    totalEarned: clampInt(doc.totalEarned, 0, MAX_LEDGER),
+    loginStreak: clampInt(doc.loginStreak, 0, 1e6),
+    lastLoginDay: String(doc.lastLoginDay || ''),
+    streak7Day: String(doc.streak7Day || ''),
+    unlockedSkins: Array.isArray(doc.unlockedSkins) ? doc.unlockedSkins.slice() : [],
+    tasks: doc.tasks && typeof doc.tasks === 'object' ? doc.tasks : {},
+    createdAt: clampInt(doc.createdAt, 0, 1e15),
+    updatedAt: clampInt(doc.updatedAt, 0, 1e15),
+    grantLog: logs,
+    lastClientBank: clampInt(doc.lastClientBank, -MAX_LEDGER, MAX_LEDGER),
+    lastClientBankAt: clampInt(doc.lastClientBankAt, 0, 1e15),
+    lastClientBankStage: String(doc.lastClientBankStage || ''),
+    lastClientBankDrift: clampInt(doc.lastClientBankDrift, -MAX_LEDGER, MAX_LEDGER),
+    clientBankLog: bankLog,
+    ledgerVersion: 2
+  };
+}
+
+// 每日登录奖励：服务端台账，按 (openid + 上海日期) 幂等 —— 清缓存/重复调用都只发一次
+async function handleClaimLogin(openid) {
+  var now = Date.now();
+  var today = shanghaiDayKey(now);
+  var doc = await getDoc(openid);
+
+  // 新账户：首日直接建档发放
+  if (!doc) {
+    var newBank = DAILY_LOGIN_REWARD;
+    await db.collection(COLLECTION).add({
+      data: {
+        playerId: openid,
+        potatoBank: newBank, totalEarned: newBank,
+        loginStreak: 1, lastLoginDay: today, streak7Day: '',
+        unlockedSkins: [], tasks: {},
+        grantLog: [logEntry('login', DAILY_LOGIN_REWARD, newBank, today)],
+        createdAt: now, updatedAt: now
+      }
+    });
+    return { ok: true, granted: DAILY_LOGIN_REWARD, streak: 1, hit7: false, alreadyClaimed: false, potatoBank: newBank, totalEarned: newBank, ledgerVersion: 2 };
+  }
+
+  // 今日已领：幂等返回当前台账，绝不重复发放
+  if (String(doc.lastLoginDay || '') === today) {
+    return {
+      ok: true, granted: 0, alreadyClaimed: true,
+      streak: clampInt(doc.loginStreak, 0, 1e6),
+      potatoBank: clampInt(doc.potatoBank, 0, MAX_LEDGER),
+      totalEarned: clampInt(doc.totalEarned, 0, MAX_LEDGER),
+      ledgerVersion: 2
+    };
+  }
+
+  // 连续登录：昨天领过 → +1；否则从 1 重计
+  var streak = dayDiffDays(String(doc.lastLoginDay || ''), today) === 1 ? clampInt(doc.loginStreak, 0, 1e6) + 1 : 1;
+  var grant = DAILY_LOGIN_REWARD;
+  var hit7 = streak >= 7 && streak % 7 === 0 && String(doc.streak7Day || '') !== today;
+
+  var nextBank = clampInt(doc.potatoBank, 0, MAX_LEDGER) + grant + (hit7 ? STREAK7_BONUS : 0);
+  var nextEarned = clampInt(doc.totalEarned, 0, MAX_LEDGER) + grant + (hit7 ? STREAK7_BONUS : 0);
+
+  var loginLogs = [logEntry('login', grant, nextBank - (hit7 ? STREAK7_BONUS : 0), today)];
+  if (hit7) loginLogs.push(logEntry('login_streak7', STREAK7_BONUS, nextBank, today));
+
+  await db.collection(COLLECTION).doc(doc._id).update({
+    data: {
+      potatoBank: nextBank, totalEarned: nextEarned,
+      loginStreak: streak, lastLoginDay: today,
+      streak7Day: hit7 ? today : String(doc.streak7Day || ''),
+      grantLog: pushLog(loginLogs),
+      updatedAt: now
+    }
+  });
+  return { ok: true, granted: grant + (hit7 ? STREAK7_BONUS : 0), streak: streak, hit7: hit7, alreadyClaimed: false, potatoBank: nextBank, totalEarned: nextEarned, ledgerVersion: 2 };
+}
+
+// 每日任务奖励：按 (openid + taskId + 上海日期) 幂等；金额由服务端白名单定价
+async function handleCreditTask(event, openid) {
+  var taskId = String(event && event.taskId || '');
+  var reward = DAILY_TASK_REWARDS[taskId];
+  if (!reward) return { ok: false, errMsg: 'unknown task: ' + taskId };
+
+  var now = Date.now();
+  var today = shanghaiDayKey(now);
+  var doc = await getDoc(openid);
+
+  if (!doc) {
+    var patchNew = {
+      playerId: openid,
+      potatoBank: reward, totalEarned: reward,
+      loginStreak: 0, lastLoginDay: '', streak7Day: '',
+      unlockedSkins: [], tasks: {},
+      grantLog: [logEntry('task_' + taskId, reward, reward, today)],
+      createdAt: now, updatedAt: now
+    };
+    patchNew['tasks.' + taskId] = today;
+    await db.collection(COLLECTION).add({ data: patchNew });
+    return { ok: true, granted: reward, alreadyDone: false, potatoBank: reward, totalEarned: reward, ledgerVersion: 2 };
+  }
+
+  var tasks = doc.tasks && typeof doc.tasks === 'object' ? doc.tasks : {};
+  if (String(tasks[taskId] || '') === today) {
+    // 今日已完成：幂等返回，不重复发放
+    return {
+      ok: true, granted: 0, alreadyDone: true,
+      potatoBank: clampInt(doc.potatoBank, 0, MAX_LEDGER),
+      totalEarned: clampInt(doc.totalEarned, 0, MAX_LEDGER),
+      ledgerVersion: 2
+    };
+  }
+
+  var nextBank2 = clampInt(doc.potatoBank, 0, MAX_LEDGER) + reward;
+  var nextEarned2 = clampInt(doc.totalEarned, 0, MAX_LEDGER) + reward;
+  var patch = { potatoBank: nextBank2, totalEarned: nextEarned2, updatedAt: now, grantLog: pushLog([logEntry('task_' + taskId, reward, nextBank2, today)]) };
+  patch['tasks.' + taskId] = today;
+  await db.collection(COLLECTION).doc(doc._id).update({ data: patch });
+  return { ok: true, granted: reward, alreadyDone: false, potatoBank: nextBank2, totalEarned: nextEarned2, ledgerVersion: 2 };
+}
+
+// 消耗：原子条件扣减（potatoBank >= count 才更新），余额不足返回 insufficient
+// [2026-10-31] 新增 spendId 幂等：客户端网络失败会把同一次消耗放进待补队列重放，
+//             服务端按 spendId 去重（最近 50 个），确保「一次消耗只扣一次」。
+async function handleSpend(event, openid) {
+  var count = clampInt(event && event.count, 1, 1e6);
+  var spendId = String(event && event.spendId || '').slice(0, 64);
+  var today = shanghaiDayKey(Date.now());
+  var doc = await getDoc(openid);
+  if (spendId && doc && Array.isArray(doc.spentIds) && doc.spentIds.indexOf(spendId) >= 0) {
+    // 已入账的同一笔消耗：幂等返回当前台账，绝不重复扣
+    return {
+      ok: true, dup: true, potatoBank: clampInt(doc.potatoBank, 0, MAX_LEDGER),
+      totalEarned: clampInt(doc.totalEarned, 0, MAX_LEDGER), ledgerVersion: 2
+    };
+  }
+  var predictedBank = doc ? clampInt(doc.potatoBank, 0, MAX_LEDGER) - count : 0;
+  var patch = { potatoBank: _.inc(-count), updatedAt: Date.now(), grantLog: pushLog([logEntry('spend', -count, predictedBank, today)]) };
+  if (spendId) patch.spentIds = _.push({ each: [spendId], slice: -50 });
+  var res = await db.collection(COLLECTION)
+    .where({ playerId: openid, potatoBank: _.gte(count) })
+    .update({ data: patch });
+  if (!res || !res.stats || res.stats.updated === 0) {
+    var doc2 = await getDoc(openid);
+    var bank = doc2 ? clampInt(doc2.potatoBank, 0, MAX_LEDGER) : 0;
+    return { ok: false, code: 'insufficient', potatoBank: bank, totalEarned: doc2 ? clampInt(doc2.totalEarned, 0, MAX_LEDGER) : 0, ledgerVersion: 2 };
+  }
+  var doc3 = await getDoc(openid);
+  return { ok: true, potatoBank: doc3 ? clampInt(doc3.potatoBank, 0, MAX_LEDGER) : 0, totalEarned: doc3 ? clampInt(doc3.totalEarned, 0, MAX_LEDGER) : 0, ledgerVersion: 2 };
+}
+
+// 重置：服务端权威清零当前玩家台账（仅清 0，绝不发放）。
+// 用途：清除历史测试残留的污染值（如 60 颗）。按 openid 隔离，玩家只能清自己的账本。
+// 调用：{ action:'reset' }（微信开发者工具 → 云函数 account → 测试，或客户端 wx.__resetPotatoLedger()）
+async function handleReset(openid) {
+  var now = Date.now();
+  var today = shanghaiDayKey(now);
+  var doc = await getDoc(openid);
+  if (!doc) {
+    // 本来就没有记录，无需任何动作
+    return { ok: true, reset: false, potatoBank: 0, totalEarned: 0, ledgerVersion: 2 };
+  }
+  var oldBank = clampInt(doc.potatoBank, 0, MAX_LEDGER);
+  await db.collection(COLLECTION).doc(doc._id).update({
+    data: {
+      potatoBank: 0, totalEarned: 0,
+      loginStreak: 0, lastLoginDay: '', streak7Day: '',
+      tasks: {},
+      grantLog: pushLog([logEntry('reset', -oldBank, 0, today)]),
+      updatedAt: now
+    }
+  });
+  return { ok: true, reset: true, cleared: oldBank, potatoBank: 0, totalEarned: 0, ledgerVersion: 2 };
+}
+
+// 赠送皮肤（免费解锁，幂等）：用于线下扫码（如杭州现场扫小程序码送白娘子）。
+async function handleGrantSkin(event, openid) {
+  var skinId = String(event && event.skinId || '');
+  if (!skinId) return { ok: false, errMsg: 'no skinId' };
+  var now = Date.now();
+  var today = shanghaiDayKey(now);
+  var doc = await getDoc(openid);
+  if (!doc) {
+    await db.collection(COLLECTION).add({
+      data: {
+        playerId: openid, potatoBank: 0, totalEarned: 0,
+        loginStreak: 0, lastLoginDay: '', streak7Day: '',
+        unlockedSkins: [skinId], tasks: {},
+        grantLog: [logEntry('grant_skin_' + skinId, 0, 0, today)],
+        createdAt: now, updatedAt: now
+      }
+    });
+    return { ok: true, granted: true, skinId: skinId, unlockedSkins: [skinId], ledgerVersion: 2 };
+  }
+  var have = Array.isArray(doc.unlockedSkins) ? doc.unlockedSkins : [];
+  if (have.indexOf(skinId) >= 0) {
+    return { ok: true, granted: false, alreadyOwned: true, skinId: skinId, unlockedSkins: have.slice(), ledgerVersion: 2 };
+  }
+  have = have.concat([skinId]);
+  await db.collection(COLLECTION).doc(doc._id).update({
+    data: {
+      unlockedSkins: have,
+      updatedAt: now,
+      grantLog: pushLog([logEntry('grant_skin_' + skinId, 0, clampInt(doc.potatoBank, 0, MAX_LEDGER), today)])
+    }
+  });
+  return { ok: true, granted: true, skinId: skinId, unlockedSkins: have.slice(), ledgerVersion: 2 };
+}
+
+// 看广告/分享的补次奖励：真实入账 +1 颗（服务端权威，grantId 幂等 + 每日上限）。
+// 背景：v5.9.21 起「口袋番薯」成为唯一货币，广告补次不再是只加本局次数的临时券。
+// 调用：{ action:'grant_ad', grantId:'adxxxx' }
+async function handleGrantAd(event, openid) {
+  var grantId = String(event && event.grantId || '');
+  if (!grantId) return { ok: false, errMsg: 'no grantId' };
+  var now = Date.now();
+  var today = shanghaiDayKey(now);
+  var doc = await getDoc(openid);
+  if (!doc) {
+    await db.collection(COLLECTION).add({
+      data: {
+        playerId: openid, potatoBank: 1, totalEarned: 1,
+        loginStreak: 0, lastLoginDay: '', streak7Day: '',
+        unlockedSkins: [], tasks: {},
+        adGrantIds: [grantId], adGrantDay: today, adGrantCount: 1,
+        grantLog: [logEntry('ad_reward', 1, 1, today)],
+        createdAt: now, updatedAt: now
+      }
+    });
+    return { ok: true, granted: 1, potatoBank: 1, totalEarned: 1, ledgerVersion: 2 };
+  }
+  var ids = Array.isArray(doc.adGrantIds) ? doc.adGrantIds : [];
+  if (ids.indexOf(grantId) >= 0) {
+    return { ok: true, granted: 0, dup: true, potatoBank: clampInt(doc.potatoBank, 0, MAX_LEDGER), totalEarned: clampInt(doc.totalEarned, 0, MAX_LEDGER), ledgerVersion: 2 };
+  }
+  var dayCount = String(doc.adGrantDay || '') === today ? clampInt(doc.adGrantCount, 0, 1e6) : 0;
+  if (dayCount >= AD_DAILY_CAP) {
+    return { ok: false, code: 'ad_daily_cap', potatoBank: clampInt(doc.potatoBank, 0, MAX_LEDGER), totalEarned: clampInt(doc.totalEarned, 0, MAX_LEDGER), ledgerVersion: 2 };
+  }
+  var nextIds = ids.concat([grantId]).slice(-40);
+  var predictedBank = clampInt(doc.potatoBank, 0, MAX_LEDGER) + 1;
+  await db.collection(COLLECTION).doc(doc._id).update({
+    data: {
+      potatoBank: _.inc(1), totalEarned: _.inc(1),
+      adGrantIds: nextIds, adGrantDay: today, adGrantCount: dayCount + 1,
+      updatedAt: now,
+      grantLog: pushLog([logEntry('ad_reward', 1, predictedBank, today)])
+    }
+  });
+  var d2 = await getDoc(openid);
+  return {
+    ok: true, granted: 1,
+    potatoBank: d2 ? clampInt(d2.potatoBank, 0, MAX_LEDGER) : predictedBank,
+    totalEarned: d2 ? clampInt(d2.totalEarned, 0, MAX_LEDGER) : predictedBank,
+    ledgerVersion: 2
+  };
+}
+
+// [v5.9.22] 过关上报：客户端把它此刻「口袋里的番薯数」报上来，只写对账观测字段。
+// ★铁律：绝不把上报值写成权威余额 potatoBank —— 旧版客户端推余额正是历史污染（51/52/124）的根源。
+// 上报值只落在 lastClientBank / lastClientBankDrift / clientBankLog（最近 30 条），供事后对账。
+// 返回里带上服务端权威 potatoBank，客户端据此判断「本地是否还有没落库的入账」。
+async function handleReportBank(event, openid) {
+  var reported = clampInt(event && event.bank, 0, MAX_LEDGER);
+  var stageId = String(event && event.stage || '');
+  var now = Date.now();
+  var today = shanghaiDayKey(now);
+  var doc = await getDoc(openid);
+  if (!doc) return { ok: false, errMsg: 'no ledger', potatoBank: 0 };
+  var authoritative = clampInt(doc.potatoBank, 0, MAX_LEDGER);
+  var drift = reported - authoritative;
+  await db.collection(COLLECTION).doc(doc._id).update({
+    data: {
+      lastClientBank: reported,
+      lastClientBankAt: now,
+      lastClientBankStage: stageId,
+      lastClientBankDrift: drift,
+      clientBankLog: _.push({ each: [{ t: now, bank: reported, auth: authoritative, drift: drift, stage: stageId, day: today }], slice: -30 }),
+      updatedAt: now
+    }
+  });
+  return { ok: true, reported: reported, potatoBank: authoritative, drift: drift, ledgerVersion: 2 };
+}
+// 消耗黄金番薯解锁皮肤（原子：potatoBank >= cost 才扣，并登记解锁，幂等）。
+async function handleUnlockSkin(event, openid) {  var skinId = String(event && event.skinId || '');
+  var cost = clampInt(event && event.cost, 1, 1e6);
+  if (!skinId) return { ok: false, errMsg: 'no skinId' };
+  var now = Date.now();
+  var today = shanghaiDayKey(now);
+  var doc = await getDoc(openid);
+  var have = doc && Array.isArray(doc.unlockedSkins) ? doc.unlockedSkins : [];
+  if (have.indexOf(skinId) >= 0) {
+    return { ok: true, alreadyUnlocked: true, skinId: skinId, potatoBank: doc ? clampInt(doc.potatoBank, 0, MAX_LEDGER) : 0, unlockedSkins: have.slice(), ledgerVersion: 2 };
+  }
+  var predictedBank = doc ? clampInt(doc.potatoBank, 0, MAX_LEDGER) - cost : 0;
+  var res = await db.collection(COLLECTION)
+    .where({ playerId: openid, potatoBank: _.gte(cost) })
+    .update({
+      data: {
+        potatoBank: _.inc(-cost),
+        unlockedSkins: _.push({ each: [skinId] }),
+        updatedAt: now,
+        grantLog: pushLog([logEntry('unlock_skin_' + skinId, -cost, predictedBank, today)])
+      }
+    });
+  if (!res || !res.stats || res.stats.updated === 0) {
+    var d2 = await getDoc(openid);
+    var bank = d2 ? clampInt(d2.potatoBank, 0, MAX_LEDGER) : 0;
+    return { ok: false, code: 'insufficient', potatoBank: bank, unlockedSkins: d2 && Array.isArray(d2.unlockedSkins) ? d2.unlockedSkins.slice() : [], ledgerVersion: 2 };
+  }
+  var d3 = await getDoc(openid);
+  return { ok: true, skinId: skinId, potatoBank: d3 ? clampInt(d3.potatoBank, 0, MAX_LEDGER) : 0, unlockedSkins: d3 && Array.isArray(d3.unlockedSkins) ? d3.unlockedSkins.slice() : [], ledgerVersion: 2 };
+}
+
+exports.main = async (event) => {
+  var wxContext = cloud.getWXContext();
+  var openid = wxContext && wxContext.OPENID ? wxContext.OPENID : '';
+  if (!openid) return { ok: false, errMsg: 'no openid' };
+  var action = event && event.action;
+  try {
+    await ensureCollection();
+    if (action === 'get') return await handleGet(openid);
+    // 兼容旧客户端：sync 一律只读返回，绝不采信客户端上报的余额（封死 max-merge 污染通道）
+    if (action === 'sync') return await handleGet(openid);
+    if (action === 'claim_login') return await handleClaimLogin(openid);
+    if (action === 'credit_task') return await handleCreditTask(event, openid);
+    if (action === 'spend') return await handleSpend(event, openid);
+    // 赠送皮肤（免费解锁，幂等）：线下扫码送白娘子等场景
+    if (action === 'grant_skin') return await handleGrantSkin(event, openid);
+    // 消耗黄金番薯解锁皮肤（原子扣减 + 登记解锁）
+    if (action === 'unlock_skin') return await handleUnlockSkin(event, openid);
+    // 审计：只读返回台账全貌 + 最近 50 条收支流水，供核对「这个数字是怎么来的」
+    if (action === 'audit') return await handleAudit(openid);
+    // 重置：权威清零当前玩家台账（清除测试污染值如 60），绝不发放
+    if (action === 'reset') return await handleReset(openid);
+    // [v5.9.21] 看广告/分享补次：真实入账 +1 颗（grantId 幂等 + 每日上限）
+    if (action === 'grant_ad') return await handleGrantAd(event, openid);
+    // [v5.9.22] 过关上报口袋番薯数（只做对账记录，不改权威余额）
+    if (action === 'report_bank') return await handleReportBank(event, openid);
+    return { ok: false, errMsg: 'unknown action: ' + String(action) };
+  } catch (e) {
+    return { ok: false, errMsg: (e && e.message) || String(e) };
+  }
+};

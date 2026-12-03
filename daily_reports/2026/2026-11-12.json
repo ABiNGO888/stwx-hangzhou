@@ -1,0 +1,25 @@
+{
+  "day": "2026-11-12",
+  "generatedAt": "2026-11-13T12:44:12.686357+08:00",
+  "summary": {
+    "day": "2026-11-12",
+    "scans": 0,
+    "finished": 0,
+    "unfinished": 0,
+    "players": 0,
+    "new_players": 0,
+    "max_score": null,
+    "avg_score": null,
+    "visitor_sessions": 0,
+    "visitor_players": 0,
+    "visitor_max_score": null,
+    "visitor_avg_score": null,
+    "internal_sessions": 0,
+    "wechat_nick_sessions": 0,
+    "other_nick_sessions": 0,
+    "finish_rate": 0.0,
+    "peak_hour": "—",
+    "kiosks": "hz01"
+  },
+  "sessions": []
+}

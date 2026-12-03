@@ -1,0 +1,10 @@
+早班巡检+每日统计 已完成（2026-11-28 09:1x）
+统计日期(昨天): 2026-11-27
+取回行数: 主库 11 条(scan 6 / run_end 5) + v2库 0 条 = 合并 11 条
+累计游客人次(11/4起): 273
+月访客总数 2026-11: 273
+真实现场游客人次: 2 / 独立游客 2 / 内部 4 局(宇宙 3 + ABiNGO王盛业 1)
+交付路径:
+  daily_reports/_morning_summary/2026-11-28_现场统计汇总.xlsx
+  daily_reports/2026/2026-11-27.xlsx
+巡检结论: 链接①200(sw CACHE stwx-hz-main一致; index md5 074ff97与基线6dcae826、sw md5 a657d7a2与基线e1161fa8不一致——基线含11-26比心data-parkqr+11-27 LB-DEDUPE稳定pkey+新runtime,线上旧链未同步,只报告) ②v2正常(index含l4-bridge×1/jiulong48.0MB/mp4 37.6MB) ③演示版正常(200/47.8MB/含单独测试版+demo-mobile-css/无l4-bridge); LB CHECK 7/9(两处md5差,复测一致非抖动,榜单11项断言全过含临界区动态衔接带); 当天半局1条(wzz0lu62qe5s0rke 仅scan); 冷启动脚本_a1_verify_live_safe.js缺失跳过。上海未纳入。全程只读,无修复/重部署/发邮件。

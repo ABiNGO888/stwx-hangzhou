@@ -1,0 +1,8 @@
+date=2026-11-25 (早班)
+raw_rows=51 (主库 wbapp_vBSSwrMyU4ud5Rt0KbmqN4: 51 / v2库 wbapp_1Lm2P8SprfX58zVSCS6iU5: 0)
+deliver_1=C:/Users/Administrator.DESKTOP-VBCVPMR/WorkBuddy/2026-07-12-13-13-39/super_tongue_wx/daily_reports/_morning_summary/2026-11-25_现场统计汇总.xlsx
+deliver_2=C:/Users/Administrator.DESKTOP-VBCVPMR/WorkBuddy/2026-07-12-13-13-39/super_tongue_wx/daily_reports/2026/2026-11-24.xlsx
+cumulative_visitors=245
+monthly_visitors_2026-11=245
+yesterday=2026-11-24
+巡检结论=三链接HTTP全绿(①md5逐字节一致/CACHE stwx-hz-main; ②v2含l4-bridge+jiulong47.7MB+mp4; ③演示版47.8MB含单独测试版+demo-mobile-css); DAILY LB CHECK 8/9(临界区夹具误报,复测一致); 半局2条(正常); 冷启动脚本缺失跳过

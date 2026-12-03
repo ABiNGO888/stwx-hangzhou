@@ -1,0 +1,4 @@
+2026-11-17 pushed by cron/automation 9bc0c051 at 08:1x
+yesterday=2026-11-16 scans=10 finished=4 visitor_sessions=9 visitor_players=5 internal_sessions=1 visitor_max=1930 visitor_avg=951.8 finish_rate=0.4 peak=09:00&19:00并列 kiosks=hz01,hz99
+cumulative_visitors_since_2026-11-04=109
+files=_morning_summary/2026-11-17_现场统计汇总.xlsx ; 2026/2026-11-16.xlsx

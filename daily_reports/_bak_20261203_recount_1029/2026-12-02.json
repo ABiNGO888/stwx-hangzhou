@@ -1,0 +1,62 @@
+{
+  "day": "2026-12-02",
+  "generatedAt": "2026-12-03T10:20:08.721914+08:00",
+  "summary": {
+    "day": "2026-12-02",
+    "scans": 2,
+    "finished": 2,
+    "unfinished": 0,
+    "scan_touch": 2,
+    "scan_played": 2,
+    "scan_noplay": 0,
+    "play_rate": 1.0,
+    "players": 2,
+    "new_players": 2,
+    "max_score": 2133,
+    "avg_score": 2118.0,
+    "visitor_sessions": 2,
+    "visitor_players": 2,
+    "visitor_max_score": 2133,
+    "visitor_avg_score": 2118.0,
+    "internal_sessions": 0,
+    "wechat_nick_sessions": 2,
+    "other_nick_sessions": 0,
+    "finish_rate": 1.0,
+    "peak_hour": "14:00–14:59",
+    "kiosks": "hz01"
+  },
+  "sessions": [
+    {
+      "session_id": "g6d9llzeel6bvqgg",
+      "scan_at": "14:03:37",
+      "end_at": "14:03:37",
+      "total": 2103,
+      "nickname": "序",
+      "profile_source": "wechat",
+      "avatar_hash": "",
+      "kiosk": "hz01",
+      "hour": 14,
+      "nick_valid": "真实微信昵称",
+      "account_type": "现场游客",
+      "counted": true,
+      "identity_why": "微信资料授权，非空且非随机词表",
+      "active_days": 1
+    },
+    {
+      "session_id": "pxjdfovsmjjpcb0p",
+      "scan_at": "14:22:17",
+      "end_at": "14:22:17",
+      "total": 2133,
+      "nickname": "kei",
+      "profile_source": "wechat",
+      "avatar_hash": "",
+      "kiosk": "hz01",
+      "hour": 14,
+      "nick_valid": "真实微信昵称",
+      "account_type": "现场游客",
+      "counted": true,
+      "identity_why": "微信资料授权，非空且非随机词表",
+      "active_days": 1
+    }
+  ]
+}

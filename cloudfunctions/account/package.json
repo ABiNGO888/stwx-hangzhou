@@ -1,0 +1,9 @@
+{
+  "name": "account",
+  "version": "1.0.0",
+  "description": "玩家道具账户云端持久化（黄金番薯）",
+  "main": "index.js",
+  "dependencies": {
+    "wx-server-sdk": "~2.6.3"
+  }
+}

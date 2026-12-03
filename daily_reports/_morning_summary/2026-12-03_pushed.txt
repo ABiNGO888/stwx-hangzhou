@@ -1,0 +1,27 @@
+date=2026-12-03（早班 09:00 触发，本次实际 10:18 执行）
+recount=用户 10:2x 要求「2.0+3.0 加总重做」→ 已备份 `_bak_20261203_recount_1029/` 后 --force 重算；取证确认 12-02 主库(2.0/3.0 埋点)+v2 库均 0 行、共用榜仅 2 局且不带版本字段，重算结果与原表一致（数字未变，口径本就是版本无关合并）。
+yesterday=2026-12-02
+pushed_at=2026-12-03 10:2x +08
+raw_rows=4
+main_rows=0（池A主库全量 SQL：版本无关、无 kiosk 过滤；控制查询确认 12-02 主库真空）
+shared_sessions=2
+shared_rows_added=4（池B共用榜补汇 2 局 × scan_confirmed/run_end，共4行）
+main_kiosks=hz01=0,dian3=0,未来新kiosk=0
+kiosks_main=[]
+unique_sessions=2（去重合并后全部版本真实局数）
+lb_players=664, scanned=500, fetch_errors=0
+cumulative_visitors=312（11-04 起，版本无关统一口径）
+monthly_visitors=2026-11=300,2026-12=12
+deliverables=
+  C:/Users/Administrator.DESKTOP-VBCVPMR/WorkBuddy/2026-07-12-13-13-39/super_tongue_wx/daily_reports/_morning_summary/2026-12-03_现场统计汇总.xlsx
+  C:/Users/Administrator.DESKTOP-VBCVPMR/WorkBuddy/2026-07-12-13-13-39/super_tongue_wx/daily_reports/2026/2026-12-02.xlsx
+health=
+  链接①旧链 HTTP200/370842B，线上 index md5=a293d28a8b4cc63fb90c3c03ba07c777，sw md5=81f1f067bae42e1fbe6b83f70418fb45（BASE 已删，只手算未本地比对），CACHE=stwx-hz-main，无 sw.js?v=N，LB_RESTORE=4/旧-1000=0。
+  链接②v2 HTTP200，index 含 l4-bridge.js×1，jiulong.html 200/48029567B，media/l4_transition.mp4 200/37580858B。
+  链接③杭州店3.0 HTTP200/439682B，title「杭州店3.0 · 超级舌阿蜥（双关卡版）」，dian3 选择页特征在。
+  链接④第四关独立演示版 HTTP200/47824793B，含「单独测试版」×2 + demo-mobile-css×1，l4-bridge/stwx-hz-main 均0，仅 HTTP 层。
+  DAILY LB CHECK：FAIL 0/1（两次一致，ENOENT 读取已删除 BASE/index.html；基线缺失导致脚本自身失败，非线上故障，未重建）。
+  当天未配对半局：0 条。
+  A1 零缓存冷启动：PASS（独立 kiosk=a1check/CDP9341，临时副本已删；占位图1392ms，引擎就绪15.9s，fps58.8，4xx=0，console/page err=0）。
+version_agnostic=共用云端唯一数据源；1.0/2.0/3.0/未来新版本合并；禁止 kiosk 白名单、禁止分版本出表。
+notes=开发验收局（昵称含测试+web+dian3）0 局；内部人员 0 局；上海未纳入；全程只读，未修复/未改代码/未重部署/未发邮件。

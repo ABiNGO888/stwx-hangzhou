@@ -1,0 +1,28 @@
+{
+  "_comment": "codeFortify 游戏深度保护配置文件 - 超级舌阿蜥",
+  "files": [
+    "game.js",
+    "runtime/core_runtime.js",
+    "runtime/render_runtime.js",
+    "runtime/portal_effect.js",
+    "runtime/portal_effect_config.js",
+    "runtime/portal_shader_source.js",
+    "openDataContext/index.js"
+  ],
+  "level": 2,
+  "watermark": true,
+  "plugin_protect": {
+    "files": [
+      "game.js",
+      "runtime/core_runtime.js",
+      "runtime/render_runtime.js"
+    ]
+  },
+  "anti_inject": {
+    "files": [
+      "game.js",
+      "runtime/core_runtime.js",
+      "runtime/render_runtime.js"
+    ]
+  }
+}

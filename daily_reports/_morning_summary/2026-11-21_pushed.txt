@@ -1,0 +1,10 @@
+推送日期: 2026-11-21
+统计日期: 2026-11-20
+云SQL取回行数: 30 (scan_confirmed=13, run_end=17; kiosk hz01=21, a1check=9)
+交付路径:
+  1. daily_reports/_morning_summary/2026-11-21_现场统计汇总.xlsx
+  2. daily_reports/2026/2026-11-20.xlsx
+累计游客人次(11/4起): 160
+月访客总数(2026-11): 160
+巡检结论: A.1 HTTP200正常页(size364221); A.2 线上index/sw md5==基线(75eafa1c/a657d7a2), CACHE=stwx-hz-main, 无sw.js?v=N; A.3 DAILY LB CHECK 8/9 (唯一FAIL=临界区1003→999→999已知数据夹具误报, 首测+复测一致, 榜尾真实1229/虚拟首1226, md5无回归); A.4 当天半局3条(hzmwp64wigmmsv8g4k/hzmwp65dlm3cmmm1we/hzmwp66o98wocymfi4 均仅run_end); A.5 指定冷启动脚本_verify_tmp/_a1_verify_live_safe.js缺失→跳过注明; A.6 上海未纳入
+全程只读: 无修复/无改码/无重部署/无发邮件

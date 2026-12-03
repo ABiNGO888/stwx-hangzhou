@@ -1,0 +1,10 @@
+date=2026-11-30
+shift=早班09:00（本次14:28触发执行）
+yesterday=2026-11-29
+raw_rows=30（2026-11-30 15:0x 用户纠正后补汇：主库kiosk_events当日=0、v2库整表=0；改以共用排行榜 kiosk_leaderboard 为权威源，session_debug 按 confirmedAt 命中11-29共15局，写成 scan+run_end 各15条。15条全真实微信昵称、分数完整）
+deliver_summary=daily_reports/_morning_summary/2026-11-30_现场统计汇总.xlsx
+deliver_daily=daily_reports/2026/2026-11-29.xlsx
+cumulative_visitors=297
+monthly_visitors_2026-11=297
+curve_from=2026-11-03（该日无数据记0），curve_charts=1，曲线表5列(第5列累计获客数量为11-23用户追加)
+health: 链接①旧链HTTP200/idx md5==基线a293d28a/sw==基线81f1f067/CACHE stwx-hz-main/无sw.js?v=/LB_RESTORE=4；DAILY LB CHECK 9/9全过(本次无历史误报，榜尾真实794/虚拟首791)；今日半局1条(hzmx2po857xbtfeyhp 仅scan_confirmed，非故障)；链接②v2 index200含l4-bridge×1/jiulong48.0MB/mp4 37.6MB 均200；链接③演示版200/47.8MB/含「单独测试版」×2+demo-mobile-css×1/l4-bridge=0/stwx-hz-main=0/title v1.87；A.7冷启动脚本_verify_tmp/_a1_verify_live_safe.js缺失→跳过(无耗时/fps)；上海未纳入。全程只读，无修复/重部署/发邮件。

@@ -1,0 +1,327 @@
+<!DOCTYPE html>
+<html lang="zh-CN">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1.0">
+<title>超级舌阿蜥 · 改版进化史</title>
+<style>
+  :root{
+    --ink:#2b2440; --muted:#7b7390; --line:#ece6f5;
+    --c1:#ff7a8a; --c2:#ff9f43; --c3:#2bb3a3; --c4:#8a6cf0; --c5:#3d7bff;
+    --wx:#2bb3a3; --web:#3d7bff; --both:#8a6cf0;
+  }
+  *{box-sizing:border-box;margin:0;padding:0}
+  body{
+    font-family:-apple-system,"PingFang SC","Microsoft YaHei",sans-serif;
+    background:linear-gradient(160deg,#fff3f5 0%,#f3f0ff 45%,#eafaf6 100%);
+    color:var(--ink); padding:28px 16px 40px;
+  }
+  .post{width:100%;max-width:760px;margin:0 auto}
+  .hero{
+    background:linear-gradient(135deg,#ff7a8a 0%,#8a6cf0 100%);
+    border-radius:26px;padding:30px 26px;color:#fff;
+    box-shadow:0 14px 34px rgba(138,108,240,.28);
+    position:relative;overflow:hidden;
+  }
+  .hero:after{content:"";position:absolute;right:-20px;bottom:-30px;width:170px;height:170px;opacity:.18;
+    background:url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 32 32'%3E%3Ccircle cx='16' cy='16' r='13' fill='%23fff'/%3E%3Ccircle cx='11' cy='13' r='2.4' fill='%232b2440'/%3E%3Ccircle cx='21' cy='13' r='2.4' fill='%232b2440'/%3E%3Cpath d='M13 21 q3 3 6 0' stroke='%232b2440' stroke-width='1.8' fill='none' stroke-linecap='round'/%3E%3Cpath d='M16 24 l0 3' stroke='%23ff7a8a' stroke-width='2.4' stroke-linecap='round'/%3E%3C/svg%3E") no-repeat center/contain}
+  .hero .tag{display:inline-block;background:rgba(255,255,255,.22);border:1px solid rgba(255,255,255,.35);
+    padding:5px 12px;border-radius:999px;font-size:13px;letter-spacing:1px;margin-bottom:14px}
+  .hero h1{font-size:30px;line-height:1.25;font-weight:800;letter-spacing:1px}
+  .hero p{margin-top:10px;font-size:14px;opacity:.92;line-height:1.6}
+  .meta{margin-top:16px;font-size:12.5px;opacity:.85}
+  .phase{margin-top:26px}
+  .phase-h{display:flex;align-items:center;gap:10px;margin-bottom:12px}
+  .phase-h .dot{width:12px;height:12px;border-radius:50%}
+  .phase-h .t{font-size:16px;font-weight:800;letter-spacing:.5px}
+  .phase-h .s{font-size:12px;color:var(--muted);margin-left:auto}
+  .row{background:#fff;border:1px solid var(--line);border-radius:18px;padding:14px 18px;margin-bottom:12px;
+    box-shadow:0 6px 18px rgba(80,60,140,.06);position:relative}
+  .row .top{display:flex;align-items:center;gap:9px;margin-bottom:7px;flex-wrap:wrap}
+  .ic{width:26px;height:26px;flex:0 0 auto;border-radius:50%;box-shadow:0 2px 6px rgba(0,0,0,.12)}
+  .row .date{flex:0 0 auto;font-size:12.5px;font-weight:800;color:#fff;padding:4px 11px;border-radius:999px}
+  .row .title{font-size:16px;font-weight:800;line-height:1.35;flex:1 1 auto}
+  .endtag{flex:0 0 auto;font-size:11.5px;font-weight:700;padding:3px 9px;border-radius:999px;white-space:nowrap}
+  .et-wx{background:#e6f7f3;color:#1c8a78;border:1px solid #b8e8df}
+  .et-web{background:#e8f0ff;color:#2456c8;border:1px solid #bcd2ff}
+  .et-both{background:#f0ebff;color:#6a4fd0;border:1px solid #d6c8ff}
+  .row .desc{font-size:13.5px;color:#514a66;line-height:1.7}
+  .row .ver{display:inline-block;margin-top:8px;font-size:11.5px;color:var(--muted);
+    background:#f6f3fc;border:1px solid var(--line);padding:2px 9px;border-radius:8px}
+  .foot{margin-top:30px;text-align:center;font-size:12px;color:var(--muted);line-height:1.8}
+  .foot b{color:var(--ink)}
+  .note{margin-top:14px;background:#fff;border:1px dashed #d9cff0;border-radius:16px;padding:14px 16px;
+    font-size:12.5px;color:#6b6390;line-height:1.7}
+  /* 序章 */
+  .prologue{background:linear-gradient(135deg,#fff8ef,#fdeef2);border:1.5px dashed #f0c9a8;border-radius:22px;
+    padding:20px 18px;margin-top:22px;box-shadow:0 8px 22px rgba(255,159,67,.12)}
+  .prologue .ph{display:flex;align-items:center;gap:10px;margin-bottom:6px}
+  .prologue .ph .badge{font-size:12px;font-weight:800;color:#fff;background:linear-gradient(135deg,#ff9f43,#ff7a8a);
+    padding:4px 12px;border-radius:999px}
+  .prologue .ph .tt{font-size:17px;font-weight:800}
+  .prologue .lead{font-size:13px;color:#8a6a4a;line-height:1.7;margin:6px 0 14px}
+  .cast{display:flex;justify-content:space-around;gap:6px;flex-wrap:wrap;margin-bottom:12px}
+  .cast .ch{text-align:center;width:23%}
+  .cast .ch svg{width:58px;height:58px}
+  .cast .ch .nm{font-size:12px;font-weight:800;margin-top:4px;color:#5a4632}
+  .cast .ch .rl{font-size:10.5px;color:#9a8060}
+  .prologue .list{font-size:12.5px;color:#6b5638;line-height:1.8}
+  .prologue .list b{color:#3a2c1a}
+  /* 双线分叉卡 */
+  .branch{background:#fff;border:1.5px solid #cdd9ff;border-radius:22px;padding:18px 14px 8px;margin-top:20px;
+    box-shadow:0 10px 26px rgba(61,123,255,.14);position:relative;overflow:hidden}
+  .branch .bh{display:flex;align-items:center;gap:10px;margin:0 4px 6px}
+  .branch .bh .badge{font-size:12px;font-weight:800;color:#fff;background:linear-gradient(135deg,#2bb3a3,#3d7bff);
+    padding:4px 12px;border-radius:999px}
+  .branch .bh .tt{font-size:17px;font-weight:800}
+  .branch .sub{margin:0 4px 8px;font-size:12.5px;color:#5566aa;line-height:1.6}
+  .branch svg.fork{width:100%;height:auto;display:block;max-width:680px;margin:0 auto}
+  .branch .cap{font-size:12px;color:#6677bb;text-align:center;padding:10px 6px 4px;line-height:1.7}
+</style>
+</head>
+<body>
+<div class="post">
+
+  <div class="hero">
+    <div class="tag">🦎 独立游戏 · 开发日志</div>
+    <h1>超级舌阿蜥<br>改版进化史</h1>
+    <p>从「阿蜥多皮肤」单机小游戏，到「西湖三侠」线下大屏互动，再到微信端 × 网页端双线运营——一条时间线看懂它怎么长成现在这样。</p>
+    <div class="meta">有据可查区间：2026-09（多皮肤期）～ 2026-11-14 ｜ 关键节点 19+ ｜ 10-10 起双线并行</div>
+  </div>
+
+  <!-- 序章 -->
+  <div class="prologue">
+    <div class="ph"><span class="badge">序章</span><span class="tt">三侠版之前 · 阿蜥多皮肤期</span></div>
+    <div class="lead">9 月（V5.1 HTML5 移植期）：游戏已是成熟的多皮肤休闲玩法——阿蜥当主角，配三款皮肤换装，经济 / 留存系统全部就位，正冲刺软著登记。</div>
+    <div class="cast">
+      <div class="ch">
+        <svg viewBox="0 0 30 30"><circle cx="15" cy="15" r="15" fill="#2bb3a3"/><circle cx="10.5" cy="12" r="2.2" fill="#fff"/><circle cx="19.5" cy="12" r="2.2" fill="#fff"/><circle cx="10.5" cy="12" r="1" fill="#16332e"/><circle cx="19.5" cy="12" r="1" fill="#16332e"/><path d="M12 19 q3 3 6 0" stroke="#0f5a51" stroke-width="1.6" fill="none" stroke-linecap="round"/><path d="M15 22 v3" stroke="#ff7a8a" stroke-width="2.2" stroke-linecap="round"/></svg>
+        <div class="nm">阿蜥</div><div class="rl">主角 · 吐舌</div>
+      </div>
+      <div class="ch">
+        <svg viewBox="0 0 30 30"><circle cx="15" cy="15" r="15" fill="#8a6cf0"/><g stroke="#fff" stroke-width="1.5" stroke-linecap="round"><path d="M11 11 L5 7"/><path d="M11 15 L4 15"/><path d="M11 19 L5 23"/><path d="M19 11 L25 7"/><path d="M19 15 L26 15"/><path d="M19 19 L25 23"/></g><ellipse cx="15" cy="15" rx="4" ry="5" fill="#fff"/></svg>
+        <div class="nm">蛛侠</div><div class="rl">蜘蛛 · 危险预警</div>
+      </div>
+      <div class="ch">
+        <svg viewBox="0 0 30 30"><circle cx="15" cy="15" r="15" fill="#3d7bff"/><path d="M15 11 C11 8 7 9 6 13 C9 12 11 14 15 15 C19 14 21 12 24 13 C23 9 19 8 15 11Z" fill="#fff"/><ellipse cx="15" cy="15" rx="2.4" ry="3.4" fill="#fff"/></svg>
+        <div class="nm">蝠侠</div><div class="rl">蝙蝠 · 垂直弹射</div>
+      </div>
+      <div class="ch">
+        <svg viewBox="0 0 30 30"><circle cx="15" cy="15" r="15" fill="#ff9f43"/><ellipse cx="15" cy="16" rx="8" ry="6" fill="#fff"/><path d="M15 10 v-3 M15 7 q2 -1 3 0" stroke="#fff" stroke-width="1.4" fill="none" stroke-linecap="round"/></svg>
+        <div class="nm">番薯侠</div><div class="rl">土豆 · 黄金变身</div>
+      </div>
+    </div>
+    <div class="list">
+      🎮 <b>玩法底子</b>：阿蜥 + 蛛侠 / 蝠侠 / 番薯侠 三皮肤换装，各自带专属能力（乌鸦预警、弹射、番薯变身）。<br>
+      💰 <b>经济留存</b>：体力 / 复活救援 / 番薯账本（v2 云化，根治「51 颗」bug）/ 商城 / 皮肤解锁 / 每日登录奖励，全部落地。<br>
+      📄 <b>合规登记</b>：软著登记名「超级舌阿蜥游戏软件 V1.0.6」，9 月补 11 张系统截图 + 启动页 8+ 适龄提示。
+    </div>
+  </div>
+
+  <!-- 双线分叉卡 -->
+  <div class="branch">
+    <div class="bh"><span class="badge">关键分叉</span><span class="tt">10-10 起：微信端 × 网页端 双线并行</span></div>
+    <div class="sub">线下网页大屏移植启动——从此「微信小游戏」与「网页大屏」各自独立迭代，仅扫码体系与腾讯云数据保持共享。</div>
+    <svg class="fork" viewBox="0 0 680 256" role="img" aria-label="双线分叉图">
+      <defs>
+        <linearGradient id="gNode" x1="0" y1="0" x2="1" y2="1">
+          <stop offset="0" stop-color="#ff7a8a"/><stop offset="1" stop-color="#8a6cf0"/>
+        </linearGradient>
+      </defs>
+      <!-- 主干 -->
+      <path d="M340 56 C 250 92 195 96 190 130" fill="none" stroke="#2bb3a3" stroke-width="3"/>
+      <path d="M340 56 C 430 92 485 96 490 130" fill="none" stroke="#3d7bff" stroke-width="3"/>
+      <!-- 顶节点 -->
+      <circle cx="340" cy="40" r="26" fill="url(#gNode)"/>
+      <text x="340" y="38" text-anchor="middle" font-size="13" font-weight="800" fill="#fff">10-10</text>
+      <text x="340" y="53" text-anchor="middle" font-size="9.5" fill="#fff">分叉</text>
+      <!-- 左线 微信 -->
+      <circle cx="190" cy="130" r="6" fill="#2bb3a3"/><circle cx="190" cy="166" r="6" fill="#2bb3a3"/><circle cx="190" cy="202" r="6" fill="#2bb3a3"/>
+      <text x="190" y="112" text-anchor="middle" font-size="14" font-weight="800" fill="#1c8a78">📱 微信小游戏线</text>
+      <text x="206" y="134" font-size="13" fill="#444">小青特效 · 动态码</text>
+      <text x="206" y="170" font-size="13" fill="#444">正式版发布</text>
+      <text x="206" y="206" font-size="13" fill="#444">扫码授权稳定性</text>
+      <!-- 右线 网页 -->
+      <circle cx="490" cy="130" r="6" fill="#3d7bff"/><circle cx="490" cy="162" r="6" fill="#3d7bff"/><circle cx="490" cy="194" r="6" fill="#3d7bff"/><circle cx="490" cy="226" r="6" fill="#3d7bff"/>
+      <text x="490" y="112" text-anchor="middle" font-size="14" font-weight="800" fill="#2456c8">🖥️ 网页大屏线</text>
+      <text x="506" y="134" font-size="13" fill="#444">大屏雏形 · 互动</text>
+      <text x="506" y="166" font-size="13" fill="#444">视听 · 榜单打磨</text>
+      <text x="506" y="198" font-size="13" fill="#444">品牌墙 · 真实分</text>
+      <text x="506" y="230" font-size="13" fill="#444">自动巡检上线</text>
+    </svg>
+    <div class="cap">后续各节点已用 🟢微信端 / 🔵网页端 / 🟣双端 标签标注归属，一眼看清双线脉络。</div>
+  </div>
+
+  <!-- Phase 1 -->
+  <div class="phase">
+    <div class="phase-h"><span class="dot" style="background:var(--c1)"></span><span class="t">① 立项与移植</span><span class="s">2026-09-30</span></div>
+    <div class="row">
+      <div class="top">
+        <svg class="ic" viewBox="0 0 30 30"><circle cx="15" cy="15" r="15" fill="#ff7a8a"/><path d="M11 6 v18" stroke="#fff" stroke-width="2" stroke-linecap="round"/><path d="M11 7 h8 l-2 3 l2 3 h-8Z" fill="#fff"/></svg>
+        <span class="date" style="background:var(--c1)">09-30</span><span class="title">三侠版立项 · V5.9.0</span><span class="endtag et-both">🟣双端</span>
+      </div>
+      <div class="desc">确立「阿蜥 + 白娘子 + 小青」西湖 IP 主题，皮肤仿 3D 滚轮选择，三侠版封面与文案上线——项目从纯玩法转向 IP 化（此前为阿蜥三皮肤期）。</div>
+      <span class="ver">版本 V5.9.0</span>
+    </div>
+    <div class="row">
+      <div class="top">
+        <svg class="ic" viewBox="0 0 30 30"><circle cx="15" cy="15" r="15" fill="#ff7a8a"/><path d="M15 8 l2 5 5 .5 -4 3.5 1.5 5 -4.5 -3 -4.5 3 1.5 -5 -4 -3.5 5 -.5Z" fill="#fff"/></svg>
+        <span class="date" style="background:var(--c1)">09-30</span><span class="title">交互细节打磨 · V5.9.1/2</span><span class="endtag et-both">🟣双端</span>
+      </div>
+      <div class="desc">左右箭头下移不压卡片、侧卡缩略图统一、能力文案优化、暂停面板改版，操作更顺手。</div>
+      <span class="ver">版本 V5.9.1 → V5.9.2</span>
+    </div>
+  </div>
+
+  <!-- Phase 2 -->
+  <div class="phase">
+    <div class="phase-h"><span class="dot" style="background:var(--c2)"></span><span class="t">② 双线各自迭代（上）</span><span class="s">2026-10 上</span></div>
+    <div class="row">
+      <div class="top">
+        <svg class="ic" viewBox="0 0 30 30"><circle cx="15" cy="15" r="15" fill="#7b7390"/><g fill="#fff"><rect x="8" y="8" width="5" height="5"/><rect x="17" y="8" width="5" height="5"/><rect x="8" y="17" width="5" height="5"/><rect x="17" y="17" width="2" height="2"/><rect x="20" y="20" width="2" height="2"/><rect x="14" y="20" width="2" height="2"/></g></svg>
+        <span class="date" style="background:var(--c2)">10-09</span><span class="title">小青特效 & 动态码 · V5.9.5~14</span><span class="endtag et-wx">🟢微信端</span>
+      </div>
+      <div class="desc">小青吃乌鸦特效改版；云函数生成「会话专属动态二维码」，扫码即开、一码一人一局，解决现场发码难题。</div>
+      <span class="ver">版本 V5.9.5 → V5.9.14</span>
+    </div>
+    <div class="row">
+      <div class="top">
+        <svg class="ic" viewBox="0 0 30 30"><circle cx="15" cy="15" r="15" fill="#3d7bff"/><rect x="7" y="8" width="16" height="11" rx="2" fill="#fff"/><path d="M12 21 l-2 3 M18 21 l2 3" stroke="#fff" stroke-width="1.6" stroke-linecap="round"/></svg>
+        <span class="date" style="background:var(--c2)">10-10</span><span class="title">网页大屏雏形 · 扫码得次数</span><span class="endtag et-web">🔵网页端</span>
+      </div>
+      <div class="desc">网页版「扫码得次数 + 空格扣次数」上线；确立杭州限定版玩法顺序：原版阿蜥 → 白娘子 → 小青，三轮过关。<b style="color:#2456c8">（本节点即双线分叉起点）</b></div>
+      <span class="ver">线下包整理</span>
+    </div>
+    <div class="row">
+      <div class="top">
+        <svg class="ic" viewBox="0 0 30 30"><circle cx="15" cy="15" r="15" fill="#3d7bff"/><rect x="7" y="8" width="16" height="11" rx="2" fill="#fff"/><path d="M12 21 l-2 3 M18 21 l2 3" stroke="#fff" stroke-width="1.6" stroke-linecap="round"/></svg>
+        <span class="date" style="background:var(--c2)">10-11</span><span class="title">现场互动大屏成型 · 第10~12版</span><span class="endtag et-web">🔵网页端</span>
+      </div>
+      <div class="desc">强制扫码门禁、放屁满蓄力钟摆；现场专属码 hz1_ + 手机封面确认 + 大屏空格开局；现场三轮变身视频 + 总榜 500 强。</div>
+      <span class="ver">现场互动大屏</span>
+    </div>
+    <div class="row">
+      <div class="top">
+        <svg class="ic" viewBox="0 0 30 30"><circle cx="15" cy="15" r="15" fill="#7b7390"/><g fill="#fff"><rect x="8" y="8" width="5" height="5"/><rect x="17" y="8" width="5" height="5"/><rect x="8" y="17" width="5" height="5"/><rect x="17" y="17" width="2" height="2"/><rect x="20" y="20" width="2" height="2"/><rect x="14" y="20" width="2" height="2"/></g></svg>
+        <span class="date" style="background:var(--c2)">10-12</span><span class="title">三端同步 & 固定码机制</span><span class="endtag et-both">🟣双端</span>
+      </div>
+      <div class="desc">小游戏 / 云函数 / 网页三端代码同步；引入「长期固定码」（不绑会话、无限次用），根治二维码易失效痛点。</div>
+      <span class="ver">架构关键决策</span>
+    </div>
+  </div>
+
+  <!-- Phase 3 -->
+  <div class="phase">
+    <div class="phase-h"><span class="dot" style="background:var(--c3)"></span><span class="t">③ 大屏体验打磨</span><span class="s">2026-10 中</span></div>
+    <div class="row">
+      <div class="top">
+        <svg class="ic" viewBox="0 0 30 30"><circle cx="15" cy="15" r="15" fill="#3d7bff"/><rect x="7" y="8" width="16" height="11" rx="2" fill="#fff"/><path d="M12 21 l-2 3 M18 21 l2 3" stroke="#fff" stroke-width="1.6" stroke-linecap="round"/></svg>
+        <span class="date" style="background:var(--c3)">10-13</span><span class="title">视听体验升级 · v29 / v30</span><span class="endtag et-web">🔵网页端</span>
+      </div>
+      <div class="desc">待机片换片 + 变身文案 + 封面按钮；蛇娘放屁白烟由「左右喷」升级为「云雾」特效，画面更柔和高级。</div>
+      <span class="ver">特效 v29 / v30</span>
+    </div>
+    <div class="row">
+      <div class="top">
+        <svg class="ic" viewBox="0 0 30 30"><circle cx="15" cy="15" r="15" fill="#2bb3a3"/><path d="M15 7 l6 3 v5 c0 5 -3 8 -6 9 c-3 -1 -6 -4 -6 -9 v-5Z" fill="#fff"/><path d="M12 15 l2 2 l4 -4" stroke="#2bb3a3" stroke-width="1.8" fill="none" stroke-linecap="round" stroke-linejoin="round"/></svg>
+        <span class="date" style="background:var(--c3)">10-15</span><span class="title">云端数据打通 · v79 / v80</span><span class="endtag et-both">🟣双端</span>
+      </div>
+      <div class="desc">云函数云端存储昵称 / 分数 / 头像，总榜数据正式打通；扫码会话复查提纲 8 条疑点落地，边界更稳。</div>
+      <span class="ver">云函数 v79 / v80</span>
+    </div>
+    <div class="row">
+      <div class="top">
+        <svg class="ic" viewBox="0 0 30 30"><circle cx="15" cy="15" r="15" fill="#2bb3a3"/><path d="M15 8 l2 5 5 .5 -4 3.5 1.5 5 -4.5 -3 -4.5 3 1.5 -5 -4 -3.5 5 -.5Z" fill="#fff"/></svg>
+        <span class="date" style="background:var(--c3)">10-16</span><span class="title">榜单合并 · v93</span><span class="endtag et-web">🔵网页端</span>
+      </div>
+      <div class="desc">网页端合并为单一排行榜（待机插页复用），移除小游戏端 50 强榜；三关地图每轮随机分配，耐玩度提升。</div>
+      <span class="ver">榜单 v93</span>
+    </div>
+  </div>
+
+  <!-- Phase 4 -->
+  <div class="phase">
+    <div class="phase-h"><span class="dot" style="background:var(--c4)"></span><span class="t">④ 正式发布</span><span class="s">2026-10 末~11 初</span></div>
+    <div class="row">
+      <div class="top">
+        <svg class="ic" viewBox="0 0 30 30"><circle cx="15" cy="15" r="15" fill="#ff7a8a"/><path d="M11 6 v18" stroke="#fff" stroke-width="2" stroke-linecap="round"/><path d="M11 7 h8 l-2 3 l2 3 h-8Z" fill="#fff"/></svg>
+        <span class="date" style="background:var(--c4)">10-31</span><span class="title">三侠版收尾 · 14 项需求</span><span class="endtag et-wx">🟢微信端</span>
+      </div>
+      <div class="desc">薯王放屁图、蝠侠滑翔图替换缩放；打包 14 项需求收尾，准备发布正式版（release），面向全体微信用户开放。</div>
+      <span class="ver">发布前收尾</span>
+    </div>
+    <div class="row">
+      <div class="top">
+        <svg class="ic" viewBox="0 0 30 30"><circle cx="15" cy="15" r="15" fill="#ff7a8a"/><path d="M11 6 v18" stroke="#fff" stroke-width="2" stroke-linecap="round"/><path d="M11 7 h8 l-2 3 l2 3 h-8Z" fill="#fff"/></svg>
+        <span class="date" style="background:var(--c4)">11-01</span><span class="title">正式版发布 · V5.9.20 + 权威基线</span><span class="endtag et-wx">🟢微信端</span>
+      </div>
+      <div class="desc">小游戏正式版发布，普通用户可扫码；重建发布基线 hangzhou_web_deploy_20261101；500 强榜、待机轮播多轮打磨（v41–v63）。</div>
+      <span class="ver">里程碑：正式上线</span>
+    </div>
+    <div class="row">
+      <div class="top">
+        <svg class="ic" viewBox="0 0 30 30"><circle cx="15" cy="15" r="15" fill="#3d7bff"/><rect x="7" y="8" width="16" height="11" rx="2" fill="#fff"/><path d="M12 21 l-2 3 M18 21 l2 3" stroke="#fff" stroke-width="1.6" stroke-linecap="round"/></svg>
+        <span class="date" style="background:var(--c4)">11-02</span><span class="title">现场版本定型 · 线上 v63</span><span class="endtag et-web">🔵网页端</span>
+      </div>
+      <div class="desc">三段待机轮播（竖版 / 杭州 / 舞蹈）+ 500 强插页定型，现场大屏进入稳定展示状态。</div>
+      <span class="ver">现场稳定版</span>
+    </div>
+  </div>
+
+  <!-- Phase 5 -->
+  <div class="phase">
+    <div class="phase-h"><span class="dot" style="background:var(--c5)"></span><span class="t">⑤ 稳定运营期</span><span class="s">2026-11 中</span></div>
+    <div class="row">
+      <div class="top">
+        <svg class="ic" viewBox="0 0 30 30"><circle cx="15" cy="15" r="15" fill="#2bb3a3"/><path d="M15 7 l6 3 v5 c0 5 -3 8 -6 9 c-3 -1 -6 -4 -6 -9 v-5Z" fill="#fff"/><path d="M12 15 l2 2 l4 -4" stroke="#2bb3a3" stroke-width="1.8" fill="none" stroke-linecap="round" stroke-linejoin="round"/></svg>
+        <span class="date" style="background:var(--c5)">11-03</span><span class="title">扫码授权稳定性 · 云函数 v79 修复</span><span class="endtag et-wx">🟢微信端</span>
+      </div>
+      <div class="desc">修复扫码授权调用失败等边界问题，现场扫码开局成功率进一步提升。</div>
+      <span class="ver">稳定性修复</span>
+    </div>
+    <div class="row">
+      <div class="top">
+        <svg class="ic" viewBox="0 0 30 30"><circle cx="15" cy="15" r="15" fill="#2bb3a3"/><path d="M15 8 l2 5 5 .5 -4 3.5 1.5 5 -4.5 -3 -4.5 3 1.5 -5 -4 -3.5 5 -.5Z" fill="#fff"/></svg>
+        <span class="date" style="background:var(--c5)">11-10</span><span class="title">榜单去重 & 补位 · v72 / v75</span><span class="endtag et-web">🔵网页端</span>
+      </div>
+      <div class="desc">同账号只保留一个最高分（未破纪录提示「挑战自己最高分失败」）；榜单尾部随机昵称补位，500 强榜始终填满、观感完整。</div>
+      <span class="ver">榜单 v72 / v75</span>
+    </div>
+    <div class="row">
+      <div class="top">
+        <svg class="ic" viewBox="0 0 30 30"><circle cx="15" cy="15" r="15" fill="#3d7bff"/><rect x="7" y="8" width="16" height="11" rx="2" fill="#fff"/><path d="M12 21 l-2 3 M18 21 l2 3" stroke="#fff" stroke-width="1.6" stroke-linecap="round"/></svg>
+        <span class="date" style="background:var(--c5)">11-11</span><span class="title">品牌墙 · v32 静态 LOGO 条</span><span class="endtag et-web">🔵网页端</span>
+      </div>
+      <div class="desc">对局中两侧显示静态 LOGO 品牌墙，条宽按视口公式精确适配，品牌露出更专业。</div>
+      <span class="ver">品牌 v32</span>
+    </div>
+    <div class="row">
+      <div class="top">
+        <svg class="ic" viewBox="0 0 30 30"><circle cx="15" cy="15" r="15" fill="#2bb3a3"/><path d="M15 7 l6 3 v5 c0 5 -3 8 -6 9 c-3 -1 -6 -4 -6 -9 v-5Z" fill="#fff"/><path d="M12 15 l2 2 l4 -4" stroke="#2bb3a3" stroke-width="1.8" fill="none" stroke-linecap="round" stroke-linejoin="round"/></svg>
+        <span class="date" style="background:var(--c5)">11-13</span><span class="title">真实分数回归 · LB-RESTORE + 数据埋点</span><span class="endtag et-both">🟣双端</span>
+      </div>
+      <div class="desc">废止 v56「≥1000 减 1000」钳制，500 强恢复显示腾讯云真实总分；A2 埋点上线，现场数据全量采集、自动出日报。</div>
+      <span class="ver">数据口径 + 埋点</span>
+    </div>
+    <div class="row">
+      <div class="top">
+        <svg class="ic" viewBox="0 0 30 30"><circle cx="15" cy="15" r="15" fill="#2bb3a3"/><path d="M15 7 l6 3 v5 c0 5 -3 8 -6 9 c-3 -1 -6 -4 -6 -9 v-5Z" fill="#fff"/><path d="M12 15 l2 2 l4 -4" stroke="#2bb3a3" stroke-width="1.8" fill="none" stroke-linecap="round" stroke-linejoin="round"/></svg>
+        <span class="date" style="background:var(--c5)">11-14</span><span class="title">自动巡检保障上线</span><span class="endtag et-web">🔵网页端</span>
+      </div>
+      <div class="desc">每 6 小时健康巡检（异常自动修复 / 重上线）+ 每日游客统计自动推送，项目进入「无人值守稳定运营」阶段。</div>
+      <span class="ver">运维自动化</span>
+    </div>
+  </div>
+
+  <div class="note">
+    📌 <b>讲稿小提示</b>：整条线可归纳成五阶段讲——① 立项做 IP（三侠主题）② 10-10 起把游戏拆成「微信小游戏 + 网页大屏」两条独立线 ③ 打磨视听与榜单体验 ④ 发正式版让所有人能玩 ⑤ 用自动巡检守住现场。9 月「阿蜥多皮肤期」是 IP 化前的成熟底子；前期 V5.1 为 HTML5 移植期。内部 SW 缓存版本号（v41–v63 等）为发版强刷标记，已并入对应阶段。
+  </div>
+
+  <div class="foot">
+    🦎 超级舌阿蜥 · 改版进化史 ｜ 数据来源：项目开发记忆归档<br>
+    适合小红书 / 视频号讲稿配图 · 截图即可使用
+  </div>
+
+</div>
+</body>
+</html>

@@ -1,0 +1,8 @@
+date=2026-11-26 (用户手动请求：打开航助2.0检查+推送昨天统计；已推送，早班自动化09:00应跳过)
+raw_rows=28 (主库 wbapp_vBSSwrMyU4ud5Rt0KbmqN4: 28 / v2库 wbapp_1Lm2P8SprfX58zVSCS6iU5: 0)
+deliver_1=C:/Users/Administrator.DESKTOP-VBCVPMR/WorkBuddy/2026-07-12-13-13-39/super_tongue_wx/daily_reports/_morning_summary/2026-11-26_现场统计汇总.xlsx
+deliver_2=C:/Users/Administrator.DESKTOP-VBCVPMR/WorkBuddy/2026-07-12-13-13-39/super_tongue_wx/daily_reports/2026/2026-11-25.xlsx
+cumulative_visitors=253
+monthly_visitors_2026-11=253
+yesterday=2026-11-25
+检查结论=航助2.0(v2链接②)HTTP200含l4-bridge、jiulong.html 47.7MB、mp4 37.6MB(同cookie jar带码取cookie后子页200；新jar直拉403属已知正常)，无异常；本次仅按用户要求检查v2，未跑①/③巡检、未跑DAILY LB CHECK/半局SQL/冷启动

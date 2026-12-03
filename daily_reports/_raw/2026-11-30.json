@@ -1,0 +1,54 @@
+[
+  {
+    "day_key": "2026-11-30",
+    "event_at": "2026-11-30T08:48:52+08:00",
+    "kiosk": "hz01",
+    "session_id": "y7h3247xz3w4zmyf",
+    "nickname": "堅挺中年",
+    "profile_source": "wechat",
+    "avatar_hash": "",
+    "client_ts": "",
+    "_src": "shared_leaderboard",
+    "event": "scan_confirmed",
+    "total": null
+  },
+  {
+    "day_key": "2026-11-30",
+    "event_at": "2026-11-30T08:48:52+08:00",
+    "kiosk": "hz01",
+    "session_id": "y7h3247xz3w4zmyf",
+    "nickname": "堅挺中年",
+    "profile_source": "wechat",
+    "avatar_hash": "",
+    "client_ts": "",
+    "_src": "shared_leaderboard",
+    "event": "run_end",
+    "total": 7467
+  },
+  {
+    "day_key": "2026-11-30",
+    "event_at": "2026-11-30T11:31:31.227995+08:00",
+    "kiosk": "hz01",
+    "session_id": "hzmx2po857xbtfeyhp",
+    "event": "scan_confirmed",
+    "nickname": null,
+    "profile_source": null,
+    "total": null,
+    "avatar_hash": null,
+    "client_ts": 1796009491634,
+    "_src": "kiosk_events_main"
+  },
+  {
+    "day_key": "2026-11-30",
+    "event_at": "2026-11-30T21:18:53.247644+08:00",
+    "kiosk": "hz01",
+    "session_id": "hzmx3anj34rsdf903d",
+    "event": "scan_confirmed",
+    "nickname": null,
+    "profile_source": null,
+    "total": null,
+    "avatar_hash": null,
+    "client_ts": 1796044733649,
+    "_src": "kiosk_events_main"
+  }
+]

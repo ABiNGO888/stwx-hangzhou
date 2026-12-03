@@ -1,0 +1,9 @@
+日期: 2026-11-24（早班 09:00 触发，10:0x 实际执行）
+取回行数: 主库 25 条 + v2 库 0 条 = 25 条（scan_confirmed 12 / run_end 13）
+交付路径:
+  1. daily_reports/_morning_summary/2026-11-24_现场统计汇总.xlsx
+  2. daily_reports/2026/2026-11-23.xlsx
+累计游客人次(11/4起): 204
+月访客总数(2026-11): 204
+巡检结论: 旧链接 HTTP200 / 线上idx,sw md5==基线 / CACHE stwx-hz-main / DAILY LB CHECK 8/9（唯一 FAIL=临界区1003→999→999，已知数据夹具误报，复测一致，非抖动）/ v2 新链接 index200含l4-bridge、jiulong 47.7MB、mp4 37.6MB 均200 / 今日半局10条仅run_end / 指定冷启动脚本 _verify_tmp/_a1_verify_live_safe.js 缺失跳过。全程只读，无修复/重部署/发邮件。
+早班: 是（每天09:00一次；21:00晚班只读巡检由另一条自动化负责）

@@ -1,0 +1,19 @@
+date=2026-11-23
+yesterday=2026-11-22
+pushed_at=2026-11-23 08:52 +08
+raw_rows=33 (主库33 + v2库0)
+cumulative_visitors=198
+monthly_visitors_2026-11=198
+curve_charts=1
+deliveries=
+  daily_reports/_morning_summary/2026-11-23_现场统计汇总.xlsx
+  daily_reports/2026/2026-11-22.xlsx
+巡检结论=HTTP200; idx/sw md5==基线(02a3a2e2/a657d7a2); CACHE stwx-hz-main; LB 8/9(唯一FAIL=临界区1003→999→999已知数据夹具误报,复测一致,md5无差异); 当天半局0; v2新链接index200含l4-bridge+jiulong53.5MB+mp4 200; 冷启动脚本缺失跳过; 上海未纳入
+[追加 08:59 用户要求·获客/转化漏斗] 报表脚本新增「扫码触达(获客)/扫码后游戏(转化)/转游戏率」三指标,已写入 _make_daily_report.py(昨日汇总+累计总表+口径) 与 _make_morning_summary.py(昨日访客统计+累计11-4起+月访客总数+口径); 曲线表4列+1图保持不变。11-22 口径: 扫码触达20/扫码后游戏11/未玩9/转化率55%。已用--force重建同日表(数据未变,原表备份 daily_reports/_bak_20261123_funnel/)。
+
+[11-23 09:10 用户追加改动]
+- 取消「昨日访客统计」的【确认口径】平均分行(日表同步删)。
+- 新增「本日扫码次数=20」「本日游戏次数=11」(昨日统计表)。
+- 累计曲线表新增第5列「累计获客数量」:从11-13埋点日起逐日扫码触达(session去重)累加,末值176=raw各日scan_confirmed去重求和;竖向日期/横向数字,11/3-11/12记0。图表仍1张。
+- 获客/转化逐日值改为直接读 _raw/*.json(不依赖累计总表历史日期可能缺失的get客列)。
+- 改动脚本:_make_daily_report.py / _make_morning_summary.py;备份 daily_reports/_bak_20261123_metrics/

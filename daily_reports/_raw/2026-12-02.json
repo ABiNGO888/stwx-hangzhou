@@ -1,0 +1,54 @@
+[
+  {
+    "day_key": "2026-12-02",
+    "event_at": "2026-12-02T14:03:37+08:00",
+    "kiosk": "hz01",
+    "session_id": "g6d9llzeel6bvqgg",
+    "nickname": "序",
+    "profile_source": "wechat",
+    "avatar_hash": "",
+    "client_ts": "",
+    "_src": "shared_leaderboard",
+    "event": "scan_confirmed",
+    "total": null
+  },
+  {
+    "day_key": "2026-12-02",
+    "event_at": "2026-12-02T14:03:37+08:00",
+    "kiosk": "hz01",
+    "session_id": "g6d9llzeel6bvqgg",
+    "nickname": "序",
+    "profile_source": "wechat",
+    "avatar_hash": "",
+    "client_ts": "",
+    "_src": "shared_leaderboard",
+    "event": "run_end",
+    "total": 2103
+  },
+  {
+    "day_key": "2026-12-02",
+    "event_at": "2026-12-02T14:22:17+08:00",
+    "kiosk": "hz01",
+    "session_id": "pxjdfovsmjjpcb0p",
+    "nickname": "kei",
+    "profile_source": "wechat",
+    "avatar_hash": "",
+    "client_ts": "",
+    "_src": "shared_leaderboard",
+    "event": "scan_confirmed",
+    "total": null
+  },
+  {
+    "day_key": "2026-12-02",
+    "event_at": "2026-12-02T14:22:17+08:00",
+    "kiosk": "hz01",
+    "session_id": "pxjdfovsmjjpcb0p",
+    "nickname": "kei",
+    "profile_source": "wechat",
+    "avatar_hash": "",
+    "client_ts": "",
+    "_src": "shared_leaderboard",
+    "event": "run_end",
+    "total": 2133
+  }
+]
