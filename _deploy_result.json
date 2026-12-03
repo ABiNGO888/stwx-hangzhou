@@ -1,0 +1,25 @@
+{
+  "appId": "wbapp_W2fxasgrPOM1FmnfKxJl44",
+  "appName": "杭州店3.0 · 超级舌阿蜥",
+  "shareLink": "https://hangzhou-dian3-20261128.app.workbuddy.host/?sharecode=5O7TQQ6JTR",
+  "domainPrefix": "hangzhou-dian3",
+  "entryHtml": "index.html（店2.0 待机画面 + 两行卖点字 + 启动二维码 → 扫码/空格后浮出双关卡选关层）",
+  "deployedAt": "2026-11-29T20:25+08:00",
+  "verified": true,
+  "version": "v18CD（选关页阿蜥=游戏本体24帧姿态表+真锚点钟摆+选定1s翻滚淡出；前三关真横屏60fps三项优化；记分板宽度锁竖版464+水平/垂直双向居中）",
+  "checks": {
+    "线上版本一致": "PASS runtime-sources.js md5 55a2ce1fb8836c422cc1b1ca6cc19139（本地=线上），sw.js 含 [D3-V18CD]，线上 index.html 420454B 与本地一致",
+    "记分板宽度": "PASS 线上面板 w=464（竖版 540-38*2），不随 1707 屏宽拉满",
+    "记分板居中": "PASS 线上 cx=854.0 vs 853.5（水平），y=116 = (960-728)/2（垂直，上下各留 116）",
+    "记分板字号": "PASS 21/24/25/33px、行高 50、图标 39px 与原竖版逐字一致（只改容器宽度与坐标来源）",
+    "按钮偏移修复": "PASS 面板 translate 后按钮改用面板内坐标 BTN_Y=690 绘制，hotspot 单独 +tallyDy，画面与热区对齐",
+    "线上主链路": "PASS 待机页 → __d3OpenPick 开层 → 点左卡（前三关）→ gameFrame scene=playing，16:9 全屏无黑边",
+    "前三关性能": "PASS 后台九龙 dom-sleep（TaskDuration 1209→767ms/4s）、背景 1:1 预缩放条带、帧预算兜底阶梯（govActive=true 未误降）",
+    "选关页阿蜥": "PASS 树桩锚点+粉舌+24帧姿态表，摆到哪侧压哪张卡；选定后 1s 翻滚淡出再切关",
+    "店2.0 未动": "PASS 现场基线 stwx-hangzhou 线上标题仍为「超级舌阿蜥 · 杭州线下体验版」",
+    "本地验收": "PASS tally 28/0、hero 28/0、perf 10/0、pixel 7/7、full 10/10、tongue 10/10、layer 16/16、cards 12/12",
+    "线上验收": "PASS _verify_v18_live.js 11/0（几何）+ _smoke_v18_live.js 10/0（主链路）",
+    "截图": "v18_live_idle.png / v18_live_pick.png / v18_live_game.png / v18_tally_1920.png",
+    "PRD": "super_tongue_wx/杭州店3.0_需求文档_PRD.md"
+  }
+}

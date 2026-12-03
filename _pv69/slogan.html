@@ -1,0 +1,44 @@
+<!doctype html>
+<html lang="zh-CN"><head><meta charset="utf-8">
+<style>
+  body{margin:0;background:#161b18;font-family:"Microsoft YaHei",sans-serif;color:#9fb0a5;
+       display:flex;flex-direction:column;align-items:center;gap:26px;padding:30px 0 40px}
+  h2{font:700 15px/1 sans-serif;color:#88988d;letter-spacing:.08em;margin:0}
+  .cell{display:flex;flex-direction:column;align-items:center;gap:10px}
+  /* 与线上 #gate .slogan 完全同一套度量 */
+  .slogan{font-family:"Microsoft YaHei",sans-serif;font-weight:900;text-align:center;white-space:nowrap;
+          font-size:40px;line-height:1.12;letter-spacing:.05em;}
+  .slogan .ln{position:relative;display:block}
+  .slogan .ln::before{content:attr(data-text);position:absolute;left:0;right:0;top:0;z-index:1;color:#fff;
+    text-shadow:-2px -2px 0 #fff,2px -2px 0 #fff,-2px 2px 0 #fff,2px 2px 0 #fff,
+      0 -2px 0 #fff,0 2px 0 #fff,-2px 0 0 #fff,2px 0 0 #fff,
+      -4px -4px 0 var(--edge),4px -4px 0 var(--edge),-4px 4px 0 var(--edge),4px 4px 0 var(--edge),
+      0 -4px 0 var(--edge),0 4px 0 var(--edge),-4px 0 0 var(--edge),4px 0 0 var(--edge);}
+  .slogan .fill{position:relative;z-index:2;background-repeat:no-repeat;background-size:100% 200%;
+    -webkit-background-clip:text;background-clip:text;color:transparent;-webkit-text-fill-color:transparent;}
+  .slogan .ln:nth-child(1) .fill{background-position:0 0}
+  .slogan .ln:nth-child(2) .fill{background-position:0 100%}
+
+  /* A 全绿：亮绿 → 浓绿（推荐）—— 与阿蜥同色系，去掉黄，描边改深墨绿 */
+  .a{--edge:#12341b}
+  .a .fill{background-image:linear-gradient(180deg,#9ee65c 0%,#5ecb3c 35%,#2fae38 70%,#1c8f38 100%)}
+  /* B 现状：浓绿 → 中黄（用户嫌下面像棕色） */
+  .b{--edge:#4a3300}
+  .b .fill{background-image:linear-gradient(180deg,#08862f 0%,#1c9b2e 32%,#5ea51d 50%,#9fa90f 72%,#d3a800 100%)}
+  /* C 绿 → 青柠：黄往青绿方向推，避开棕 */
+  .c{--edge:#12341b}
+  .c .fill{background-image:linear-gradient(180deg,#2ecf46 0%,#79d93a 38%,#a9e32c 68%,#c8e02a 100%)}
+  /* D 浓绿 → 亮绿高光：倒过来，底部最亮，远端更抓眼 */
+  .d{--edge:#0d2a16}
+  .d .fill{background-image:linear-gradient(180deg,#12743a 0%,#22983a 32%,#57c93e 68%,#a8ee5e 100%)}
+</style></head>
+<body>
+  <div class="cell"><h2>A · 全绿 亮 → 浓（建议）</h2>
+    <div class="slogan a"><span class="ln" data-text="微信爆款小游戏"><span class="fill">微信爆款小游戏</span></span><span class="ln" data-text="限时扫码免费体验"><span class="fill">限时扫码免费体验</span></span></div></div>
+  <div class="cell"><h2>B · 现状：浓绿 → 中黄（发棕）</h2>
+    <div class="slogan b"><span class="ln" data-text="微信爆款小游戏"><span class="fill">微信爆款小游戏</span></span><span class="ln" data-text="限时扫码免费体验"><span class="fill">限时扫码免费体验</span></span></div></div>
+  <div class="cell"><h2>C · 绿 → 青柠（黄偏青，不发棕）</h2>
+    <div class="slogan c"><span class="ln" data-text="微信爆款小游戏"><span class="fill">微信爆款小游戏</span></span><span class="ln" data-text="限时扫码免费体验"><span class="fill">限时扫码免费体验</span></span></div></div>
+  <div class="cell"><h2>D · 浓绿 → 亮绿（底部最亮）</h2>
+    <div class="slogan d"><span class="ln" data-text="微信爆款小游戏"><span class="fill">微信爆款小游戏</span></span><span class="ln" data-text="限时扫码免费体验"><span class="fill">限时扫码免费体验</span></span></div></div>
+</body></html>
