@@ -1555,8 +1555,18 @@
         })
         .catch(function () { return null; });
     };
+    // [2026-12-08 省云调用] 拿微信昵称头像的轮询：正常 6s 一次不变；连续拿不到资料(会话已失效/未授权)时
+    //   退避到每 5 拍(30s)才调一次，一旦拿到 wechat 资料立即恢复 6s —— 杜绝无人时段的隐形空刷。
+    var _ppFail = 0, _ppTick = 0;
     setInterval(function () {
-      try { if (window.__kioskSessionId && !kioskProfileIsWechat(window.__kioskPlayerProfile)) window.__kioskFetchPlayerProfile(); } catch (ePP) {}
+      try {
+        if (window.__kioskSessionId && !kioskProfileIsWechat(window.__kioskPlayerProfile)) {
+          if (_ppFail >= 3 && (++_ppTick % 5) !== 0) return;
+          window.__kioskFetchPlayerProfile().then(function (p) {
+            if (p && kioskProfileIsWechat(p)) _ppFail = 0; else _ppFail++;
+          });
+        } else { _ppFail = 0; }
+      } catch (ePP) {}
     }, 6000);
 
     // 唯一的「按一下 = 前进一步」动作（空格键、屏幕按钮、大屏实体键都走这里）。
@@ -2088,6 +2098,21 @@
       try { document.body.focus(); } catch (e) {}
       setTimeout(function () { _refocusing = false; }, 0);
     }
+    /* [v74 2026-12-03 现场 bug] 「第二位客人扫码成功、按按钮毫无反应」根因：
+       __d3ClosePick() 把 #d3Frame 设成 about:blank 后，浏览器把 activeElement 继续钉在这只
+       iframe 上（document.hasFocus() 仍是 true，所以旧的 kioskRefocus 看门狗判定「一切正常」什么都不做）。
+       真实按键于是全部被路由进空白文档 —— 跨文档不冒泡，顶层 onKioskKeyDown 一次都收不到
+       → kioskAction 根本没被调用 → 屏上二维码还在、扫码也成功，但按钮死掉。
+       修复：显式 blur 这只 iframe 再把焦点收回本文档；看门狗同时按 activeElement 判一次。 */
+    function kioskReclaimTopFocus() {
+      try {
+        var F = document.getElementById('d3Frame');
+        if (F && F.blur) F.blur();
+      } catch (e0) {}
+      kioskRefocus();
+      return true;
+    }
+    window.__kioskReclaimTopFocus = kioskReclaimTopFocus;
     try { document.body.tabIndex = -1; } catch (e) {}
     kioskRefocus();
     ['mousedown', 'mouseup', 'click', 'touchstart', 'mousemove', 'wheel'].forEach(function (t) {
@@ -2097,7 +2122,19 @@
     document.addEventListener('visibilitychange', function () {
       if (!document.hidden) kioskRefocus();
     });
-    setInterval(function () { try { if (!document.hasFocus()) kioskRefocus(); } catch (e) {} }, 2000);
+    setInterval(function () {
+      try { if (!document.hasFocus()) { kioskRefocus(); return; } } catch (e) { return; }
+      // [v74] 焦点被钉在「已关闭的」#d3Frame 里 → 按键全进 about:blank，必须收回本文档
+      try {
+        var L = document.getElementById('d3Layer');
+        var F = document.getElementById('d3Frame');
+        if (F && L && !L.classList.contains('on')) {
+          var stuck = (document.activeElement === F);
+          if (!stuck) { try { if (F.contentDocument && F.contentDocument.hasFocus()) stuck = true; } catch (e2) {} }
+          if (stuck) kioskReclaimTopFocus();
+        }
+      } catch (e1) {}
+    }, 2000);
 
     // 手机/触屏端：点「开始游戏」按钮（没有空格键）
     (function () {
@@ -2145,11 +2182,14 @@
     var SHOWN_FLAG = 'hz_mgcard_shown';
     var sessionId = '', pollTimer = 0, stopped = true, inFlight = false;
     var cardQrCreatedAt = 0;   // [v19] 按龄强制换新
+    var cardAgeTimer = 0, cardMiss = 0;
 
     function setState(t) { state.textContent = t; }
-    function closeCard() { stopped = true; clearInterval(pollTimer); wrap.hidden = true; }
+    function closeCard() { stopped = true; clearInterval(pollTimer); clearInterval(cardAgeTimer); wrap.hidden = true; }
     function pollStart() {
       clearInterval(pollTimer);
+      clearInterval(cardAgeTimer);   // [2026-12-08] 修 interval 泄漏：旧代码每次换码都新建一个 30s 定时器，永不清除
+      cardMiss = 0;
       pollTimer = setInterval(function () {
         if (!sessionId || stopped) return;
         var checkingSessionId = sessionId;
@@ -2157,15 +2197,21 @@
           .then(function (r) { return r.json(); }).then(function (d) {
             if (stopped || checkingSessionId !== sessionId || !d) return;
             if (d.verified) {
-              clearInterval(pollTimer);
+              clearInterval(pollTimer); clearInterval(cardAgeTimer);
               setState('✅ 已登录小游戏！祝玩得开心');
               setTimeout(closeCard, 2200);
             } else if (d.expired) {
               fetchCode();   // 10 分钟未扫 → 自动换新码
+            } else if (d.found === false || d.error === 'NOT_FOUND') {
+              // [2026-12-08] 会话已被清理 → 换新码，杜绝每 2.5s 永久空刷。
+              //   兼容云端两种返回：新版 found:false / 线上旧版 error:'NOT_FOUND'（云函数未部署时也能止血）。
+              if (++cardMiss >= 2) { cardMiss = 0; fetchCode(); }
+            } else {
+              cardMiss = 0;
             }
           }).catch(function () {});
       }, 2500);
-      setInterval(function () {   // [v19] 兜底：卡片可见且码超 8 分钟 → 换新码
+      cardAgeTimer = setInterval(function () {   // [v19] 兜底：卡片可见且码超 8 分钟 → 换新码
         if (!stopped && wrap.hidden === false && cardQrCreatedAt && Date.now() - cardQrCreatedAt > 8 * 60 * 1000) fetchCode();
       }, 30000);
     }
@@ -3625,8 +3671,15 @@
 
     function startPolling() {
       clearInterval(pollTimer);
+      // [2026-12-08 省云调用] 会话挂起 >2 分钟仍无人确认（夜间/无人时段）→ 轮询由 2.5s 退避到 10s，
+      //   有人扫码的前 2 分钟仍是 2.5s 快速响应、confirmed 立即停 —— 现场扫码顺畅完全不受影响。
+      //   修掉真正的空刷bug：云端会话被清理后 query 返回 found:false，旧代码既不换码也不停止，
+      //   于是每 2.5s 空刷到天亮（日志里满屏 found:false 就是它）。
+      var pollStartedAt = Date.now(), pollTick = 0, missStreak = 0, lastRecreateAt = 0;
       pollTimer = setInterval(function () {
-        if (!sessionId || !qrShown) return;
+        if (!sessionId || !qrShown || verified) return;
+        pollTick++;
+        if (Date.now() - pollStartedAt > 2 * 60 * 1000 && (pollTick % 4) !== 0) return;
         // [v22.3] 不再按「8 分钟年龄」强制换码——那会在码还有效时把它换掉，
         // 顾客扫到旧码、确认落在旧会话上，轮询只盯新会话 → 表现为「扫码失效」。
         // 改为只信云端 expired 标志（下方 else if 分支），码有效就绝不换。
@@ -3653,6 +3706,15 @@
               if (fallbackEl) fallbackEl.hidden = true;
             } else if (d.expired) {
               createSession();   // 云端判定过期 → 兜底换新码（正常有主动轮换，极少触发）
+            } else if (d.found === false || d.error === 'NOT_FOUND') {
+              // [2026-12-08] 会话已被云端清理 → 换新码，杜绝永久空刷。
+              //   兼容云端两种返回：新版 found:false / 线上旧版 error:'NOT_FOUND'（云函数未部署时也能止血）。
+              //   连续 2 次确认 + 10s 最小间隔，避免偶发抖动或接口异常时反复建会话。
+              if (++missStreak >= 2 && Date.now() - lastRecreateAt > 10000) {
+                missStreak = 0; lastRecreateAt = Date.now(); createSession();
+              }
+            } else {
+              missStreak = 0;   // 正常 pending：清零连败计数
             }
           }).catch(function () {});
       }, 2500);
@@ -5605,6 +5667,9 @@
     try { if (window.__gmHideVideo) window.__gmHideVideo(); } catch (e2) {}    // 暂停待机视频/音乐
     L.classList.add('on');
     F.src = 'dian3.html?' + q + '&_t=' + Date.now();
+    /* [v74] 开层时也把焦点收回顶层：dian3 加载期间若焦点还钉在 iframe 上，按键会掉进
+       正在加载的文档里；收回后走「顶层 keydown → __d3Press → 转发」这条已验证的链路。 */
+    try { if (window.__kioskReclaimTopFocus) window.__kioskReclaimTopFocus(); } catch (eFocus) {}
     return true;
   };
   // 关闭弹层 → 回到店2.0 待机画面（重新出一张码给下一位顾客）
@@ -5614,6 +5679,12 @@
     var was = L.classList.contains('on');
     L.classList.remove('on');
     try { if (F) F.src = 'about:blank'; } catch (e) {}
+    /* [v74 2026-12-03 现场 bug 根因修复] 这一行是「第二位客人按按钮没反应」的关键：
+       把 #d3Frame 设成 about:blank 之后，浏览器仍把 activeElement 钉在这只 iframe 上，
+       真实按键全部路由进空白文档（跨文档不冒泡）→ 顶层 kiosk 按键处理收不到 → 按钮彻底死。
+       关层即把焦点收回本文档（并给空白文档挂按键转发器兜底，见下方 attachBlankKeyForward）。 */
+    try { if (window.__kioskReclaimTopFocus) window.__kioskReclaimTopFocus(); } catch (eFocus) {}
+    try { attachBlankKeyForward(); } catch (eFwd) {}
     try { if (window.__gmShowVideo) window.__gmShowVideo(); } catch (e) {}
     /* [v70 2026-12-01 用户] 结算页（500 强榜）看完回待机 = 本局彻底结束，下一位客人必须重新扫码。
        旧实现这里只调 __kioskShowQr()：而此时 qrDismissed 还是 true（本局已收过码），
@@ -5640,6 +5711,47 @@
     } catch (e) {}
     return true;
   };
+  /* [v74 2026-12-03 现场 bug 兜底] 与顶层 onKioskKeyDown 同一条链路，供「焦点被困在空白 iframe」
+     时转发按键。顺序必须一致：选关层在场 → 转发给 dian3；否则先看开始门，再走 kioskAction。 */
+  function routeKioskKey() {
+    try {
+      if (window.__d3LayerOpen && window.__d3LayerOpen()) { if (window.__d3Press) window.__d3Press(); return true; }
+      if (window.__kioskStartGate && window.__kioskStartGate()) { if (window.__kioskStartGo) window.__kioskStartGo(); return true; }
+      if (window.__kioskAction) { window.__kioskAction(); return true; }
+    } catch (e) {}
+    return false;
+  }
+  /* 把 #d3Frame 的空白文档（about:blank）也变成按键入口：
+     关层后浏览器可能把焦点留在里面，跨文档不冒泡，顶层永远收不到 —— 这里补一个监听器。 */
+  function attachBlankKeyForward() {
+    var F = frame();
+    if (!F) return false;
+    function attach() {
+      try {
+        var d = F.contentDocument;
+        if (!d || d.__kioskKeyFwd) return;
+        if (d.getElementById && d.getElementById('pick')) return;   // dian3 自己的文档不重复挂
+        d.__kioskKeyFwd = true;
+        d.addEventListener('keydown', function (ev) {
+          try { if (ev.repeat) return; } catch (eR) {}
+          try { if (ev.preventDefault) ev.preventDefault(); } catch (eP) {}
+          routeKioskKey();
+        }, true);
+      } catch (e) {}
+    }
+    try {
+      if (!F.__kioskKeyFwdHooked) {
+        F.__kioskKeyFwdHooked = true;
+        F.addEventListener('load', function () {
+          try { if (!(window.__d3LayerOpen && window.__d3LayerOpen())) attach(); } catch (e) {}
+        });
+      }
+    } catch (e1) {}
+    attach();
+    return true;
+  }
+  window.__d3AttachBlankKeyForward = attachBlankKeyForward;
+  try { attachBlankKeyForward(); } catch (eFwd0) {}
   window.addEventListener('message', function (ev) {
     var d = ev.data || {};
     if (!d || d.source !== 'dian3-host') return;

@@ -1286,6 +1286,10 @@ let winVoiceCue={qing:0,bai:0};
 //   victorySkipShow=快进收尾时两个漫画框直接全显示,不因 cue 时间点被跳过而漏框。
 let victoryLinesDone=false,victoryHoldUntil=0,victorySkipShow=false;
 let selectedIndex=0,selectClock=0,mountClock=0,powerClock=0,charging=false,lockedPower=0,angleClock=0;
+/* [v75] 蓄力教程：开局第一次蓄力循环演示，玩家自己按一下即收 */
+let chargeTutorialActive=false, chargeTutorialSeen=false, chargeTutorialClock=0;
+/* [v76] 角度教程状态 */
+let aimTutorialActive=false, aimTutorialSeen=false, aimTutorialClock=0;
 let roundTime=0,roundReal=0,stableClock=0,now=0,shotCount=0,paused=false,muted=false,activeBody=null;
 // v1.33 — 【无人值守自动收尾】idleClock: 距上次真实操作的秒数;超过 idleEndSeconds 自动结算。
 //   resultHomeTimer: 结算计分板停留计时,到点回游戏首页(intro)。autoEnding: 防止超时结算重入。
@@ -2458,7 +2462,9 @@ function playCastLine(index,stage){
 }
 // 兼容别名:英雄索引的阶段台词(选人登场/发射/命中)。
 function showRoleLine(index,stage){return playCastLine(index,stage);}
-function setPhase(next){phase=next;updateAction();updateCoach();notify('state_change',{state:phase});}
+function setPhase(next){phase=next;
+ // [v79] 教学已改为开场后的独立「阿蜥示范动画」，正常回合不再插播浮窗教程。
+ updateAction();updateCoach();notify('state_change',{state:phase});}
 // v0.58 — 说明条靠左下、每 12 字强制断行;顶栏状态仍保留单行原文
 function wrapCoach(t){if(!t)return '';const lines=[];for(let i=0;i<t.length;i+=12)lines.push(t.slice(i,i+12));return lines.join('\n');}
 // v0.65 — 空文案不再回写顶栏状态:aim 阶段的说明条整条取消后,顶栏不能跟着变成空白。
@@ -2521,6 +2527,7 @@ function pointerHeroName(){
 function updateAction(){
  let title='',disabled=false;
  switch(phase){
+  case 'tutorial':title=demoStage>=2?(demoIsReplay?'按空格继续 ››':'按空格开始游戏'):(demoIsReplay?'没打到塔 · 按空格跳过':'阿蜥示范 · 按空格跳过');break;   // [v79][v80]
   case 'intro':title='等待开始';disabled=true;break;
   case 'cinema':title='开场动画';disabled=true;break;
   case 'select':title=manualPick?('派出 '+C.heroes[currentAvailable()[selectedIndex]].name):(currentAvailable().length===1?'派出最后一位':'点角色指定 / 启动轮选');break;
@@ -2543,7 +2550,8 @@ function updateAction(){
 }
 function updateCoach(){
  // v0.58 — select 阶段整条轮盘操作说明取消(按钮本身已写明「启动轮选」/「派出最后一位」)
- const phrases={cinema:'雷峰塔前 · 九龙集结',intro:'九条龙，救出白娘子',select:manualPick?('已指定 '+(C.heroes[currentAvailable()[selectedIndex]]?.name||'')+' · 按按钮派出'):'点一位角色指定出战 · 或按按钮启动轮选',
+  const phrases={tutorial:'阿蜥示范：按住蓄力 · 看准角度发射 · 按空格开始游戏',   // [v79]
+  cinema:'雷峰塔前 · 九龙集结',intro:'九条龙，救出白娘子',select:manualPick?('已指定 '+(C.heroes[currentAvailable()[selectedIndex]]?.name||'')+' · 按按钮派出'):'点一位角色指定出战 · 或按按钮启动轮选',
   spin:spinSettled?('轮盘停在 '+(pointerHeroName()||'')+' · 按一下立即派出'):'2 秒后自动停下 · 再次按下加速停',
   // v0.27 — 台词正在播时会挂一句「可点按钮跳过」,让玩家知道快进入口在哪
   announce:(CHEERS[selected]||'准备出发！')+(voiceBusy?'　·　可点按钮跳过':''),mount:'角色正在走向弹弓…',charge:'',aim:'',hint:'塔里传来白娘子的声音 · 点击按钮跳过',
@@ -2977,6 +2985,10 @@ function startGame(skipCinema=false){
  // v1.38 — 每局开局重新洗牌站位:9 人随机分配到 9 槽位,出场不再固定「大大后、龙宝前」。
  // 滚轮走格顺序(currentAvailable → 槽位 x)随之一起随机。验收可用 ?fixedorder=1 锁定旧身高序。
  rollHeroSlotOrder();
+ chargeTutorialActive=false;chargeTutorialSeen=false;chargeTutorialClock=0;
+ aimTutorialActive=false;aimTutorialSeen=false;aimTutorialClock=0;   // [v76] 新一局两段教程都重来
+ demoStage=0;demoClock=0;demoPower=0;demoAngle=0;demoPts=null;demoFlyT=0;demoImpact=0;demoHold=0;   // [v79] 示范动画状态复位
+ tutorialReplayCount=0;demoIsReplay=false;   // [v80] 每关重播计数归零
  // v1.33 — 开新局:清掉无人值守上一局可能挂着的结算/回首页计时,时钟归零。
  clearTimeout(resultHomeTimer);resultHomeTimer=0;autoEnding=false;finishFired=false;idleClock=0;
  winSinkWait=false;winSinkClock=0;   // v1.85 — 新局清掉上一局残留的「胜利等落水」挂起状态
@@ -3064,7 +3076,10 @@ function endCinema(){
  // v0.78 — 玩家提前跳过开场(或整段动画走到头):关卡曲必须已经在响。
  // 跳过时 cinemaTime 还不到 13.30,updateCinema 那条触发点永远不会走到,所以在这里补一次。
  if(!muted&&bgmName!=='game')bgmPlay('game',1.6);
- closeLeftCamera();setPhase('select');renderRoster();
+ closeLeftCamera();
+ // [v79] 开场后先播一段「阿蜥示范动画」；看完或按空格 → 回到人物准备上场（选人）。
+ if(!tutorialDemoSeen){tutorialDemoSeen=true;startTutorialDemo();return;}
+ setPhase('select');renderRoster();
  showScoreRule();   // v0.81 — 人物出场（进入选人）时，中央依序弹出计分规则三排字
 }
 // ===== v0.81 — 开局计分规则三排字：人物出场即弹出，按 CSS 延迟依次浮现，约 4.2s 后自动淡出 =====
@@ -3195,6 +3210,7 @@ function chargeValue(){
 function aimMin(){return C.aimMinAngle==null?0:C.aimMinAngle;}
 function aimMax(){return C.aimMaxAngle==null?90:C.aimMaxAngle;}
 function currentAngle(){
+ if(aimTutorialActive&&tutorialMidAngle!=null)return tutorialAimAngle();   // [v77] 真抛物线演示
  const half=Math.max(.1,C.aimHalfCycle),T=half*2;
  let t=angleClock%T;if(t<0)t+=T;
  const mid=(aimMin()+aimMax())/2,amp=(aimMax()-aimMin())/2;
@@ -3245,8 +3261,13 @@ function actionDown(ev){
  // v0.27 — 登场台词只等语音,不等玩家:唯一的手动出口就是这个「跳过台词」按钮
  if(phase==='announce'){skipAnnounce();return;}
  if(phase==='hint'){endHint();beep(520,.06,'triangle',.03);return;}   // v0.52 — 跳过白娘子喊话
- if(phase==='charge'&&!charging){charging=true;powerClock=0;updateAction();beep(320,.03,'triangle',.023);return;}
- if(phase==='aim'){fire();return;}
+ if(phase==='charge'&&!charging){
+   if(chargeTutorialActive){chargeTutorialActive=false;chargeTutorialSeen=true;chargeTutorialClock=0;powerClock=0;aimTutorialSeen=true;tutorialMidAngle=null;}   // [v77] 一次跳过整段教学
+   charging=true;powerClock=0;updateAction();beep(320,.03,'triangle',.023);return;}
+ if(phase==='aim'){
+  if(aimTutorialActive){const aa=currentAngle();aimTutorialActive=false;aimTutorialSeen=true;tutorialMidAngle=null;angleClock=angleToClock(aa);updateAngleUI();updateAction();return;}
+  fire();return;
+ }   // [v77] 教学中按一次=整段跳过，下一次才发射
  if(phase==='flight'){
   // v0.77 — 撞到塔后的 5 秒停留期间，任意一次空格/按钮都直接跳过、交回选人；
   // 撞塔之前按空格仍然是放技能（技能窗口只在飞行段，撞后不再需要）。
@@ -3275,7 +3296,7 @@ function fire(){
  const x=C.sling.x,y=C.sling.y;
  // v0.93 — 立绘高度与队列/弹弓同一口径(standHeightOf),发射第一帧不跳大小。
  const flyH=standHeightOf(selected,selectedSlot);
- const hero=world.add({kind:'hero',tag:c.name,x,y,shape:'circle',r:c.r,mass:c.mass,image:'hero'+selected,drawW:flyH*standingAspect(selected),drawH:flyH,sleeping:false,active:true,air:.085,restitution:c.bounce,friction:.75,data:{hero:selected,flying:true,skill:null}});
+ const hero=world.add({kind:'hero',tag:c.name,x,y,shape:'circle',r:c.r,mass:c.mass,image:'hero'+selected,drawW:flyH*standingAspect(selected),drawH:flyH,sleeping:false,active:true,air:.085,restitution:c.bounce,friction:.75,data:{hero:selected,flying:true,skill:null,tutorialSmall:tutorialShotSmall}});
  hero.bullet=true;hero.vx=speed*Math.cos(rads);hero.vy=-speed*Math.sin(rads);hero.w=0;
  heroes.push(hero);activeBody=hero;shotCount++;skillUsed=false;spellState=null;skillClock=0;
  resetFlightCamera();   // v0.60 — 新的一发:清掉上一发的跟随机位,从当前全屏重新起跟
@@ -3667,6 +3688,7 @@ function physicsActive(){
 // 物理继续由本帧剩余 flight 步与 select/spin/aim/hint 的 settle-bg 推演,
 // 碎块会一直落到地面/瓦面/堆上静止,不会停在半空,也不妨碍下一位上场。
 function concludeImpactTurn(reason){
+ window.__v80Last={path:'impact',touched:towerTouched,fallen:fallenCount(),reason:reason||'auto'};   // [v80] 分流证据
  document.getElementById('skill-label').hidden=true;spellState=null;
  finalizeTopplingPillars();
  // v1.85 — 胜利等落水:先只做「本轮已结算」标记(不硬冻结速度),再决定要不要清场。
@@ -4575,6 +4597,7 @@ if(phase==='charge'||phase==='aim'){
  chargeCamera(camBackClock);
 }
 
+ if(phase==='tutorial')updateTutorialDemo(dt);   // [v79] 阿蜥示范动画
  if(phase==='cinema')updateCinema(dt);
  if(phase==='spin'){
   const available=currentAvailable();
@@ -4633,10 +4656,32 @@ if(phase==='charge'||phase==='aim'){
  }
  if(phase==='charge'){
   if(charging){powerClock+=dt;const val=chargeValue();DOM.powerText.textContent=Math.round(val)+'%';playBandPull(val);}
+  else if(chargeTutorialActive){
+   powerClock+=dt;chargeTutorialClock+=dt;
+   const tv=chargeValue();DOM.powerText.textContent=Math.round(tv)+'%';
+   if(chargeTutorialClock>=tutorialChargeEnd()){
+    const best=solveBestShot(selected),mid=solveTowerMidShot(selected);
+    lockedPower=Math.max((C.minShotPower??.28)*100,mid?Math.round(mid.power*100):(best?Math.round(best.power*100):82));
+    aimBest=best||aimBest;aimHint=null;angleClock=0;
+    chargeTutorialActive=false;chargeTutorialSeen=true;chargeTutorialClock=0;
+    tutorialMidAngle=mid?mid.angle:(best?best.angle:35);
+    tutorialMidHitY=mid?mid.y:null;
+    setPhase('aim');aimTutorialActive=true;aimTutorialSeen=false;aimTutorialClock=0;updateAction();
+   }
+  }   // [v77] 弹弓来回两次 → 自动进角度教学
   else DOM.powerText.textContent='0%';
  }
  if(phase==='aim'){
   angleClock+=dt;updateAngleUI();DOM.powerText.textContent=Math.round(lockedPower)+'%';
+   if(aimTutorialActive){
+    aimTutorialClock+=dt*tutorialAimSpeed();
+    if(aimTutorialClock>=tutorialAimEnd()){
+     angleClock=angleToClock(tutorialMidAngle);
+     aimTutorialActive=false;aimTutorialSeen=true;
+     tutorialShotSmall=true;tutorialLastSmall=true;fire();tutorialShotSmall=false;tutorialMidAngle=null;aimHint=null;
+     updateAction();
+    }
+   }   // [v77] 真抛物线上下来回两次 → 对准塔中段真发射
   // v0.23 — 预览线在 update 里算一次:① 平滑只跟仿真时间走,不受渲染帧率影响;
   // ② 渲染和「冻结提示」用同一份结果,不会再出现「画面里一个点、飞出去另一个点」。
   aimHint=buildShotHint(selected,currentAngle(),lockedPower/100,dt);
@@ -4748,7 +4793,10 @@ if(phase==='charge'||phase==='aim'){
    cleanupTransientBodies();beep(196,.2,'sine',.026);
    if(fullyCollapsed()){requestWin();}
    else if(currentAvailable().length===0){if(stableEnough()){finish(false);}}
-   else{selectClock=0;selectedIndex=0;lockedPower=0;powerClock=0;wheelClock=0;DOM.powerText.textContent='0%';DOM.angleText.textContent='45°';setPhase('select');renderRoster();}
+   else{selectClock=0;selectedIndex=0;lockedPower=0;powerClock=0;wheelClock=0;DOM.powerText.textContent='0%';DOM.angleText.textContent='45°';
+    // [v80] 飞出画框也算「没碰到塔」:玩家没懂蓄力 → 重播阿蜥示范(可按空格快进到选人)
+    window.__v80Last={path:'oob',touched:towerTouched};   // [v80] 出界分流
+    if(!towerTouched)startTutorialReplay();else{setPhase('select');renderRoster();}}
    notify('shot_out',{shots:shotCount,pillarsDown:fallenCount()});
   }
   else if(!worldFrozen&&((towerTouched&&(ceilFreeze||(impactReal>=C.impactFreezeReal&&ready)||(impactReal>=C.impactMinReal&&settled&&!rushSustainActive)))||hardTurn)){
@@ -4777,13 +4825,13 @@ if(phase==='charge'||phase==='aim'){
     // 最后一发:等真稳定(含 sleep 冻结)再判负;塌方途中绝不提前 finish(false)。
     if(stableEnough()){cleanupTransientBodies();finish(false);}
    }
-   else if(fallenCount()===shotPillarsDown&&!anyTopplePending()&&!upperLayersDown()){
-    // v0.52 — 这一发一根柱子都没打倒(也没有正在倒的):切白娘子塔内喊话特写,播完再回选人。
-    // v0.55b — 上两层已经塌过就不喊了:提示语「要从塔的上方动摇」已不再成立,直接回选人。
+   else{
+    // [v80 用户 2026-12-05] 这一支只在 towerTouched=false（完全没碰到塔：落水/落岸/擦边飞过）时进来。
+    // 旧版这里会走 startHint() 让白娘子喊「要从塔的上方才能动摇」—— 可玩家压根没碰到塔，这句话是错的。
+    // 现在的规则：只要没碰到塔就重播阿蜥蓄力示范（可按空格快进直接进选人轮盘）。
     cleanupTransientBodies();sweepTowerApron();selectClock=0;selectedIndex=0;lockedPower=0;powerClock=0;wheelClock=0;
-    DOM.powerText.textContent='0%';DOM.angleText.textContent='45°';startHint();
+    DOM.powerText.textContent='0%';DOM.angleText.textContent='45°';startTutorialReplay();
    }
-   else{cleanupTransientBodies();sweepTowerApron();selectClock=0;selectedIndex=0;lockedPower=0;powerClock=0;wheelClock=0;DOM.powerText.textContent='0%';DOM.angleText.textContent='45°';setPhase('select');renderRoster();}
    }
   }
  }
@@ -5238,6 +5286,7 @@ if(rushing)drawRushGlow(b,rush);
    //   done 态固定 .65;阿蜥 flightScale 已在 config 改成 .65 → 两条路径同尺寸。
    ih=(flightPose||tongueDonePose)?b.drawH*(tongueDonePose?.65:(fs0==null?.76:fs0)):b.drawH;
    iw=ih*img[spriteName].naturalWidth/img[spriteName].naturalHeight;
+   if(b.data&&b.data.tutorialSmall){ih*=.5;iw*=.5;}   // [v77] 教学演示这一发缩小一半（只改绘制）
    // v1.22 — debug:记录飞行立绘实际绘制尺寸，验收「换图后可见高度不变」直接读它。
    if(debug&&b.kind==='hero'&&flightPose){(window.__heroFlightDraw=window.__heroFlightDraw||{})[b.data.hero]={ih:+ih.toFixed(2),iw:+iw.toFixed(2),fs:fs0==null?.76:fs0,sprite:spriteName};}
    // v2.02 — debug:done 态翻滚图实际绘制尺寸(验收 0.65 缩小直接读它)。
@@ -5493,7 +5542,7 @@ function drawTeam(){
  // 这样任何影子都在所有人物之下。站位/尺寸/图层顺序全部不变。
  // v1.58 — 绘制顺序按槽位(0..4 后排先画、5..8 前排后画),前排永远压在后排之上;
  // 因为高个已固定后排、矮个固定前排,前排头顶天然低于后排脸,不会挡脸。
- const drawn=ids.filter(i=>!(phase==='mount'&&i===selected)).sort((a,b)=>slotOf(a)-slotOf(b));
+ const drawn=ids.filter(i=>!((phase==='mount'||phase==='tutorial')&&i===selected)).sort((a,b)=>slotOf(a)-slotOf(b));
  const geo=drawn.map(i=>{const slot=slotOf(i);return {i,slot,x:teamX(slot),foot:teamFoot(slot),h:standHeightOf(i)};});
  geo.forEach(g=>drawContactShadow(g.x,g.foot,g.h));       // 第一遍:所有影子
  drawn.forEach((i,n)=>{
@@ -5560,8 +5609,8 @@ function drawTeam(){
 // v1.60 — 用户「蓄力表放在右侧湖上」:原 PX=14 在左下压住弹弓与人物,现在整体平移到画面右半的湖面
 // (x 770~1020,塔前石阶左侧),不再挡人;面板尺寸/刻度/坡度全部不变。
 function drawPowerMeter(){
- if(!['charge','aim'].includes(phase))return;
- const p=phase==='aim'?lockedPower:(charging?chargeValue():0);
+ if(!['charge','aim','tutorial'].includes(phase))return;   // [v79] 示范动画也显示真表
+ const p=phase==='tutorial'?(demoStage===0?demoPower:lockedPower):(phase==='aim'?lockedPower:((charging||chargeTutorialActive)?chargeValue():0));   // [v79] 示范动画也真跑
  ctx.save();ctx.textBaseline='alphabetic';
 
  // —— 主面板 ——
@@ -5600,6 +5649,325 @@ function drawPowerMeter(){
  ctx.textAlign='left';ctx.font='bold 15px monospace';ctx.fillStyle='#fff5bd';
  ctx.fillText('力度 '+Math.round(p)+'%',PX+13,PY+18);
 
+ ctx.restore();
+}
+
+/* ===== v75 蓄力教程（现场反馈：很多人不知道按钮要【按住】才蓄力） ==========
+   第一次进入 charge、第一位角色飞出去之前循环演示：
+   手指按钮图按下 → 真正的左下蓄力表来回跑 → 手指松开 → 半透明角色飞向塔。
+   玩家自己按一下（actionDown）立刻收掉教程，进入真实蓄力；每开新局重新演示一次。 */
+/* ===== v76 教程：① charge 力度 ② aim 角度，各按一次跳过 ===== */
+/* ===== v77 真演示教程：弹力绳真拉 / 真实抛物线上下 ===== */
+let tutorialMidAngle=null, tutorialShotSmall=false, tutorialLastSmall=false, tutorialMidHitY=null;
+function tutorialChargePeriod(){
+ const t1=C.chargeSlowTo/C.chargeSlowSpeed,
+       t2=t1+(C.chargeRushTo-C.chargeSlowTo)/C.chargeRushSpeed;
+ return t2+(100-C.chargeRushTo)/C.chargeTopSpeed;
+}
+function tutorialChargeEnd(){return 4*tutorialChargePeriod();}   // 0→100→0 共两次来回
+function tutorialAimSpeed(){return 1.6;}
+function tutorialAimClock(){return aimTutorialClock*tutorialAimSpeed();}
+function tutorialAimAngle(){
+ const half=Math.max(.1,C.aimHalfCycle), full=half*2, t=tutorialAimClock();
+ const mid=(aimMin()+aimMax())/2, amp=(aimMax()-aimMin())/2;
+ let a=mid-amp*Math.cos(Math.PI*(t%full)/half);
+ if(tutorialMidAngle!=null&&t>=2*full){
+  const k=Math.min(1,(t-2*full)/.45);
+  a=a+(tutorialMidAngle-a)*k;   // 两次上下后平滑落到"打塔中段"的角度
+ }
+ return a;
+}
+function tutorialAimEnd(){return (4*Math.max(.1,C.aimHalfCycle)+.5)/tutorialAimSpeed();}
+/* ===== v79 — 阿蜥示范动画：开场后独立播放，真拉绳 / 真角度 / 真弹道，空格回选人 ===== */
+let tutorialDemoSeen=false, demoStage=0, demoClock=0, demoPower=0, demoAngle=0,
+    demoPts=null, demoFlyT=0, demoImpact=0, demoHold=0;
+const DEMO_HERO=4;   // 阿蜥
+const DEMO_LEAD_IN=1.4;   // [v79b] 全员站好后停顿多久再让阿蜥上弹弓示范
+// [v80] 打空重播：这一发完全没碰到塔 → 重播阿蜥示范。demoIsReplay 让浮窗文案/收尾分支与开场版区分开。
+let tutorialReplayCount=0, demoIsReplay=false;
+const DEMO_REPLAY_DELAY=0.7;   // 打空后先停 0.7s 让玩家看清「这发飞空了」，再起示范
+const DEMO_REPLAY_MAX=20;      // 纯防御上限，正常一局 9 人最多 9 次，触不到
+window.__slingProbe=()=>({active:slingPouchGeom().active,sel:selected,head:slingHeroHead,foot:slingFootY,h:slingHeight,stage:demoStage});
+window.__demoState=()=>({stage:demoStage,power:Math.round(demoPower),angle:Math.round(demoAngle),locked:Math.round(lockedPower),flyT:+demoFlyT.toFixed(2),pts:demoPts?demoPts.length:0,hold:+demoHold.toFixed(2),impact:+demoImpact.toFixed(2),end:demoPts&&demoPts.length?[Math.round(demoPts[demoPts.length-1].x),Math.round(demoPts[demoPts.length-1].y)]:null,tx:Math.round(C.tower.x),baseTop:Math.round(C.tower.baseTop),midAngle:tutorialMidAngle,seen:tutorialDemoSeen});
+window.__demoJump=(st)=>{if(phase!=='tutorial')return false;demoStage=st;demoClock=0;if(st===0){demoPower=0;powerClock=0;}return true;};
+window.__replayState=()=>({count:tutorialReplayCount,replay:demoIsReplay,stage:demoStage,towerTouched});
+// [v80] 验收专用：按指定力度/角度直接发一发（KB_ONLY 下 debugLaunch 没挂上，这里在 IIFE 内直调 fire）
+window.__v80Hint=()=>{shotPillarsDown=fallenCount();const r=startHint();return {ok:r,phase,hintSpoken,text:CAST[castIndexByName('白娘子')].lines.hint};};
+window.__v80Fire=(index,power,angle)=>{
+ if(phase!=='select')return 'not-select:'+phase;
+ const ids=currentAvailable();
+ if(ids.indexOf(index)<0)return 'not-avail:'+ids.join(',');
+ if(!world)startGame(true);
+ selected=index;used.add(index);lockedPower=power;
+ angleClock=angleToClock(Math.max(aimMin(),Math.min(aimMax(),angle)));
+ DOM.hero.textContent=C.heroes[index].name;
+ fire();
+ return 'fired';
+};
+function startTutorialDemo(){
+ // [v79b] 用户 2026-12-04：示范要在「全员出来」之后才放 —— 先让九位站满队列(lead-in)，
+ //   停顿一下再让阿蜥走出来上弹弓。开场(小青求救 + 三龙登场)在 endCinema 之前已经播完。
+ selected=-1;selectedSlot=0;
+ demoStage=-1;demoClock=0;demoPower=0;demoAngle=0;demoPts=null;demoFlyT=0;demoImpact=0;demoHold=0;
+ powerClock=0;lockedPower=0;angleClock=0;aimTutorialClock=0;tutorialMidAngle=null;charging=false;
+ setCamera(640,360,1);
+ setPhase('tutorial');renderRoster();
+}
+// [v80 用户 2026-12-05] 打空重播：不重播「全员集合」段（玩家已经在打了，不需要再看九人站好），
+// 先用 0.7s 停在打空后的画面，然后从蓄力段开始，流程与开场版完全一致（同一套 chargeValue /
+// tutorialAimAngle / simulateFlight / clipAtTower），保证「示范怎么打」和「真打」是同一套手感。
+function startTutorialReplay(){
+ if(phase!=='flight')return false;                 // 只从飞行回合收尾进来
+ if(tutorialReplayCount>=DEMO_REPLAY_MAX){setPhase('select');renderRoster();return false;}
+ tutorialReplayCount++;demoIsReplay=true;
+ window.__v80Last={path:'replay',touched:towerTouched,count:tutorialReplayCount};   // [v80] 分流证据
+ selected=-1;selectedSlot=0;
+ demoStage=-2;demoClock=0;demoPower=0;demoAngle=0;demoPts=null;demoFlyT=0;demoImpact=0;demoHold=0;
+ powerClock=0;lockedPower=0;angleClock=0;aimTutorialClock=0;tutorialMidAngle=null;charging=false;
+ DOM.hero.textContent='未选角色';DOM.powerText.textContent='0%';DOM.angleText.textContent='45°';
+ setCamera(640,360,1);
+ setPhase('tutorial');renderRoster();
+ return true;
+}
+function endTutorialDemo(){
+ demoStage=0;demoPts=null;demoImpact=0;demoHold=0;
+ selected=-1;selectedSlot=0;lockedPower=0;powerClock=0;angleClock=0;charging=false;
+ tutorialMidAngle=null;
+ DOM.hero.textContent='未选角色';DOM.powerText.textContent='0%';DOM.angleText.textContent='45°';
+ closeLeftCamera();setPhase('select');renderRoster();
+ if(!demoIsReplay)showScoreRule();   // [v80] 重播结束不重复弹「计分规则」（那是开场才该出现的）
+ demoIsReplay=false;
+}
+function updateTutorialDemo(dt){
+ demoClock+=dt;
+ if(demoStage===-2){
+  // [v80] 重播前的停顿：画面停在「这一发飞空了」的结果上，0.7s 后阿蜥才上弓
+  setCamera(640,360,1);
+  if(demoClock>=DEMO_REPLAY_DELAY){
+   selected=DEMO_HERO;selectedSlot=slotOf(DEMO_HERO);mountFromX=teamX(selectedSlot);
+   aimBest=solveBestShot(DEMO_HERO);
+   DOM.hero.textContent=C.heroes[DEMO_HERO].name;
+   demoStage=0;demoClock=0;powerClock=0;demoPower=0;
+   renderRoster();
+  }
+  return;
+ }
+ if(demoStage===-1){
+  // [v79c] 全员集合用「选人特写」机位 —— 就是「人物准备上场」那个画面，九位看得清清楚楚
+  closeLeftCamera();
+  if(demoClock>=DEMO_LEAD_IN){
+   selected=DEMO_HERO;selectedSlot=slotOf(DEMO_HERO);mountFromX=teamX(selectedSlot);
+   aimBest=solveBestShot(DEMO_HERO);
+   DOM.hero.textContent=C.heroes[DEMO_HERO].name;
+   demoStage=0;demoClock=0;powerClock=0;demoPower=0;
+   renderRoster();
+  }
+  return;
+ }
+ // 蓄力起 0.55s 从特写平滑拉到全景（与真实回合的 camBackClock 同一条曲线），之后保持全景
+ if(demoStage===0&&demoClock<.55)chargeCamera(demoClock/.55);else setCamera(640,360,1);
+ if(demoStage===0){
+  powerClock+=dt;demoPower=chargeValue();
+  DOM.powerText.textContent=Math.round(demoPower)+'%';
+  if(demoClock>=tutorialChargeEnd()){
+   const mid=solveTowerMidShot(DEMO_HERO),best=solveBestShot(DEMO_HERO);
+   lockedPower=Math.max((C.minShotPower??.28)*100,mid?Math.round(mid.power*100):(best?Math.round(best.power*100):82));
+   tutorialMidAngle=mid?mid.angle:(best?best.angle:35);
+   demoStage=1;demoClock=0;aimTutorialClock=0;
+  }
+ }else if(demoStage===1){
+  aimTutorialClock+=dt*tutorialAimSpeed();
+  demoAngle=tutorialAimAngle();
+  DOM.powerText.textContent=Math.round(lockedPower)+'%';
+  DOM.angleText.textContent=Math.round(90-demoAngle)+'°';
+  if(aimTutorialClock>=tutorialAimEnd()){
+   demoAngle=tutorialMidAngle;
+   const rads=demoAngle*Math.PI/180,sp=shotSpeed(DEMO_HERO,lockedPower/100);
+   const sim=simulateFlight(C.sling.x,C.sling.y,sp*Math.cos(rads),-sp*Math.sin(rads),C.heroes[DEMO_HERO].r,1500);
+   demoPts=clipAtTower((sim&&sim.pts)||[]);demoFlyT=0;demoImpact=0;demoStage=2;demoClock=0;   // [v79c] 到塔面就停
+   playSlingSnap(lockedPower);
+  }
+ }else if(demoStage===2){
+  const total=demoPts&&demoPts.length?demoPts[demoPts.length-1].t:1;
+  demoFlyT+=dt;
+  if(demoFlyT>=total){demoFlyT=total;demoImpact+=dt;if(demoImpact>=1.1){demoStage=3;demoClock=0;}}
+ }else if(demoStage===3){
+  demoHold+=dt;
+  // [v80] 首次示范停在「按空格开始游戏」最多 10s（给玩家准备时间）；
+  // 打空重播不需要这一步 —— 命中看 1.5s 就自动回选人，否则客人不按键会干等 23 秒。
+  if(demoHold>=(demoIsReplay?1.5:10))endTutorialDemo();
+ }
+}
+// [v79c] 示范弹道截到塔面：真实物理会在塔上停住，simulateFlight 会一路穿过去落到水里，
+// 视觉上就成了「穿塔而过」。按塔中段目标 x 截断，命中点就是「塔的中间高度」。
+function clipAtTower(pts){
+ if(!pts||!pts.length)return pts;
+ const tx=C.tower.x-10;
+ for(let i=1;i<pts.length;i++)if(pts[i].x>=tx)return pts.slice(0,i+1);
+ return pts;
+}
+function drawTutorialDemoWorld(){
+ if(phase!=='tutorial')return;
+ if(demoStage===1){
+  const rads=demoAngle*Math.PI/180,sp=shotSpeed(DEMO_HERO,lockedPower/100);
+  const sim=simulateFlight(C.sling.x,C.sling.y,sp*Math.cos(rads),-sp*Math.sin(rads),C.heroes[DEMO_HERO].r,1500);
+  const pts=clipAtTower((sim&&sim.pts)||[]);   // [v79c] 虚线与落点都截到塔面，读作「打到塔中间」
+  if(pts.length>2){
+   ctx.save();ctx.lineCap='round';
+   ctx.setLineDash([12,10]);ctx.strokeStyle='rgba(10,30,50,.45)';ctx.lineWidth=6;
+   ctx.beginPath();
+   for(let i=0;i<pts.length;i+=4){const p=pts[i];if(i===0)ctx.moveTo(p.x,p.y);else ctx.lineTo(p.x,p.y);}
+   ctx.stroke();
+   ctx.strokeStyle='rgba(255,252,226,.92)';ctx.lineWidth=3;ctx.stroke();
+   ctx.setLineDash([]);
+   const land=pts[pts.length-1];
+   if(land){
+    ctx.strokeStyle='#8dfab0';ctx.lineWidth=2.4;
+    ctx.beginPath();ctx.arc(land.x,land.y,9+Math.sin(now*6)*2,0,Math.PI*2);ctx.stroke();
+    ctx.fillStyle='#8dfab0';ctx.beginPath();ctx.arc(land.x,land.y,3,0,Math.PI*2);ctx.fill();
+   }
+   ctx.restore();
+  }
+ }
+ if((demoStage===2||demoStage===3)&&demoPts&&demoPts.length){
+  const pts=demoPts,total=pts[pts.length-1].t||1;
+  const t=Math.min(demoFlyT,total);
+  let p=pts[pts.length-1];
+  for(let i=1;i<pts.length;i++){if(pts[i].t>=t){p=pts[i];break;}}
+  const im=img['hero'+DEMO_HERO];
+  if(im&&im.complete&&im.naturalWidth&&demoFlyT<total){
+   const h=standHeightOf(DEMO_HERO),w=h*standingAspect(DEMO_HERO);   // [v79c] 真实回合多大，示范就多大
+   ctx.save();ctx.translate(p.x,p.y);ctx.rotate(t*3.0);
+   ctx.drawImage(im,-w/2,-h/2,w,h);
+   ctx.restore();
+  }
+  if(demoImpact>0){
+   const q=pts[pts.length-1],k=Math.min(1,demoImpact/.9);
+   ctx.save();ctx.globalAlpha=1-k;
+   ctx.strokeStyle='#ffe9a8';ctx.lineWidth=3;
+   ctx.beginPath();ctx.arc(q.x,q.y,10+k*44,0,Math.PI*2);ctx.stroke();
+   ctx.fillStyle='#e3caa1';
+   for(let i=0;i<10;i++){
+    const a=i/10*Math.PI*2,rr=8+k*30;
+    ctx.beginPath();ctx.arc(q.x+Math.cos(a)*rr,q.y+Math.sin(a)*rr*.7,2.2*(1-k)+.6,0,Math.PI*2);ctx.fill();
+   }
+   ctx.restore();
+  }
+ }
+}
+function drawTutorialDemoHud(){
+ if(phase!=='tutorial')return;
+ const BX=205,BY=590,BW=250,BH=114;
+ ctx.save();ctx.textBaseline='middle';ctx.textAlign='left';
+ if(demoStage===0||demoStage===1){
+  ctx.fillStyle='rgba(10,24,42,.9)';ctx.beginPath();ctx.roundRect(BX,BY,BW,BH,14);ctx.fill();
+  ctx.strokeStyle='rgba(255,215,126,.9)';ctx.lineWidth=2;ctx.stroke();
+ }
+ if(demoStage===0){
+  const im=img.btnDown,bob=Math.sin(demoClock*4)*3;
+  if(im&&im.complete&&im.naturalWidth){ctx.imageSmoothingEnabled=true;ctx.drawImage(im,BX+8,BY+30+bob,48,48);ctx.imageSmoothingEnabled=false;}
+  ctx.font='bold 19px system-ui,"Microsoft YaHei",sans-serif';ctx.fillStyle='#fff3c4';
+  ctx.fillText(demoIsReplay?'没打到塔，再看一次':'① 阿蜥示范',BX+62,BY+26);   // [v80] 重播点明原因
+  ctx.font='bold 15px system-ui,"Microsoft YaHei",sans-serif';ctx.fillStyle='#bfe6f2';
+  ctx.fillText('按住按钮蓄力，',BX+62,BY+54);
+  ctx.fillText('看准力度放开',BX+62,BY+76);
+  ctx.fillStyle='rgba(255,255,255,.14)';ctx.fillRect(BX+62,BY+96,170,8);
+  ctx.fillStyle='#ffd66b';ctx.fillRect(BX+62,BY+96,170*demoPower/100,8);
+ }else if(demoStage===1){
+  ctx.save();ctx.translate(BX+30,BY+58);ctx.rotate(Math.sin(demoClock*4)*.55);
+  ctx.fillStyle='#ffd66b';ctx.beginPath();ctx.moveTo(0,-22);ctx.lineTo(10,8);ctx.lineTo(0,2);ctx.lineTo(-10,8);ctx.closePath();ctx.fill();ctx.restore();
+  ctx.font='bold 17px system-ui,"Microsoft YaHei",sans-serif';ctx.fillStyle='#fff3c4';
+  ctx.fillText('② 看准角度发射',BX+62,BY+26);
+  ctx.font='bold 15px system-ui,"Microsoft YaHei",sans-serif';ctx.fillStyle='#bfe6f2';
+  ctx.fillText('上下角度会来回跑，',BX+62,BY+58);
+  const lo=aimMin(),hi=aimMax(),norm=(hi-demoAngle)/Math.max(1,hi-lo);
+  ctx.fillStyle='rgba(255,255,255,.14)';ctx.fillRect(BX+62,BY+96,170,8);
+  ctx.fillStyle='#7fd7ff';ctx.fillRect(BX+62,BY+96,170*norm,8);
+  ctx.font='bold 15px system-ui';ctx.fillStyle='#ffd66b';ctx.textAlign='right';
+  ctx.fillText(Math.round(90-demoAngle)+'°',BX+240,BY+58);
+  ctx.textAlign='left';
+ }
+ if(demoStage>=2){
+  const w=300,h=46,x=640-w/2,y=628;
+  ctx.fillStyle='rgba(8,20,36,.78)';ctx.beginPath();ctx.roundRect(x,y,w,h,12);ctx.fill();
+  ctx.strokeStyle='rgba(255,215,126,.85)';ctx.lineWidth=2;ctx.stroke();
+  ctx.font='bold 20px system-ui,"Microsoft YaHei",sans-serif';ctx.fillStyle='#fff3c4';ctx.textAlign='center';
+  ctx.fillText(demoIsReplay?'按空格继续 ››':'按空格键开始游戏',640,y+24);   // [v80]
+  ctx.textAlign='left';
+ }
+ ctx.restore();
+}
+
+// 找一个"抛物线在塔身处正好处于塔中段高度"的角度；用真实 simulateFlight，不是画出来的假线
+function solveTowerMidAngle(i,p){
+ const c=C.heroes[i];if(!c)return null;
+ const sp=shotSpeed(i,p), tx=C.tower.x-10, ty=C.tower.baseTop-170;
+ let best=null;
+ for(let a=aimMin();a<=aimMax();a+=.5){
+  const r=a*Math.PI/180;
+  const s=simulateFlight(C.sling.x,C.sling.y,sp*Math.cos(r),-sp*Math.sin(r),c.r,900);
+  if(!s||!s.pts||s.pts.length<3)continue;
+  let q=null;
+  for(const pt of s.pts)if(!q||Math.abs(pt.x-tx)<Math.abs(q.x-tx))q=pt;
+  if(!q)continue;
+  const score=Math.abs(q.y-ty)+Math.abs(a-38)*.04;
+  if(!best||score<best.score)best={score,angle:a,y:q.y};
+ }
+ tutorialMidHitY=best?best.y:null;
+ return best?best.angle:null;
+}
+function solveTowerMidShot(i){
+ const c=C.heroes[i];if(!c)return null;
+ const tx=C.tower.x-10,ty=C.tower.baseTop-170;
+ let best=null;
+ for(let p=.6;p<=1.0001;p+=.05){
+  const sp=shotSpeed(i,p);
+  for(let a=aimMin();a<=aimMax();a+=.5){
+   const r=a*Math.PI/180;
+   const s=simulateFlight(C.sling.x,C.sling.y,sp*Math.cos(r),-sp*Math.sin(r),c.r,900);
+   if(!s||!s.pts||s.pts.length<3)continue;
+   let q=null;for(const pt of s.pts)if(!q||Math.abs(pt.x-tx)<Math.abs(q.x-tx))q=pt;
+   if(!q||q.x<tx-120)continue;
+   const score=Math.abs(q.y-ty)+Math.abs(p-.8)*30;
+   if(!best||score<best.score)best={score,power:p,angle:a,y:q.y};
+  }
+ }
+ return best;
+}
+function drawChargeTutorial(){
+ if(phase!=='charge'||!chargeTutorialActive)return;
+ const BX=205,BY=590,BW=250,BH=114;
+ ctx.save();ctx.textBaseline='middle';ctx.textAlign='left';
+ ctx.fillStyle='rgba(10,24,42,.88)';ctx.beginPath();ctx.roundRect(BX,BY,BW,BH,14);ctx.fill();
+ ctx.strokeStyle='rgba(255,215,126,.9)';ctx.lineWidth=2;ctx.stroke();
+ const im=img.btnDown,bob=Math.sin(chargeTutorialClock*4)*3;
+ if(im&&im.complete&&im.naturalWidth){ctx.imageSmoothingEnabled=true;ctx.drawImage(im,BX+8,BY+30+bob,48,48);ctx.imageSmoothingEnabled=false;}
+ ctx.font='bold 19px system-ui,"Microsoft YaHei",sans-serif';ctx.fillStyle='#fff3c4';
+ ctx.fillText('① 按住按钮不放',BX+62,BY+26);
+ ctx.font='bold 15px system-ui,"Microsoft YaHei",sans-serif';ctx.fillStyle='#bfe6f2';
+ ctx.fillText('蓄力表会来回跑，',BX+62,BY+54);
+ ctx.fillText('看准力度放开',BX+62,BY+76);
+ ctx.fillStyle='rgba(255,255,255,.14)';ctx.fillRect(BX+62,BY+96,170,8);
+ ctx.fillStyle='#ffd66b';ctx.fillRect(BX+62,BY+96,170*chargeValue()/100,8);
+ ctx.restore();
+}
+function drawAimTutorial(){
+ if(phase!=='aim'||!aimTutorialActive)return;
+ const BX=205,BY=590,BW=250,BH=114;
+ ctx.save();ctx.textBaseline='middle';ctx.textAlign='left';
+ ctx.fillStyle='rgba(10,24,42,.88)';ctx.beginPath();ctx.roundRect(BX,BY,BW,BH,14);ctx.fill();
+ ctx.strokeStyle='rgba(255,215,126,.9)';ctx.lineWidth=2;ctx.stroke();
+ ctx.save();ctx.translate(BX+30,BY+58);ctx.rotate(Math.sin(tutorialAimClock()*4)*.55);
+ ctx.fillStyle='#ffd66b';ctx.beginPath();ctx.moveTo(0,-22);ctx.lineTo(10,8);ctx.lineTo(0,2);ctx.lineTo(-10,8);ctx.closePath();ctx.fill();ctx.restore();
+ ctx.font='bold 17px system-ui,"Microsoft YaHei",sans-serif';ctx.fillStyle='#fff3c4';
+ ctx.fillText('② 上下角度会来回跑',BX+62,BY+26);
+ ctx.font='bold 15px system-ui,"Microsoft YaHei",sans-serif';ctx.fillStyle='#bfe6f2';
+ ctx.fillText('看准角度发射',BX+62,BY+62);
+ const ang=currentAngle(),lo=aimMin(),hi=aimMax(),norm=(hi-ang)/Math.max(1,hi-lo);
+ ctx.fillStyle='rgba(255,255,255,.14)';ctx.fillRect(BX+62,BY+96,170,8);
+ ctx.fillStyle='#7fd7ff';ctx.fillRect(BX+62,BY+96,170*norm,8);
+ ctx.font='bold 15px system-ui';ctx.fillStyle='#ffd66b';ctx.textAlign='right';
+ ctx.fillText(Math.round(90-ang)+'°',BX+240,BY+62);
  ctx.restore();
 }
 function drawSkillEffects(){
@@ -5718,8 +6086,8 @@ function slingPouchGeom(){
  const sh=96,sw=sh*121/250;
  const baseY=C.land.bankTop-5;
  const tipY=baseY-sh*.90;
- const active=['mount','charge','aim'].includes(phase)&&selected>=0;
- const power=active?(phase==='charge'?(charging?chargeValue():0):phase==='aim'?lockedPower:0):0;
+ const active=['mount','charge','aim','tutorial'].includes(phase)&&selected>=0;
+ const power=active?(phase==='tutorial'?(demoStage===0?demoPower:(demoStage===1?lockedPower:0)):(phase==='charge'?((charging||chargeTutorialActive)?chargeValue():0):phase==='aim'?lockedPower:0)):0;   // [v79] 示范动画也真拉绳
  const stretch=power/100*58;
  const pouch={x:s.x-4-stretch*.9,y:s.y+stretch*.34};
  const left={x:s.x-sw*.30,y:tipY+6},right={x:s.x+sw*.30,y:tipY+6};
@@ -5766,7 +6134,7 @@ function drawSlingshot(){
   drawStanding(selected,x,foot-bob,height,Math.sin(mountClock*8)*.018);
   slingHeroHead={x,y:foot-bob-height*footFracOf(selected)};
   slingFootY=foot-bob;slingHeight=height;
- }else if(active){
+ }else if(active&&!(phase==='tutorial'&&demoStage>=2)){
   const height=standHeightOf(selected,selectedSlot);
   const hx=pouch.x+slingHeroDx(selected);            // v0.98 — 内容重心对齐兜心(不再按画布中心)
   const foot=pouch.y+slingWaistOf(selected,height,pouch.y)*height;  // v1.60 — 身体中心对齐弹力带中点
@@ -6736,12 +7104,15 @@ function render(){
  // 现在落在他身后的石头被他挡住一点,读起来才是「从他身边砸下去」。
  drawSlingWood();drawSlingSeat();drawTeam();drawTower();if(phase==='cinema')drawCinema();for(const m of meteorShower)drawBody(m);for(const h of heroes)drawBody(h);drawSkillEffects();
  if(phase==='cinema')drawCinemaTeam();
- drawSlingshot();drawAim();drawFlightHint();drawEffects();drawSeal();ctx.restore();
+ drawSlingshot();drawAim();if(phase==='tutorial')drawTutorialDemoWorld();drawFlightHint();drawEffects();drawSeal();ctx.restore();
  ctx.restore();
  ctx.drawImage(shadeStrip(),0,0,4,720,0,0,1280,720);   // v1.82 — 预渲染渐变条,免得每帧 createLinearGradient+全屏 fillRect
  // v0.93 — 力度条改画在【屏幕空间】:以前跟着相机缩放,选人特写(3.2 倍)刚进蓄力那半秒,
  // 左下角会先冒出一根 3 倍大的巨条压在草地上。现在它对镜头免疫,永远是这个尺寸。
  drawPowerMeter();
+ if(phase==='tutorial')drawTutorialDemoHud();   // [v79] 阿蜥示范浮窗
+ if(chargeTutorialActive)drawChargeTutorial();
+ if(aimTutorialActive)drawAimTutorial();   // [v76]
  // v1.65 — 用户:推近看一楼白娘子时镜头不要变暗。原 drawBaiWinVignette() 四边暗带(最高 .90)整段移除,
  // 推近时保持全景同样的亮度,白娘子窗户自然入画。函数体保留但不再调用。
  // (下方这行是旧逻辑,已停用)
@@ -6904,6 +7275,7 @@ if(!KB_ONLY)canvas.addEventListener('pointerdown',e=>{
 function handleSpace(){
  noteActivity();   // v1.33 — 任何操作重置无人值守时钟
  if(paused){togglePause(false);return;}
+ if(phase==='tutorial'){endTutorialDemo();return;}   // [v79] 示范动画中按空格 → 回到人物准备上场
  // v2.00 — 用户 11-26 晚：恢复首页按空格先播开场动画（人物站位+镜头特写→全景）。
  //   v1.88 曾按当天要求改成 startGame(true) 直接跳进选人，现按用户最新指示回退；
  //   动画期间仍可按空格三段式快进（v1.34），封面曲按 v0.78 先淡出、CINE_BGM_IN 关卡曲淡入。
@@ -7055,7 +7427,7 @@ window.JiulongGame={
  // v0.95 — 弹弓挂人几何自检:皮兜中心(腰线) vs 实际脚底/身高/头顶
  debugSling:()=>{
   const active=['mount','charge','aim'].includes(phase)&&selected>=0;
-  const power=active?(phase==='charge'?(charging?chargeValue():0):phase==='aim'?lockedPower:0):0;
+  const power=active?(phase==='charge'?((charging||chargeTutorialActive)?chargeValue():0):phase==='aim'?lockedPower:0):0;   // [v77] 教程也真拉绳
   const stretch=power/100*58;
   const pouchY=C.sling.y+stretch*.34;
   const pouchX=C.sling.x-4-stretch*.9;
@@ -7088,6 +7460,19 @@ window.JiulongGame={
      return {slot:n,id,name:C.heroes[id].name,h,visibleH,wx:px,wy:foot-h*.5,
        headX:hv.x,headY:hv.y,headCX:hc.x,bodyX:bv.x,bodyY:bv.y,footX:fv.x,footY:fv.y,
        screenX:bv.x,screenY:bv.y};})}),
+ debugChargeTutorial:()=>({active:chargeTutorialActive,seen:chargeTutorialSeen,clock:+chargeTutorialClock.toFixed(2),power:Math.round(chargeValue())}),
+ debugAimTutorial:()=>({active:aimTutorialActive,seen:aimTutorialSeen,clock:+aimTutorialClock.toFixed(2),deg:Math.round(90-currentAngle())}),
+ debugTutorial:()=>({chargeEnd:+tutorialChargeEnd().toFixed(2),aimEnd:+tutorialAimEnd().toFixed(2),midAngle:tutorialMidAngle==null?null:+tutorialMidAngle.toFixed(2),midY:tutorialMidHitY==null?null:Math.round(tutorialMidHitY),power:lockedPower,small:!!tutorialLastSmall,charge:chargeTutorialActive,aim:aimTutorialActive,stretch:+slingPouchGeom().stretch.toFixed(1),angle:+currentAngle().toFixed(1)}),
+ debugTutorialJump:(mode)=>{
+  if(mode==='angle'){
+   if(selected<0)selected=0;
+   lockedPower=82;aimBest=aimBest||solveBestShot(selected);aimHint=null;angleClock=0;
+   const mid=solveTowerMidShot(selected);if(mid){lockedPower=Math.round(mid.power*100);tutorialMidAngle=mid.angle;tutorialMidHitY=mid.y;}else{tutorialMidAngle=35;}
+   chargeTutorialActive=false;chargeTutorialSeen=true;
+   aimTutorialActive=true;aimTutorialSeen=false;aimTutorialClock=0;setPhase('aim');return true;
+  }
+  return false;
+ },
  getState:()=>({phase,selected,selectedIndex,selectedSlot,manualPick,available:currentAvailable(),used:[...used],shots:shotCount,meteorCount:meteorShower.length,skill:spellState?.kind===6?'十二星陨':null,pillarsDown:world?fallenCount():0,background:'West Lake Daylight v0.25',towerX:C.tower.x,towerBaseY:C.tower.baseTop,waterWidthRatio:(C.land.rightStart-C.land.leftEnd)/C.width, heroPose:heroes.filter(h=>h&&h.data).map(h=>({hero:h.data.hero,flying:!!h.data.flying,hitFlyPose:!!h.data.hitFlyPose,impactAng:h.data.impactAng,roll:h.data.roll||0,x:Math.round(h.x),y:Math.round(h.y)})), camera:{x:camera.x,y:camera.y,zoom:camera.zoom}, launchSpeed:C.launchSpeed,flightTimeScale:C.flightTimeScale,launchDrag:C.flightDrag,voice:{engine:'edge-neural',dir:VOICE_DIR,playing:voiceBusy,muted,enterVoices:[...enterVoiceSet]},version:'0.96',roles:ROLE_VOICE.map((v,i)=>({name:C.heroes[i].name,persona:v.persona,voice:v.voice,thought:v.thought,lines:v.lines})),rescue:['白娘子','小青'].map(n=>{const c=CAST[castIndexByName(n)];return{name:c.name,voice:c.voice,line:c.lines.rescue};})})
 };
 // v0.78 — 开场取景:把 cinemaTime 直接定位到某一刻(镜头/走位/构件下落全是纯时间函数),

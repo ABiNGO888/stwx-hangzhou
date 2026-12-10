@@ -46,7 +46,7 @@
   //   而它本身没有 ?v= 版本号（48MB 不方便走内容哈希）→ 必须换 URL 才会重新取一次，
   //   否则浏览器 HTTP 缓存 + SW 会把旧字节一直喂回来，补丁永远不生效。
   //   同一 origin 下 SW 仍按 file 名归类（target 不变），行为与之前一致。
-  var PRE_URL = 'jiulong.html?dian3=1&nosw=1&embed=1&l4fill=1&carry=0&preload=1&jv=57qingthenbai';
+  var PRE_URL = 'jiulong.html?dian3=1&nosw=1&embed=1&l4fill=1&carry=0&preload=1&jv=80axireplay';
   var PRE_PRE_URL = 'index.html?dian3=1&nosw=1&kiosk=dian3';
   // [v5] 顶层待机页扫码确认后跳来时带 sid；选关后透传给游戏 iframe（skipgate 免二次扫码）
   var D3_QUERY = location.search || '';
@@ -1121,6 +1121,7 @@
     //   彻底消除「进游戏前先闪 1 秒底层画面」。startLevel 铺正式 loading 时接管。
     var rc = $('rollCover'); if (rc) rc.classList.add('on');
     l4Settled = false;
+    warpPendingStart = false;
     clearTimeout(l4SettleTimer); l4SettleTimer = 0;
     cancelPickIdle();                           // [v27] 玩家已经动手选另一边了，撤掉兜底倒计时
     // [v27] 一张卡 = 一关：本回合只跑所选的那一关
@@ -1148,6 +1149,10 @@
   // 已后台预加载的九龙 iframe 切到台前。动画期间键盘/点击只吞不推进。
   var warp = $('warp'), warpVideo = $('warpVideo');
   var warpActive = false, warpDone = null;
+  /* [v74 2026-12-03 现场 bug] 穿越影片 10.9s 期间的按键原来只「补开声音」就丢掉：
+     顾客按了按钮以为在等开局，影片放完却停在九龙封面一动不动 → 现场就是「按按钮进不去」。
+     现在记一笔，影片结束、封面就绪后自动替他按下这一下（影片仍然不可快进）。 */
+  var warpPendingStart = false;
   function finishWarp() {
     if (!warpActive) return;
     warpActive = false;
@@ -1159,10 +1164,30 @@
     if (warp) warp.classList.remove('on');
     var cb = warpDone; warpDone = null;
     if (cb) cb();
+    deliverWarpPendingStart();
+  }
+  // 影片期间被按过的那一下：等九龙封面真正切到台前再送 space（不可快进，但按键不丢）
+  function deliverWarpPendingStart() {
+    if (!warpPendingStart) return;
+    warpPendingStart = false;
+    var tries = 0;
+    var t = setInterval(function () {
+      if (!run.active || run.order[run.idx] !== 'l4') { clearInterval(t); return; }
+      var w = null, shown = false;
+      try { w = preloadFrame && preloadFrame.contentWindow; shown = !!(preloadFrame && preloadFrame.classList.contains('show')); } catch (e) {}
+      var ph = '';
+      try { ph = (w && w.JiulongGame && w.JiulongGame.getState) ? String(w.JiulongGame.getState().phase || '') : ''; } catch (e2) {}
+      if (shown && ph === 'intro') {
+        try { w.postMessage({ source: 'jiulong-host', command: 'space' }, '*'); } catch (e3) {}
+        clearInterval(t); return;
+      }
+      if (++tries > 60) clearInterval(t);   // ≈15s 兜底
+    }, 250);
   }
   // 放弃动画（返回选关/结算时用），不触发 enterL4
   function abortWarp() {
     warpActive = false;
+    warpPendingStart = false;
     warpUnmuteArmed = false;
     disarmWarpKeyShield();          // [v35] 放弃动画也要撤盾
     warpDone = null;
@@ -1646,6 +1671,41 @@
   //   根因：选卡后焦点滞留 d3Frame（选关层），skipgate 虽已让游戏自动开局，
   //   但实体空格键事件只到 d3Frame，press() 见 pick 隐藏就 return，游戏永远收不到。
   //   这里在「非选关态」把按键合成后派发给当前关卡 iframe，并把焦点也转过去（双保险）。
+  /* [v74 2026-12-03] 关卡还在加载时顾客按下的那一下不能丢 —— 记下来，引擎就绪后自动补放行。
+     只认「引擎对象还没出现」的加载窗口，对局中按键照旧走原来的挂舌逻辑，不会误触发。 */
+  var startQueueTimer = 0, l4QueueTimer = 0;
+  function queueStartWhenReady(f) {
+    clearInterval(startQueueTimer);
+    var t0 = Date.now();
+    startQueueTimer = setInterval(function () {
+      if (!run.active) { clearInterval(startQueueTimer); startQueueTimer = 0; return; }
+      if (Date.now() - t0 > 9000) { clearInterval(startQueueTimer); startQueueTimer = 0; return; }
+      try {
+        var w = f && f.contentWindow;
+        if (w && w.__kioskStartGate && w.__kioskStartGate()) {
+          if (w.__kioskStartGo) w.__kioskStartGo();
+          clearInterval(startQueueTimer); startQueueTimer = 0;
+        }
+      } catch (e) {}
+    }, 200);
+  }
+  function queueL4Space(w) {
+    clearInterval(l4QueueTimer);
+    var t0 = Date.now();
+    l4QueueTimer = setInterval(function () {
+      if (!run.active) { clearInterval(l4QueueTimer); l4QueueTimer = 0; return; }
+      if (Date.now() - t0 > 12000) { clearInterval(l4QueueTimer); l4QueueTimer = 0; return; }
+      try {
+        var gw = (w && w.document) ? w : (preloadFrame && preloadFrame.contentWindow);
+        if (!gw || !(gw.JiulongGame && gw.JiulongGame.getState)) return;
+        var ph = String((gw.JiulongGame.getState() || {}).phase || '');
+        if (ph === 'intro') {
+          try { gw.postMessage({ source: 'jiulong-host', command: 'space' }, '*'); } catch (e2) {}
+          clearInterval(l4QueueTimer); l4QueueTimer = 0;
+        }
+      } catch (e) {}
+    }, 250);
+  }
   function forwardKeyToGame() {
     if (!run.active) return false;
     var isL4 = run.order[run.idx] === 'l4';
@@ -1655,6 +1715,21 @@
       var w = f.contentWindow;
       if (!w || !w.document) return false;
       try { if (w.focus) w.focus(); } catch (eF) {}
+      /* [v74 2026-12-03 现场 bug] 「按了按钮进不去」还有一条隐藏路径：
+         开始门（waitStart）的放行原来只靠「合成 keydown 能被 iframe 内 index.html 的捕获监听收到」。
+         只要那一拍 iframe 还没挂上监听器 / 焦点不在它身上，这一下就被吞掉，阿蜥永远悬在空中。
+         这里直接读引擎状态：门还锁着就直接调 __kioskStartGo() 放行，不依赖事件路由。 */
+      try {
+        if (w.__kioskStartGate && w.__kioskStartGate()) {
+          if (w.__kioskStartGo) w.__kioskStartGo();
+          return true;
+        }
+      } catch (eGate0) {}
+      // 关卡引擎还没就绪（正在加载 index.html / 46MB 九龙）→ 记一笔，就绪后自动补放行
+      try {
+        if (!isL4 && typeof w.__kioskStartGate !== 'function') { queueStartWhenReady(f); return true; }
+        if (isL4 && !(w.JiulongGame && w.JiulongGame.getState)) { queueL4Space(w); return true; }
+      } catch (eQ) {}
       var K = w.KeyboardEvent || window.KeyboardEvent;
       if (!K) return false;
       // [v13] 店2.0 l4-bridge 同款：启动类阶段(intro/cinema/won/lost)用宿主消息走 handleSpace，
@@ -1662,7 +1737,7 @@
       if (isL4) {
         var phase = '';
         try { phase = (w.JiulongGame && w.JiulongGame.getState && w.JiulongGame.getState().phase) || ''; } catch (eP) {}
-        if (phase === 'intro' || phase === 'cinema' || phase === 'won' || phase === 'lost') {
+        if (phase === 'intro' || phase === 'cinema' || phase === 'tutorial' || phase === 'won' || phase === 'lost') {   // [v75] tutorial=阿蜥示范动画，实体键走宿主消息才能跳过
           try { w.postMessage({ source: 'jiulong-host', command: 'space' }, '*'); } catch (eM) {}
           return true;
         }
@@ -1754,7 +1829,7 @@
     press._last = tPress;
     // [v13 用户] 穿越动画与店2.0 第4关一致：【不可快进】——按键只吞不推进，必须播到片尾
     // [v25] 顺带补开影片声音：若起播时被自动播放策略拦成静音，玩家这一下按键就恢复有声
-    if (warpActive) { warpUnmuteNow(); return true; }
+    if (warpActive) { warpUnmuteNow(); warpPendingStart = true; return true; }
     if (!pick || pick.style.display === 'none') {
       // [v11] 游戏进行中：把按键送进游戏 iframe（原样 return false 会导致「玩不了」）
       return forwardKeyToGame();
