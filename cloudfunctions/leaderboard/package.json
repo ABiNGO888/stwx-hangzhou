@@ -1,0 +1,9 @@
+{
+  "name": "leaderboard",
+  "version": "1.0.0",
+  "description": "超级舌阿蜥 总榜单/个人榜 云函数（submit + list）",
+  "main": "index.js",
+  "dependencies": {
+    "wx-server-sdk": "~2.6.3"
+  }
+}

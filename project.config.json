@@ -1,0 +1,203 @@
+{
+  "description": "超级舌阿蜥·三侠版 V5.9.46（腾讯广告三件套 + 每日2次体力20分钟冷却 + 皮肤获得条件 + 发版数据安全加固）",
+  "packOptions": {
+    "ignore": [
+      {
+        "value": "TOOLS",
+        "type": "folder"
+      },
+      {
+        "value": "tools",
+        "type": "folder"
+      },
+      {
+        "value": "test",
+        "type": "folder"
+      },
+      {
+        "value": "tests",
+        "type": "folder"
+      },
+      {
+        "value": "node_modules",
+        "type": "folder"
+      },
+      {
+        "value": "__MACOSX",
+        "type": "folder"
+      },
+      {
+        "value": ".git",
+        "type": "folder"
+      },
+      {
+        "value": ".github",
+        "type": "folder"
+      },
+      {
+        "value": ".workbuddy",
+        "type": "folder"
+      },
+      {
+        "value": "改版绘本",
+        "type": "folder"
+      },
+      {
+        "value": "daily_reports",
+        "type": "folder"
+      },
+      {
+        "value": ".designkit-history-delivery",
+        "type": "folder"
+      },
+      {
+        "value": ".zip",
+        "type": "suffix"
+      },
+      {
+        "value": ".7z",
+        "type": "suffix"
+      },
+      {
+        "value": ".bak",
+        "type": "suffix"
+      },
+      {
+        "value": ".patch",
+        "type": "suffix"
+      },
+      {
+        "value": ".sha256",
+        "type": "suffix"
+      },
+      {
+        "value": ".log",
+        "type": "suffix"
+      },
+      {
+        "value": ".map",
+        "type": "suffix"
+      },
+      {
+        "value": ".txt",
+        "type": "suffix"
+      },
+      {
+        "value": ".md",
+        "type": "suffix"
+      },
+      {
+        "value": ".html",
+        "type": "suffix"
+      },
+      {
+        "value": ".xlsx",
+        "type": "suffix"
+      },
+      {
+        "value": ".py",
+        "type": "suffix"
+      },
+      {
+        "value": ".docx",
+        "type": "suffix"
+      },
+      {
+        "value": ".pdf",
+        "type": "suffix"
+      },
+      {
+        "value": "软著补正素材_v2",
+        "type": "folder"
+      },
+      {
+        "value": "cloudfunctions",
+        "type": "folder"
+      },
+      {
+        "value": "cloudrun",
+        "type": "folder"
+      },
+      {
+        "value": "_",
+        "type": "prefix"
+      },
+      {
+        "value": "_verify_tmp",
+        "type": "folder"
+      },
+      {
+        "value": "generated-images",
+        "type": "folder"
+      }
+    ],
+    "include": []
+  },
+  "setting": {
+    "urlCheck": true,
+    "es6": true,
+    "enhance": true,
+    "postcss": false,
+    "minified": true,
+    "newFeature": true,
+    "coverView": true,
+    "nodeModules": false,
+    "autoAudits": false,
+    "showShadowRootInWxmlPanel": true,
+    "scopeDataCheck": false,
+    "uglifyFileName": false,
+    "checkInvalidKey": true,
+    "checkSiteMap": true,
+    "uploadWithSourceMap": false,
+    "compileHotReLoad": false,
+    "lazyloadPlaceholderEnable": false,
+    "useMultiFrameRuntime": true,
+    "useApiHook": true,
+    "useApiHostProcess": true,
+    "babelSetting": {
+      "ignore": [],
+      "disablePlugins": [],
+      "outputPath": ""
+    },
+    "enableEngineNative": false,
+    "useIsolateContext": true,
+    "userConfirmedBundleSwitch": false,
+    "packNpmManually": false,
+    "packNpmRelationList": [],
+    "minifyWXSS": true,
+    "disableUseStrict": false,
+    "minifyWXML": true,
+    "showES6CompileOption": false,
+    "useCompilerPlugins": false,
+    "compileWorklet": false,
+    "localPlugins": true,
+    "condition": false,
+    "swc": false,
+    "disableSWC": true
+  },
+  "compileType": "game",
+  "cloudfunctionRoot": "cloudfunctions/",
+  "libVersion": "2.30.4",
+  "appid": "wx34f8e2c7f47f1b25",
+  "projectname": "super-tongue-axi-v5862-new-home",
+  "condition": {
+    "game": {
+      "current": 0,
+      "list": [
+        {
+          "id": 0,
+          "name": "默认启动",
+          "query": "",
+          "scene": 1001
+        }
+      ]
+    }
+  },
+  "editorSetting": {
+    "tabIndent": "insertSpaces",
+    "tabSize": 2
+  },
+  "simulatorPluginLibVersion": {},
+  "isGameTourist": false,
+  "simulatorType": "wechat"
+}

@@ -1,0 +1,9 @@
+{
+  "name": "offline_session",
+  "version": "1.0.0",
+  "description": "线下网页版扫码核验会话（超级舌阿蜥·杭州关）",
+  "main": "index.js",
+  "dependencies": {
+    "wx-server-sdk": "~2.6.3"
+  }
+}

@@ -1,0 +1,40 @@
+{
+  "libVersion": "2.30.4",
+  "projectname": "super-tongue-axi-v5833-tongue-clean-fast-transition",
+  "condition": {
+    "game": {
+      "list": [
+        {
+          "name": "现场码",
+          "pathName": "",
+          "query": "scene=kzf_hz99",
+          "scene": 1047,
+          "launchMode": "defalut"
+        },
+        {
+          "name": "默认启动",
+          "query": "",
+          "scene": 1001
+        }
+      ]
+    }
+  },
+  "setting": {
+    "urlCheck": true,
+    "coverView": true,
+    "lazyloadPlaceholderEnable": false,
+    "skylineRenderEnable": false,
+    "preloadBackgroundData": false,
+    "autoAudits": false,
+    "useApiHook": true,
+    "showShadowRootInWxmlPanel": true,
+    "useStaticServer": false,
+    "useLanDebug": false,
+    "showES6CompileOption": false,
+    "compileHotReLoad": false,
+    "checkInvalidKey": true,
+    "ignoreDevUnusedFiles": true,
+    "bigPackageSizeSupport": false,
+    "useIsolateContext": true
+  }
+}

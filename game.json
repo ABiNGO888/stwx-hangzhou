@@ -1,0 +1,48 @@
+{
+  "deviceOrientation": "portrait",
+  "showStatusBar": false,
+  "networkTimeout": {
+    "request": 5000,
+    "connectSocket": 5000,
+    "uploadFile": 5000,
+    "downloadFile": 5000
+  },
+  "navigateToMiniProgramAppIdList": [],
+  "plugins": {},
+  "subpackages": [
+    {
+      "name": "runtime",
+      "root": "runtime/"
+    },
+    {
+      "name": "res_ui",
+      "root": "res_ui/"
+    },
+    {
+      "name": "res_core",
+      "root": "res_core/"
+    },
+    {
+      "name": "res_scene",
+      "root": "res_scene/"
+    },
+    {
+      "name": "res_ui_extra",
+      "root": "res_ui_extra/"
+    },
+    {
+      "name": "res_skins",
+      "root": "res_skins/"
+    },
+    {
+      "name": "res_jieqi",
+      "root": "res_jieqi/"
+    }
+  ],
+  "openDataContext": "openDataContext",
+  "permission": {
+    "scope.writePhotosAlbum": {
+      "desc": "用于把二十四节气图保存到你的手机相册"
+    }
+  }
+}
