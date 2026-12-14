@@ -14,7 +14,7 @@ titles = [
     ('广州', 'GUANGZHOU', 'guangzhou'), ('香港', 'HONG KONG', 'hongkong'),
     ('迪拜', 'DUBAI', 'dubai'), ('东京', 'TOKYO', 'tokyo'),
     ('巴黎', 'PARIS', 'paris'), ('纽约', 'NEW YORK', 'newyork'),
-    ('墨西哥城', 'MEXICO CITY', 'mexicocity'), ('台北夜市', 'TAIPEI NIGHT', 'taipeinight'),
+    ('墨西哥城', 'MEXICO CITY', 'mexicocity'), ('台北', 'TAIPEI', 'taipeinight'),
 ]
 
 SCALE = 3

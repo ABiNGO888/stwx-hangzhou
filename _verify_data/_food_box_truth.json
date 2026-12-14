@@ -1,0 +1,452 @@
+{
+ "bubble_tea": {
+  "image": "res_core/foods/bubble_tea.png",
+  "box": [
+   24,
+   8,
+   76,
+   108
+  ]
+ },
+ "pineapple_cake": {
+  "image": "res_core/foods/pineapple_cake.png",
+  "box": [
+   8,
+   24,
+   88,
+   80
+  ]
+ },
+ "scallion_pancake": {
+  "image": "res_core/foods/scallion_pancake.png",
+  "box": [
+   8,
+   20,
+   108,
+   88
+  ]
+ },
+ "oyster_omelet": {
+  "image": "res_core/foods/oyster_omelet.png",
+  "box": [
+   8,
+   20,
+   108,
+   84
+  ]
+ },
+ "lurou_fan": {
+  "image": "res_core/foods/lurou_fan.png",
+  "box": [
+   8,
+   20,
+   108,
+   88
+  ]
+ },
+ "gua_bao": {
+  "image": "res_core/foods/gua_bao.png",
+  "box": [
+   12,
+   8,
+   104,
+   88
+  ]
+ },
+ "cake": {
+  "image": "res_core/foods/cake.png",
+  "box": [
+   8,
+   8,
+   108,
+   108
+  ]
+ },
+ "fruit_apple": {
+  "image": "res_core/foods/fruit_apple.png",
+  "box": [
+   12,
+   8,
+   100,
+   108
+  ]
+ },
+ "fruit_orange": {
+  "image": "res_core/foods/fruit_orange.png",
+  "box": [
+   8,
+   8,
+   108,
+   108
+  ]
+ },
+ "fruit_grapes": {
+  "image": "res_core/foods/fruit_grapes.png",
+  "box": [
+   8,
+   12,
+   108,
+   104
+  ]
+ },
+ "fruit_watermelon": {
+  "image": "res_core/foods/fruit_watermelon.png",
+  "box": [
+   8,
+   16,
+   108,
+   96
+  ]
+ },
+ "roast_chicken": {
+  "image": "res_core/foods/roast_chicken.png",
+  "box": [
+   8,
+   16,
+   108,
+   92
+  ]
+ },
+ "red_braised_pork": {
+  "image": "res_core/foods/red_braised_pork.png",
+  "box": [
+   4,
+   20,
+   120,
+   87
+  ]
+ },
+ "golden_sweet_potato": {
+  "image": "res_core/foods/golden_sweet_potato.png",
+  "box": [
+   4,
+   12,
+   112,
+   100
+  ]
+ },
+ "shengjian_bao": {
+  "image": "res_core/foods/shengjian_bao.png",
+  "box": [
+   8,
+   12,
+   108,
+   104
+  ]
+ },
+ "old_shanghai_scallion_pancake": {
+  "image": "res_core/foods/old_shanghai_scallion_pancake.png",
+  "box": [
+   8,
+   20,
+   108,
+   84
+  ]
+ },
+ "scallion_oil_noodles": {
+  "image": "res_core/foods/scallion_oil_noodles.png",
+  "box": [
+   8,
+   16,
+   108,
+   96
+  ]
+ },
+ "dongpo_pork": {
+  "image": "res_core/foods/dongpo_pork.png",
+  "box": [
+   4,
+   13,
+   120,
+   101
+  ]
+ },
+ "dingsheng_gao": {
+  "image": "res_core/foods/dingsheng_gao.png",
+  "box": [
+   2,
+   8,
+   124,
+   110
+  ]
+ },
+ "longjing_xiaren": {
+  "image": "res_core/foods/longjing_xiaren.png",
+  "box": [
+   2,
+   18,
+   124,
+   92
+  ]
+ },
+ "xihu_cuyu": {
+  "image": "res_core/foods/xihu_cuyu.png",
+  "box": [
+   2,
+   26,
+   124,
+   76
+  ]
+ },
+ "sushi_lvdoutang": {
+  "image": "res_core/foods/sushi_lvdoutang.png",
+  "box": [
+   2,
+   10,
+   124,
+   106
+  ]
+ },
+ "tofu_pudding": {
+  "image": "res_core/foods/tofu_pudding.png",
+  "box": [
+   8,
+   16,
+   108,
+   92
+  ]
+ },
+ "xionghuangjiu": {
+  "image": "res_core/foods/xionghuangjiu.png",
+  "box": [
+   186,
+   45,
+   882,
+   1171
+  ]
+ },
+ "gz_claypot_rice": {
+  "image": "res_core/foods/gz_claypot_rice.png",
+  "box": [
+   7,
+   17,
+   112,
+   96
+  ]
+ },
+ "gz_boat_congee": {
+  "image": "res_core/foods/gz_boat_congee.png",
+  "box": [
+   21,
+   28,
+   88,
+   81
+  ]
+ },
+ "gz_chicken_biscuit": {
+  "image": "res_core/foods/gz_chicken_biscuit.png",
+  "box": [
+   17,
+   27,
+   96,
+   79
+  ]
+ },
+ "gz_beef_offal": {
+  "image": "res_core/foods/gz_beef_offal.png",
+  "box": [
+   20,
+   19,
+   94,
+   88
+  ]
+ },
+ "gz_rice_noodle_roll": {
+  "image": "res_core/foods/gz_rice_noodle_roll.png",
+  "box": [
+   18,
+   33,
+   92,
+   72
+  ]
+ },
+ "gz_herbal_tea": {
+  "image": "res_core/foods/gz_herbal_tea.png",
+  "box": [
+   32,
+   20,
+   80,
+   83
+  ]
+ },
+ "char_siu_bao": {
+  "image": "res_core/foods/char_siu_bao.png",
+  "box": [
+   4,
+   12,
+   112,
+   100
+  ]
+ },
+ "roast_goose": {
+  "image": "res_core/foods/roast_goose.png",
+  "box": [
+   8,
+   24,
+   108,
+   80
+  ]
+ },
+ "hk_yuanyang_milk_tea": {
+  "image": "res_core/foods/hk_yuanyang_milk_tea.png",
+  "box": [
+   8,
+   16,
+   88,
+   96
+  ]
+ },
+ "shawarma": {
+  "image": "res_core/foods/shawarma.png",
+  "box": [
+   8,
+   12,
+   108,
+   100
+  ]
+ },
+ "samosa": {
+  "image": "res_core/foods/samosa.png",
+  "box": [
+   8,
+   8,
+   108,
+   108
+  ]
+ },
+ "kebab": {
+  "image": "res_core/foods/kebab.png",
+  "box": [
+   4,
+   12,
+   112,
+   104
+  ]
+ },
+ "tokyo_sushi": {
+  "image": "res_core/foods/tokyo_sushi.png",
+  "box": [
+   24,
+   20,
+   76,
+   84
+  ]
+ },
+ "tokyo_takoyaki": {
+  "image": "res_core/foods/tokyo_takoyaki.png",
+  "box": [
+   8,
+   12,
+   112,
+   100
+  ]
+ },
+ "tokyo_taiyaki": {
+  "image": "res_core/foods/tokyo_taiyaki.png",
+  "box": [
+   20,
+   28,
+   92,
+   72
+  ]
+ },
+ "paris_croissant": {
+  "image": "res_core/foods/paris_croissant.png",
+  "box": [
+   4,
+   12,
+   112,
+   100
+  ]
+ },
+ "paris_macaron": {
+  "image": "res_core/foods/paris_macaron.png",
+  "box": [
+   8,
+   12,
+   108,
+   100
+  ]
+ },
+ "paris_crepe": {
+  "image": "res_core/foods/paris_crepe.png",
+  "box": [
+   8,
+   12,
+   108,
+   100
+  ]
+ },
+ "newyork_pizza": {
+  "image": "res_core/foods/newyork_pizza.png",
+  "box": [
+   16,
+   8,
+   100,
+   108
+  ]
+ },
+ "newyork_hotdog": {
+  "image": "res_core/foods/newyork_hotdog.png",
+  "box": [
+   4,
+   12,
+   112,
+   100
+  ]
+ },
+ "newyork_cheesecake": {
+  "image": "res_core/foods/newyork_cheesecake.png",
+  "box": [
+   8,
+   20,
+   108,
+   88
+  ]
+ },
+ "mexico_taco": {
+  "image": "res_core/foods/mexico_taco.png",
+  "box": [
+   20,
+   20,
+   92,
+   84
+  ]
+ },
+ "mexico_churro": {
+  "image": "res_core/foods/mexico_churro.png",
+  "box": [
+   28,
+   8,
+   76,
+   112
+  ]
+ },
+ "mexico_tamale": {
+  "image": "res_core/foods/mexico_tamale.png",
+  "box": [
+   4,
+   16,
+   112,
+   92
+  ]
+ },
+ "taipei_stinky_tofu": {
+  "image": "res_core/foods/taipei_stinky_tofu.png",
+  "box": [
+   8,
+   20,
+   100,
+   84
+  ]
+ },
+ "taipei_pig_blood_cake": {
+  "image": "res_core/foods/taipei_pig_blood_cake.png",
+  "box": [
+   12,
+   20,
+   104,
+   96
+  ]
+ }
+}

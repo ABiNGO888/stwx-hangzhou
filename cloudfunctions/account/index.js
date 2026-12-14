@@ -33,12 +33,16 @@ const DAILY_LOGIN_REWARD = 2;
 const STREAK7_BONUS = 5;
 // 每日任务奖励白名单：客户端只报 taskId，奖励金额以服务端为准（防篡改）
 // [2026-12-08 游戏圈推荐] game_recommend：玩家在游戏圈推荐组件里完成推荐后发放，
-//   金额服务端定价 10 颗；复用 credit_task 的 (openid + taskId + 上海日期) 幂等——
+//   [v326] 2026-12-14 定案降到 5 颗（原 10，与登录 +2 占比失衡）；复用 credit_task 的 (openid + taskId + 上海日期) 幂等——
 //   一天最多到账一次，重复点击/重放队列都只发一次，与客户端 24h 频率控制双保险。
-const DAILY_TASK_REWARDS = { play_run: 1, clear_level: 1, share: 1, game_recommend: 10 };
+// [v225] play_run / clear_level 已下线（用户 2026-12-12 定案：完成一局、通关一关不再发番薯）；
+//   credit_task 收到这两个 taskId 一律 unknown task，客户端也不再上报。
+const DAILY_TASK_REWARDS = { share: 1, game_recommend: 5 };
+// [v326] 节气广告换番薯每日上限（服务端权威，防脚本化刷取）：上海日计 10 次，次日自动重置。
+const JIEQI_AD_DAILY_CAP = 10;
 const MAX_LEDGER = 1e9;
-// 每日广告入账上限（防刷）：超过后 grant_ad 返回 code:'ad_daily_cap'
-const AD_DAILY_CAP = 10;
+// [v225] 普通广告（复活/救援/局内拾取回传）改为不设每日上限（用户 2026-12-12 定案）。
+//   防刷只靠 grantId 幂等 + 客户端调用点；不再有 ad_daily_cap。
 // 收支流水：只保留最近 50 条（db.command.push 的 slice:-LOG_CAP 自动裁剪，不占空间）
 const LOG_CAP = 50;
 
@@ -126,9 +130,22 @@ async function getDoc(openid) {
   return res.data && res.data.length ? res.data[0] : null;
 }
 
+// [v330] 美食相册「吃过」记录白名单化：仅布尔键、键名限长、上限 512 键（防脏数据膨胀）。只读透出，写入仍走 save_progress 白名单。
+function sanitizeFoodEaten(raw) {
+  var out = {};
+  if (raw && typeof raw === 'object' && !Array.isArray(raw)) {
+    var keys = Object.keys(raw);
+    for (var i = 0; i < keys.length && i < 512; i++) {
+      var k = String(keys[i] || '');
+      if (k && k.length <= 64 && raw[k]) out[k] = true;
+    }
+  }
+  return out;
+}
+
 async function handleGet(openid) {
   var doc = await getDoc(openid);
-  if (!doc) return { ok: true, potatoBank: 0, totalEarned: 0, jieqiOwned: [], ledgerVersion: 2 };
+  if (!doc) return { ok: true, potatoBank: 0, totalEarned: 0, jieqiOwned: [], foodEaten: {}, ledgerVersion: 2 };   // [v330] +foodEaten
   return {
     ok: true,
     potatoBank: clampInt(doc.potatoBank, 0, MAX_LEDGER),
@@ -136,6 +153,7 @@ async function handleGet(openid) {
     loginStreak: clampInt(doc.loginStreak, 0, 1e6),
     lastLoginDay: String(doc.lastLoginDay || ''),
     unlockedSkins: Array.isArray(doc.unlockedSkins) ? doc.unlockedSkins.slice() : [],
+    foodEaten: sanitizeFoodEaten(doc.gameProgress && doc.gameProgress.foodEaten),   // [v330] 美食相册点亮记录回填
     jieqiOwned: sanitizeJieqiOwned(doc.jieqiOwned),
     createdAt: clampInt(doc.createdAt, 0, 1e15),
     updatedAt: clampInt(doc.updatedAt, 0, 1e15),
@@ -307,24 +325,11 @@ async function handleSpend(event, openid) {
 // 用途：清除历史测试残留的污染值（如 60 颗）。按 openid 隔离，玩家只能清自己的账本。
 // 调用：{ action:'reset' }（微信开发者工具 → 云函数 account → 测试，或客户端 wx.__resetPotatoLedger()）
 async function handleReset(openid) {
-  var now = Date.now();
-  var today = shanghaiDayKey(now);
-  var doc = await getDoc(openid);
-  if (!doc) {
-    // 本来就没有记录，无需任何动作
-    return { ok: true, reset: false, potatoBank: 0, totalEarned: 0, ledgerVersion: 2 };
-  }
-  var oldBank = clampInt(doc.potatoBank, 0, MAX_LEDGER);
-  await db.collection(COLLECTION).doc(doc._id).update({
-    data: {
-      potatoBank: 0, totalEarned: 0,
-      loginStreak: 0, lastLoginDay: '', streak7Day: '',
-      tasks: {},
-      grantLog: pushLog([logEntry('reset', -oldBank, 0, today)]),
-      updatedAt: now
-    }
-  });
-  return { ok: true, reset: true, cleared: oldBank, potatoBank: 0, totalEarned: 0, ledgerVersion: 2 };
+  // [v227 · P0] 已永久下线：任何"一键清零玩家台账"的通道都不允许存在。
+  //   背景（用户 2026-12-12 18:57 明确定为 P0）：版本更新绝不能让云端番薯数字归零或变小，
+  //   线上已有大量玩家在玩，台账只能靠正常收支（_.inc 增量）变动，绝不接受绝对值覆盖。
+  //   保留 action 只为让旧客户端拿到明确失败，不会再改任何数据。
+  return { ok: false, code: "reset_disabled", potatoBank: 0, totalEarned: 0, ledgerVersion: 2 };
 }
 
 // 赠送皮肤（免费解锁，幂等）：用于线下扫码（如杭州现场扫小程序码送白娘子）。
@@ -387,10 +392,8 @@ async function handleGrantAd(event, openid) {
   if (ids.indexOf(grantId) >= 0) {
     return { ok: true, granted: 0, dup: true, potatoBank: clampInt(doc.potatoBank, 0, MAX_LEDGER), totalEarned: clampInt(doc.totalEarned, 0, MAX_LEDGER), ledgerVersion: 2 };
   }
+  // [v225] 无每日上限：adGrantDay/adGrantCount 仅作统计记录，不再拦截发放。
   var dayCount = String(doc.adGrantDay || '') === today ? clampInt(doc.adGrantCount, 0, 1e6) : 0;
-  if (dayCount >= AD_DAILY_CAP) {
-    return { ok: false, code: 'ad_daily_cap', potatoBank: clampInt(doc.potatoBank, 0, MAX_LEDGER), totalEarned: clampInt(doc.totalEarned, 0, MAX_LEDGER), ledgerVersion: 2 };
-  }
   var nextIds = ids.concat([grantId]).slice(-40);
   var predictedBank = clampInt(doc.potatoBank, 0, MAX_LEDGER) + 1;
   await db.collection(COLLECTION).doc(doc._id).update({
@@ -399,6 +402,69 @@ async function handleGrantAd(event, openid) {
       adGrantIds: nextIds, adGrantDay: today, adGrantCount: dayCount + 1,
       updatedAt: now,
       grantLog: pushLog([logEntry('ad_reward', 1, predictedBank, today)])
+    }
+  });
+  var d2 = await getDoc(openid);
+  return {
+    ok: true, granted: 1,
+    potatoBank: d2 ? clampInt(d2.potatoBank, 0, MAX_LEDGER) : predictedBank,
+    totalEarned: d2 ? clampInt(d2.totalEarned, 0, MAX_LEDGER) : predictedBank,
+    ledgerVersion: 2
+  };
+}
+
+// [v210 2026-12-12] 节气图鉴「看 30 秒广告得 1 颗番薯」专用发放通道。
+//   用户口径：购买节气相片番薯不足 → 看完整广告 +1 颗，可无限次重复观看，每次 1 颗。
+//   与 grant_ad 分开：①不设每日 10 颗上限（激励视频「看完才发」本身就是限流阀）；
+//   ②grantId 幂等防重复发放（同一次观看重试只发 1 颗）；③独立 jieqiAdGrantIds 字段，
+//   不占用复活/分享广告的每日额度，也不污染它们的统计。
+//   ★最高铁律：这里只「发放玩家看完广告应得的 +1 颗」，绝不改动玩家的分数、
+//   解锁道具、节气照片、已吃食物等任何既有数据；也不接受客户端上报余额。
+async function handleGrantJieqiAd(event, openid) {
+  // [v225] 客户端新包已彻底移除节气广告入口（用户 2026-12-12 定案：这一项不再产出番薯）。
+  //   服务端暂时保留「发放」能力，只为不伤害仍在线的旧版本（它们看完广告必须能拿到这颗，
+  //   否则老玩家白看广告）。待新包全量替换后，本函数可整段删除。
+  var grantId = String(event && event.grantId || '');
+  if (!grantId) return { ok: false, errMsg: 'no grantId' };
+  var now = Date.now();
+  var today = shanghaiDayKey(now);
+  var doc = await getDoc(openid);
+  if (!doc) {
+    await db.collection(COLLECTION).add({
+      data: {
+        playerId: openid, potatoBank: 1, totalEarned: 1,
+        loginStreak: 0, lastLoginDay: '', streak7Day: '',
+        unlockedSkins: [], tasks: {},
+        jieqiAdGrantIds: [grantId],
+        grantLog: [logEntry('jieqi_ad_reward', 1, 1, today)],
+        createdAt: now, updatedAt: now
+      }
+    });
+    return { ok: true, granted: 1, potatoBank: 1, totalEarned: 1, ledgerVersion: 2 };
+  }
+  var ids = Array.isArray(doc.jieqiAdGrantIds) ? doc.jieqiAdGrantIds : [];
+  if (ids.indexOf(grantId) >= 0) {
+    // 幂等命中：同一段广告只发一次，重试不重复发放。
+    return { ok: true, granted: 0, dup: true, potatoBank: clampInt(doc.potatoBank, 0, MAX_LEDGER), totalEarned: clampInt(doc.totalEarned, 0, MAX_LEDGER), ledgerVersion: 2 };
+  }
+  // [v326] 2026-12-14 用户定案：节气广告换番薯加每日上限（上海日计 10 次，权威在服务端）。
+  //   幂等命中（上面 dup 提前返回）不占额；独立字段计数，不受 grantLog 50 条裁剪影响。
+  var adDay = String(doc.jieqiAdDay || '');
+  var adCount = Math.max(0, Math.round(Number(doc.jieqiAdCount) || 0));
+  if (adDay !== today) { adDay = today; adCount = 0; }
+  if (adCount >= JIEQI_AD_DAILY_CAP) {
+    return { ok: false, errMsg: 'daily_cap', cap: JIEQI_AD_DAILY_CAP, potatoBank: clampInt(doc.potatoBank, 0, MAX_LEDGER), totalEarned: clampInt(doc.totalEarned, 0, MAX_LEDGER), ledgerVersion: 2 };
+  }
+  var nextIds = ids.concat([grantId]).slice(-200);
+  var predictedBank = clampInt(doc.potatoBank, 0, MAX_LEDGER) + 1;
+  await db.collection(COLLECTION).doc(doc._id).update({
+    data: {
+      potatoBank: _.inc(1), totalEarned: _.inc(1),
+      jieqiAdGrantIds: nextIds,
+      jieqiAdDay: today,
+      jieqiAdCount: adCount + 1,
+      updatedAt: now,
+      grantLog: pushLog([logEntry('jieqi_ad_reward', 1, predictedBank, today)])
     }
   });
   var d2 = await getDoc(openid);
@@ -471,7 +537,8 @@ async function handleUnlockSkin(event, openid) {  var skinId = String(event && e
 // 错过的节气要花 JIEQI_UNLOCK_COST 颗黄金番薯解锁成彩色。
 //   · collect：免费收录（客户端在节气当天打开图鉴时上报），不扣费、天然幂等；
 //   · buy    ：原子扣费（potatoBank >= cost 才更新），价格**只认服务端常量**，绝不采信客户端传的 cost。
-var JIEQI_UNLOCK_COST = 10;
+// [v225] 用户 2026-12-12 定案：错过节气窗口的补解锁价格 10 → 5 颗（节气广告收入项已下线）。
+var JIEQI_UNLOCK_COST = 10;   // [v225] 节气卡补解锁价：10 颗/张（与客户端同值）
 function sanitizeJieqiOwned(arr) {
   var out = [], i, v;
   if (!Array.isArray(arr)) return out;
@@ -542,6 +609,54 @@ async function handleJieqiUnlock(event, openid) {
   };
 }
 
+// [v233] 账本类 action 白名单：只有这些允许进批量通道（get/save_progress/reset/audit 一律不进）。
+var LEDGER_BATCH_ACTIONS = {
+  claim_login: 1, credit_task: 1, spend: 1, grant_skin: 1, unlock_skin: 1,
+  jieqi_unlock: 1, grant_ad: 1, grant_jieqi_ad: 1, report_bank: 1
+};
+async function dispatchLedgerOp(event, openid) {
+  var action = event && event.action;
+  if (action === 'claim_login') return await handleClaimLogin(openid);
+  if (action === 'credit_task') return await handleCreditTask(event, openid);
+  if (action === 'spend') return await handleSpend(event, openid);
+  if (action === 'grant_skin') return await handleGrantSkin(event, openid);
+  if (action === 'unlock_skin') return await handleUnlockSkin(event, openid);
+  if (action === 'jieqi_unlock') return await handleJieqiUnlock(event, openid);
+  if (action === 'grant_ad') return await handleGrantAd(event, openid);
+  if (action === 'grant_jieqi_ad') return await handleGrantJieqiAd(event, openid);
+  if (action === 'report_bank') return await handleReportBank(event, openid);
+  return { ok: false, errMsg: 'unknown action: ' + String(action) };
+}
+// [v233] 一次请求处理多条流水：入参 ops=[{action,...}]，按顺序逐条执行（每条自身幂等）。
+//   返回 results 与 ops 一一对应，客户端据 results[i] 决定该条是否出队。
+//   顶层 ok 只代表「批量请求本身被受理」，不代表每一条都成功——
+//   这样单条 insufficient（余额不足）不会把整批判成失败、导致队列永远重放。
+async function handleBatchOps(event, openid) {
+  var ops = Array.isArray(event && event.ops) ? event.ops : [];
+  if (!ops.length) return { ok: false, errMsg: 'empty ops' };
+  if (ops.length > 40) ops = ops.slice(0, 40);
+  var results = [];
+  var lastBank = null;
+  for (var i = 0; i < ops.length; i++) {
+    var one = ops[i] || {};
+    var act = String(one.action || '');
+    var row;
+    if (!Object.prototype.hasOwnProperty.call(LEDGER_BATCH_ACTIONS, act)) {
+      row = { ok: false, errMsg: 'action not batchable: ' + act };
+    } else {
+      try { row = await dispatchLedgerOp(one, openid); }
+      catch (eOp) { row = { ok: false, errMsg: (eOp && eOp.message) || String(eOp) }; }
+      if (!row || typeof row !== 'object') row = { ok: false, errMsg: 'bad result' };
+    }
+    row.action = act;
+    if (isFinite(Number(row.potatoBank))) lastBank = Math.round(Number(row.potatoBank));
+    results.push(row);
+  }
+  var out = { ok: true, batch: true, count: results.length, results: results };
+  if (lastBank !== null) out.potatoBank = lastBank;
+  return out;
+}
+
 exports.main = async (event) => {
   var wxContext = cloud.getWXContext();
   var openid = wxContext && wxContext.OPENID ? wxContext.OPENID : '';
@@ -552,23 +667,13 @@ exports.main = async (event) => {
     if (action === 'get') return await handleGet(openid);
     // 兼容旧客户端：sync 一律只读返回，绝不采信客户端上报的余额（封死 max-merge 污染通道）
     if (action === 'sync') return await handleGet(openid);
-    if (action === 'claim_login') return await handleClaimLogin(openid);
-    if (action === 'credit_task') return await handleCreditTask(event, openid);
-    if (action === 'spend') return await handleSpend(event, openid);
-    // 赠送皮肤（免费解锁，幂等）：线下扫码送白娘子等场景
-    if (action === 'grant_skin') return await handleGrantSkin(event, openid);
-    // 消耗黄金番薯解锁皮肤（原子扣减 + 登记解锁）
-    if (action === 'unlock_skin') return await handleUnlockSkin(event, openid);
-    // [2026-12-08] 二十四节气图鉴彩色解锁：mode=collect 免费收录 / mode=buy 扣 10 颗番薯
-    if (action === 'jieqi_unlock') return await handleJieqiUnlock(event, openid);
+    // [v233] 批量账本流水：结算时把 3~5 条合并成一次请求，避免逐条同步阻塞
+    if (action === 'batch_ops') return await handleBatchOps(event, openid);
+    if (Object.prototype.hasOwnProperty.call(LEDGER_BATCH_ACTIONS, action)) return await dispatchLedgerOp(event, openid);
     // 审计：只读返回台账全貌 + 最近 50 条收支流水，供核对「这个数字是怎么来的」
     if (action === 'audit') return await handleAudit(openid);
-    // 重置：权威清零当前玩家台账（清除测试污染值如 60），绝不发放
+    // [v227 · P0] reset 已禁用（见 handleReset）：云端台账只走增量，任何版本都不得改写玩家番薯数字
     if (action === 'reset') return await handleReset(openid);
-    // [v5.9.21] 看广告/分享补次：真实入账 +1 颗（grantId 幂等 + 每日上限）
-    if (action === 'grant_ad') return await handleGrantAd(event, openid);
-    // [v5.9.22] 过关上报口袋番薯数（只做对账记录，不改权威余额）
-    if (action === 'report_bank') return await handleReportBank(event, openid);
     // [v140] 玩家主动备份进度；只写 gameProgress 字段，余额仍由服务端权威管理。
     if (action === 'save_progress') return await handleSaveProgress(openid, event);
     return { ok: false, errMsg: 'unknown action: ' + String(action) };

@@ -1,3 +1,279 @@
+// [v230 · 2026-12-12] 计分板「保存进度」去掉内部机制话术，改为「点下去云端就已同步好」（用户 20:05 截图）：
+//   用户原话：不要「已保存本机 / 云端稍后自动补传」这些内部处理说法，只想知道存好还是没存好；
+//   并且「按下去的时候就应该已经云端同步好了」，不是只存本机等以后补。
+//   ① 画面只有三种字：保存进度 → 保存中… → 已保存（绿）/ 没存好，点此重试（橙红，可再点）。
+//   ② 判定收紧：只有云端 save_progress 明确回 ok 才显示「已保存」，本地落盘不再冒充成功。
+//   ③ 预热：计分板一出现就在后台静默同步一次（清过期续玩档 + 落盘 + save_progress），
+//      玩家真正点按钮时云端多半已写好 → 点下即「已保存」，同时后台再幂等覆盖写一次。
+//   ④ 通道抖动（快速 fail / 回包异常）自动重试最多 3 次；静默超时如实报「没存好」，
+//      玩家再点一次即可（save_progress 是幂等覆盖写，重发无副作用）。
+//   ⑤ 全链路提示语同步去内部化：暂停面板两步保存也改成「进度已保存 / 没存好，请再点一次」。
+// [v229 · 2026-12-12] 24 节气长卷下滑到一半时，解锁弹窗的「否 / 是」按不动（用户 20:02 截图）：
+//   根因＝弹窗绘制是在 drawJieqiOverlayBase() 里，而该函数整体被包在 translate(0, -pageT*VIEW_H) 内，
+//   滑到一半时弹窗视觉上移半屏；但点击热区（jieqiUnlockLayout）一直是固定屏幕坐标 → 看着按钮在那里却点不到。
+//   修法：①弹窗移出 base，改在 drawJieqiOverlay 尾部以固定屏幕坐标画一次（相册页早退分支也补画），
+//     永远压在最上层；②弹窗打开期间长卷/相册不再跟手滚动（modal 独占输入）。
+//   规则：只要弹窗能看见，长卷滚到任何位置都必须能按「否 / 是」。
+// [v228 · 2026-12-12] 过关计分板「保存进度」一直停在「保存中…」循环（用户 19:02 报）：
+//   根因＝saveProgressToCloud 只靠 wx.cloud.callFunction 的 success/fail 两个回调收尾，
+//   真机上这两个回调偶发都不来（云函数超时、通道被吞，本项目历史顽疾），onDone 永远不执行，
+//   tallySaveBusy 就一直是 true，按钮无限循环；另一条成因是快照构建一旦抛错，整段流程直接中断。
+//   修法：①saveProgressToCloud 内置 8 秒看门狗：没回包就按「已存本机」如实收尾，
+//     同时后台用同一份快照补发一次 save_progress（幂等覆盖写，重发无副作用）；
+//     ②快照构建 try 包裹，异常只降级为空快照，绝不中断；
+//     ③计分板按钮再加一条 9 秒死线 + 代次守卫（mySeq），迟到回包和旧定时器都不污染下一轮；
+//     ④所有收尾统一走 tallySaveSettle，状态不可能停在「保存中」。
+//   结果：按钮最长 9 秒内一定变成「已保存到云端 / 已保存到本机」，本地存档一定是已落盘的。
+// [v227 · 2026-12-12 · P0] 两个数字永不因版本改动归零（用户 18:56/18:57 两次强调为 P0 第一要件）：
+//   ① 永久累计分数 / 最高分：新增独立「历史最高水位」super_tongue_axi_v50_score_hwm，只增不减。
+//      启动加载 progress 后先与水位取大；每次落盘抬高水位；暂停续玩档回退不得降分；
+//      云端榜单拉到自己那条时若云端更高则反向补回本地。任何路径都不可能把玩家分数改小。
+//   ② 云端番薯余额 potatoBank：删除「余额≥50 自动请求云端清零」逻辑、删除 Console 一键清零入口；
+//      account 云函数的 reset 已禁用（reset_disabled），offline_session 的批量清零已删除。
+//      云端余额此后只能由 _.inc 增量接口变动，客户端没有任何清零或绝对值覆盖路径。
+// [v226 · 2026-12-12] 「看完广告必到账」兜底（用户反馈：看完广告隔一阵没点关闭，那颗番薯就自己不到账）：
+//   根因＝微信激励视频只有 onClose 一个终态回调，真机偶发不触发；玩家看完停在广告结束页迟迟不点关闭也不触发，
+//   而旧看门狗 60s 一到就判 timeout 并清空回调 —— 等玩家回到游戏，那次广告已被丢弃，番薯永久不到账。
+//   修法：①show 成功后等 Promise resolve 记下真实上屏时刻；②onHide 记「展示期间进过后台」；
+//   ③回到小游戏 onShow 时先给 onClose 400ms 抢跑，没来就按已展示时长判定：≥6 秒视为完整看完，
+//     当场走与 onClose 完全相同的到账链路（+1 入账 + 到账成功动画），不需要玩家点任何领取按钮；
+//   ④看门狗在「已播够」时不再判失败，只延长一次并保持 pending，等玩家回来结算。
+//   防刷边界不变：只有玩家自己点了广告才进 pending；中途关闭展示时长不足 6 秒一律判未完成、不发。
+// [v225 · 2026-12-12] 番薯记账口径调整（用户定案）：
+//   ①收入项删除「完成 1 局游戏 +1」「通关 1 个关卡 +1」「二十四节气广告 +1」——三者不再产出番薯；
+//   ②普通广告（复活 / 救援 / 局内回传）取消每日 10 次上限，只靠 grantId 幂等防重；
+//   ③局内获得的番薯（拾取黄金番薯 + 出框奖励）合计每局最多 1 颗进库存，第 2 颗起只给分数与特效；
+//   ④所有收支统一流水口径：先入待补队列 → pendNet 乐观入账 → 云端确认只校准 cloudBank；
+//     结算只 flushGiftOps，删掉「本地 − 云端净值」猜账（旧版每局封顶 5 颗，超出部分补不进云端即真丢）；
+//   ⑤节气卡补解锁 10 → 5 颗（客户端与服务端同值）。
+// [v222 · 2026-12-12] 云端解锁/发放判断机制**整体重写**（真机第 3 次仍停在「马上就好 · 番薯正在到账」）：
+//   现场：广告看完后画面永久停在等待态，余额不动（如「您尚有 1 颗」），也没有任何进度感。
+//   根因（v219~v221 反复没根治的三条）：①判断全靠「回调链」——一轮快照/补发要在回调里再排下一轮，
+//   真机 callFunction success 回调偶发被吞，那一环没回来整条链就静默断掉，之后既不判到账也不收尾；
+//   ②靠「在飞标志」防并发，标志一旦卡住（既不 success 也不 fail）所有补发被 early-return 挡掉，
+//   连下一次调度都不排 → 定时器全灭；③失败分支把 busy 放开，等待态只剩一个「关闭」按钮，玩家看不到进度。
+//   改法：新增**自驱动云端任务泵** jieqiJobPump —— 只要有一笔云端任务（广告发放 / 购买扣费）没定论，
+//   就每 600ms 自驱一跳；每一跳都独立做三件事：按本地权威账本判一次 → 发一次只读 get（自带 3s 看门狗、
+//   在飞 3.5s 作废）→ 到点同 grantId 幂等补发；任何回调丢失最多损失一跳，绝不断链。
+//   终止只看事实：广告＝余额 ≥ 基准+1；购买＝已拥有 / 云端确认不足；到预算（广告 40s / 购买 24s）
+//   给自然兜底。等待期间 busy 恒为真 → 按钮显示「处理中…」循环点动画（用户明确要求），
+//   点它不关弹窗、不触发任何事务，只补踢一下泵。广告预热(只备料)/结束即发(同帧)保持不变。
+// [v221 · 2026-12-12] 真机「看完广告后永久停在『马上就好 · 番薯正在到账』」根治 + 到账动画升级：
+//   现场：云端可能早已 +1，界面却一直停在等待态、玩家也看不到真实到账。
+//   根因（两条静默死路）：①到账探测 v219 是「快照回调里再排下一轮」的串联写法，只要有一次
+//   success 回调被吞，整条探测链就无声断掉，之后既不再判到账也不收尾；②补发链依赖在飞标志
+//   jieqiAdGrantBusy，一旦某次 callFunction 既不 success 也不 fail（看门狗也被挂起），标志永久为真，
+//   后续每次补发都 early-return，既发不出去也不再排下一次 → 永久停在等待画面。
+//   改法：①探测改为每轮独立定时（0.4/0.9/1.6/2.6s），到点先按本地权威账本判一次（不依赖回调），
+//   再踢一次只读快照，另设 380ms 到期兜底判点；②在飞标志加时间戳，>4.5s 视为作废并释放
+//   （补发入口/发放入口都先释放一次）；③补发不再因界面 busy 跳过，只认「有没有在飞」；
+//   ④6 轮（约 33s）到顶不放弃：进 ad_later 自然文案并立刻 flushGiftOps() 重放待补队列，
+//   这颗广告确实看完了、同一 grantId 幂等，当下或下次回到前台必到账；
+//   ⑤到账动画按用户口径重做：余额数字从旧值逐个跳到新值（9→10）并轻微弹出，右侧飘「+1」，
+//   完成态停留 1.9s→2.2s 让动画完整播完，去掉重复的「现在有 X 颗」文案。
+// [v220 · 2026-12-12] 广告番薯「不看完不发」铁律 + 预热只备料（用户口径：广告没完成也不能发送，
+//   但要做到后台记录的无感体验）：
+//   v219 的预热在**播广告之前**就把 grant_jieqi_ad 写进待补队列，若播放期间队列被重放
+//   （切后台回来/网络恢复触发 flushGiftOps），就会在广告未看完时白送一颗 —— 违反规则，必须改掉。
+//   现行：①预热只做纯本地/只读的三件事——生成 grantId 存在 adGrantArmed（仅「上膛」候选）、
+//   踢一次只读快照把云通道热起来、记一条后台诊断；**不入队、不发任何云调用**。
+//   ②唯一提交点是广告 okAd 分支（onClose 且 res.isEnded===true）：同一帧取上膛 ID 转正为 adGrantId，
+//   由 jieqiAdGrantCall 一次性「先入队落盘、再发 grant」——入队与发送仍同帧完成，玩家无感。
+//   ③广告没看完（提前关闭/onError/timeout）：作废上膛 ID、清 adPending、清所有补发定时器，
+//   任何补发/重放路径都不可能发出这颗。
+//   ④后台记录全靠 __jieqiAdPrewarm / __jieqiAdGrantDiag 诊断对象，画面仍零机制词。
+// [v219 · 2026-12-12] 二十四节气番薯「云端判断层」整体重写（用户反馈：点了 5 秒没反馈 / 反馈回来没真到账 / 停住）：
+//   根因三条：①拿云回包当唯一真相（本机回包常被吞）；②并发多个云调用把通道打满，grant_jieqi_ad 根本到不了云端；
+//   ③JIEQI_AD_MAX_ATTEMPTS 只引用未定义，上限从不生效 → 无限等待。
+//   重写：①新增统一云账本快照层（只读 get 单飞 + 回调/Promise 双通道 + 3s 看门狗 + 串行重试），
+//   余额与已解锁一律以快照为准；②点「确认」同一帧进「正在解锁」（即时反馈），随后用 0.6/0.9/1.5/2.5s
+//   快照收敛序列确认真实结果：已拥有→成功翻开彩色、余额不足→番薯不足、未扣→幂等补发一次（云端已拥有
+//   直接 alreadyOwned，绝不重复扣）；③广告到账改「快照判到账 + 同 grantId 幂等补发」，上限补齐 6 轮，
+//   到账即 +1 动画与真实余额，超出则自然收尾、绝不停在等待态；④step1→step2 加余额闸门，不够不再让玩家白点确认。
+//   全程零云端写入、幂等不重复、不碰玩家既有数据，画面无任何机制词（符合体验铁律）。
+// [v218 · 2026-12-12] 真机「看广告后一直马上就好·最后也没到账」根治：v217 的观察期「只 get 不 grant」
+//   在 grant 请求本身发不到云端的真机（本次云端日志 14:58~15:00 全程只有 get、余额卡 4 没涨）上，
+//   5 次补发用尽后永远补不回账 → 永久等待。①观察期也用同一 grantId 持续幂等补发（云端 dup 不重复发），
+//   有界上限 18 次（约 60s），超时进自然兜底态 allow 关闭、绝不无限等。②到账后先停「到账成功 +1」
+//   完成态约 1.9s（含 +1 动画与真实余额）再自动收尾，不再一闪而过像没到账。③补发/完成全程零云端写入、
+//   幂等不重复、不碰玩家任何既有数据，符合体验铁律（画面无机制词）。
+// [v217 · 2026-12-12] 真机看广告到账后界面卡「马上就好」修复：v216 的 ad_pending 只靠云回包推进，
+//   回包被吞（本机真机反复出现）时云端 14:52 已发到 4 颗、本地却永久停在等待态。
+//   ①发放前记本地账本基准 adBaseBank，补发调度每次 tick 先以「本地权威账本 ≥ 基准+1」判到账
+//     （jieqiAdSettleIfBanked），到账即自动收尾到 +1 动画与真实余额，全程不依赖回包、玩家零操作。
+//   ②补发 5 次用尽后进入观察期（每 3s）：主动只读 get 对齐云端权威余额到本地（纯回填，不写云端），
+//     再凭 base+1 收尾；绝不重发 grant、不重复扣。③打开图鉴的只读 get 补齐 applyCloudLedger 余额回填。
+//   ④动画起点改用发放前基准，确保画成「3→4」而非「4→4」。纯状态机/对账改造，不碰玩家任何既有数据。
+// [v216 · 2026-12-12] 体验铁律落地：游戏画面彻底移除内部机制/事务文辞与按钮：
+//   ①广告看完回包被吞→不再显示「重试到账」让玩家点，改为后台用同一 grantId 幂等自动补发
+//     （1.2s/2.5s/5s/8s/8s 退避，云端 dup 不重复发），到账即自动 +1 动画＋弹窗数字变真实余额。
+//   ②删除画面全部事务词按钮/文案：「重试到账/重试核对/重试解锁/补发中/核对中/处理中/等待云端确认/
+//     联网后自动/已记下/核对云端账本/errMsg 原文」一律不出现；等待态只显示「马上就好，请稍候」+
+//     一个「关闭」，玩家全程无需操作。
+//   ③保留全部后台可靠性：双通道、看门狗、settled 幂等、预写待补队列、对账/补发定时器（closing 清理）。
+//   纯交互/文案/调度改造，不碰玩家分数/解锁/照片/食物/账本，也不重复发番薯。
+// [v215 · 2026-12-12] 真机「广告已看完→处理中…」卡死 + 云端慢体感优化：
+//   ①修复 v213 漏设 adPending=true 导致「重试到账」早退、busy 永不解除的永久卡死；补发函数所有早退分支都清 busy。
+//   ②云调用看门狗 6s→3s（云端实测仅 43~206ms），回包被吞时等待减半。
+//   ③凡云端处理（购买扣费/广告发放/补发/对账）按钮立即显示「处理中」+ 循环转点动画，给出即时反馈。
+//   ④ad_pending 弹窗去掉重复三行的 detail，界面清爽。全程不碰玩家分数/解锁/照片/食物/账本。
+// [v214 · 2026-12-12] 购买节气对账死结修复：reconcile get 失败/超时后不再停「暂不敢重扣」等玩家
+//   反复手动点，改为 reconcile_pending 状态——文案明确「没确认扣费、绝不重复扣、联网后自动核对」，
+//   后台按 1.5s/3s/6s 退避自动只读对账 3 次（只 get 不 buy），已扣直接点亮、未扣回 step2；
+//   按钮改「重试核对」。全程不碰玩家分数/解锁/照片/食物/账本，不重复扣费。
+// [v213 · 2026-12-12] 广告看完但发放回包未达（timeout/offline）的体验修正：
+//   新增 ad_pending 状态——明确告知「广告已看完，番薯联网后自动 +1、不用重看」，按钮由
+//   「重试解锁/再看广告」改为「重试到账」（复用同一 grantId 幂等补发，不重播、不扣费）。
+//   发放成功后统一走 +(1) 动画落地。grantId 本就预写待补队列，数据从不会丢——纯文案/交互修正，
+//   不碰玩家分数/解锁/照片/食物/账本。
+// [v212 · 2026-12-12] 节气广告 +1 到账可见动画：解锁弹窗 step3 也显示余额，发放成功后 1.5s 内
+//   画「金色 +1 上飘 + 数字变化」，明确表达「7 加了 1 变 8」。同时部署线上 account 云函数的
+//   grant_jieqi_ad（此前线上仍是 12-08 旧版缺此 action，是广告看完不 +1 的真因）。
+//   纯客户端动画 + 云函数部署，不碰玩家分数/解锁/照片/食物/账本既有数据。
+// [v211 · 2026-12-12] 关卡内「可吃黄金番薯」出现机制改造：从每关必出改为 33.4% 概率出现，
+//   位置 x 沿地图全长随机、y 以中间与中高为主（关卡高 960，重心≈0.42H）；保留墙/弹床/起点/终点避障。
+//   只动这一颗可吃道具的投放，不改地图数据、不碰云端账本/分数/解锁/照片/食物。
+// [v210 · 2026-12-12] 节气图鉴「看 30 秒广告得 1 颗番薯」+ 云端核对机制加固：
+//   ① 买节气相片番薯不足 → 弹「否 / 是·看广告 +1」：按是播完整 30 秒广告 → 服务端发 1 颗，
+//      可无限次重复、每次 1 颗。新增云函数 action grant_jieqi_ad（grantId 幂等、无每日上限、
+//      独立 grantIds 字段，不占用复活/分享广告额度）；只发「看完广告应得的 1 颗」，绝不改玩家
+//      分数/解锁/照片/食物等既有数据，绝不采信客户端上报余额。
+//   ② 客户端 jieqiAdGrantPotato 复用 v209 双通道（callback+Promise+6s 看门狗+settled 幂等+预写
+//      待补队列），广告回调/云回包被吞也能拿到权威结果或幂等补发，不会卡在「发放中」。
+//   ③ 广州 L5 验收脚本断言对齐 12-11 编辑器新地图（theme=forest/foods=23/walls=22）。
+//   验收 _verify_jieqi_ad_potato.js；云端全部只读复查，零写入。
+//
+// [v209 · 2026-12-12] 正式版「购买节气 → 云端核对失败 / reconcile callback timeout」根治：
+//   真因（云端 CLS 只读核对已证）：account 云函数的 jieqi_unlock / get 都在 200ms 内成功返回、
+//   账本完好零扣费；但真机 wx.cloud.callFunction 的 success 回调偶发被吞 → 6s 看门狗误判 timeout
+//   → 自动对账 get → 回调又被吞 → 6s → 「解锁未完成 / 云端核对失败，暂不敢重扣」死结。
+//   修复：jieqiUnlockBuy / jieqiUnlockReconcile 的云调用改「callback + Promise 双通道 + 幂等结算」，
+//   success/fail 处理抽成局部 handler，callFunction 返回的 Promise.then 兜底，谁先兑现谁结算，
+//   settled/done 闸门保证迟到的一路不覆盖 —— 回调被吞也能拿到云端权威结果（余额不足给「番薯不足」、
+//   已扣直接点亮），绝不重复扣费、绝不重复解锁。云端零改动。
+//   验收 _verify_unlock_v209.js 16/16；解锁专项 _verify_jieqi_unlock.js 109/109、v207 20/20 全绿。
+//
+// [v208 · 2026-12-10] 点节气卡片响两声效果音根治：
+//   同一次点击在 handlePress(14435 按下)与 onTouchEnd(15124 抬起快按)各播一次 playUiClickSound。
+//   删掉抬起那次，只留按下即时音：点卡片/相片收回=1声、长按存相册=0声(本就不播)、
+//   美食相册(15106)=1声、点空白导览(14435)=1声、快进(14431)=1声，全部正常。
+//
+// [v207 · 2026-12-10] 手机真机购买节气「卡住 / 余额 6 颗却显示解锁未完成」根治：
+//   根因：确认购买时本地余额快照（弹窗上「您尚有 X 颗番薯」）明明不足 10 颗，代码仍发云端 buy 请求；
+//   真机上 wx.cloud.callFunction 的 success 回调偶发被吞 → 6s 看门狗超时 → 自动只读 get 对账 → 回包又被吞
+//   再 6s → 弹「解锁未完成 / 云端核对失败」，玩家要刷新才好。云函数本就是 potatoBank>=cost 才原子扣减，
+    //   本地不足时请求必然返回 insufficient，这一趟网络纯属多余且会卡。
+//   ①confirmStep 用本地权威余额前置拦截：不足直接给「番薯不足，还差 N 颗」、零云端请求、零看门狗；
+//   ②对账回来云端也确认没扣且余额不足 → 直接不足结论，不再回 step2 让玩家反复确认；
+//   ③渲染层 code=insufficient 时标题改「番薯不足」、右按钮「知道了」直接关闭（不再「重试解锁」死循环），
+//     副文案提示「观看广告可以领取番薯」；其它失败码（含 timeout 结果未知）行为不变，仍走对账。
+//   沙盒 devFresh 不受拦截影响；诊断探针 GameGlobal.__jieqiUnlockDiag.localBlock 可真机核对。
+//   验收 _verify_unlock_v207.js 20/20、_verify_jieqi_unlock.js 109/109（夹具余额按新逻辑设足）。
+//
+// [v206 · 2026-12-10] 点图鉴按钮「等 3~5 秒才弹出」根治：
+//   根因：首页图鉴入口是直接同步调 jieqiOpen()，而它把 3 次 wx.cloud.callFunction（今日收录 collect /
+//   待补队列重发 / 账本只读对账 get）+ wx.loadFont 同步字体解析 + 24 张节气图预热 + InnerAudioContext
+//   创建全部压在点击这一帧。真机上首连云端 / 字体首次解析任一卡住，这一帧就出不来，用户感觉「点了没反应、
+//   等好几秒才弹」。（enter 0.95s + reveal 4.1s 的翻牌动画本身也放大了这个体感，但动画是有意的展示，不动。）
+//   ①jieqiOpen 增加 deferHeavy 参数：手动点入口传 true；点击当帧只做纯状态切换（phase=enter）+ 即时点击音，
+//     界面下一帧即可渲染；②重活收进 jieqiOpenHeavy()，用 setTimeout(...,0) 挪到后台拍执行，字体/对账回包照旧
+//     合并、功能不变；③无 setTimeout 的老环境/自动展示路径仍同步执行，行为与旧版一致；
+//     ④诊断探针 GameGlobal.__jieqiOpenPerfDiag.heavyAt 记录后台拍时刻，真机可核对。
+//   验收 _verify_jieqi_open_fast.js：21/21；全套 18 套脚本回归。
+//
+// [v205 · 2026-12-10] 森林/农村关地图「确保有苹果 + 西瓜」：
+//   根因：L1/L2 道具池只有通用 'fruit' 占位，随机解析成苹果/橙子/西瓜/葡萄之一（每次独立随机），
+//   苹果/西瓜只是「可能刷出」不保证——某些局两样都没有。
+//   新增 ensureForestRuralFruits()：主题覆盖 + 轮次替换之后兜底，缺啥就在随机位置把普通食物槽换成苹果/西瓜，
+//   跳过技能/彩蛋/金番薯槽；两入口（startRun/编辑器返回）都调；诊断写 __forestRuralFruitDiag。
+//   验收 _verify_forest_fruit.js：40 局随机每局都含苹果+西瓜、落点随机、其它关不受影响，18/18。
+//
+// [v204 · 2026-12-10] 美食相册标题栏「底图纹路被裁掉露出纯黑带」根治：
+//   根因：food_pattern 平铺只在滚动裁剪区 clipTop=118 以下绘制，标题「美食相册」背后 0..118px 是纯黑。
+//   ①标题补铺同一张 res_ui/ui/food_pattern.png（裁到 0..clipTop、不随滚动），与城市区纹路连贯；
+//   ②clipTop/clipBottom 提到函数开头共用；图片与平铺参数全不变，包体零增加。
+//
+// [v203 · 2026-12-10] 黑白卡解锁弹窗点「否」卡住根治：
+//   根因：v168~v202 点否只 jieqiUnlockReset()，没清打开弹窗那张黑白卡遗留的 jieqiPhotoTapArmedAt/tapIdx，
+//   也没吞掉本次触摸的抬起；真机上一次轻微移动或回调穿插，抬起阶段就拿旧 tapIdx 再弹一次窗，
+//   看起来就是「点否没反应，只能按右上角 ✕」。
+//   ①新增 jieqiUnlockDismiss()：重置弹窗 + 清卡片待点击 + 收住相册拖动/惯性 + suppressNextRelease 吞抬起；
+//   ②按下先改状态再播震动/音效（反馈函数抛错也不影响关闭）；
+//   ③抬起阶段加同热区兜底，并按真实触点判断，防止按下被吞；
+//   ④四边热区各扩 10px（按钮间仍有 44px 空隙不重叠）；诊断写 GameGlobal.__jieqiUnlockTapDiag。
+//
+// [v202 · 2026-12-10] 节气放大卡毛笔字「秋分下面混进冬至淡灰字」根治：
+//   真机截图放大后确认淡字＝冬至（贴图中秋分的正下一格）。根因＝v200 运行时 wx.createCanvas + source-in
+//   整张重绘染色，真机上相邻格的极淡像素/阴影混进裁剪区（v112 曾因此改过打字）。
+//   ①构建期离线生成 res_ui/ui/jieqi_card_names_brown.png：逐格裁切、深棕 #2a2218 预染、alpha<48 归零；
+//   ②放大卡直接画静态贴图，删除运行时染色；源矩形四周内收 2px（字形离边≥9px，绝不碰相邻格）；
+//   ③画字前清掉白色相框残留 shadowColor，杜绝淡灰影子。
+//   校验 24/24 格 bbox 完整、最小留白 9px；放大卡探针记录 purified/srcRect 方便真机核对。
+//
+// [v201 · 2026-12-10] 解锁「回包超时」误报根治：
+//   ①超时不再硬写「番薯一颗都没扣」——云端可能在 173ms 内已扣成功、只是回包被吞，文案改为结果未知；
+//   ②超时后 0.6s 自动走 jieqiUnlockReconcile 只读 get 对账：已扣直接补彩色，未扣才回到二次确认；
+//   ③对账调用本身加 6s 看门狗，且对账失败/超时不再误说「云端确认未扣费」，保留 step3 等玩家重试。
+//   云端铁证：今天 account 全部 buy 日志只有 term 19/18/17/20/16/15，零 term=1（立春），
+//              potato_ledger_v2 也零账号拥有 jieqiOwned=1；开发者工具与手机是不同 openid 台账。
+//
+// [v200 · 2026-12-10] 手机预览反馈两处修复：
+//   ①节气放大卡左下角「白露/寒露/秋分…」改回毛笔字贴图：真机 wx.loadFont 在小字号/冷启动时会静默回退
+//     系统字体，现复用已有 res_ui/ui/jieqi_card_names.png（24 字白色透明贴图）在画布上染成原来的深棕色，
+//     不再依赖字体加载时序；不新增图片资源，主包体积零增加。网格卡名与顶部标题原本就是贴图/已生效字体，不变。
+//   ②节气页每次打开都主动向 account 云函数 get 一次并合并 jieqiOwned（同时写 GameGlobal.__jieqiCloudSyncDiag）：
+//     云端账本经查完全正常（手机账号 jieqiOwned=[15,16,20,21]，17:36:42 扣费成功）；
+//     开发者工具预览是另一套 openid 台账（17:19/17:21 新建，余额 2、jieqiOwned=[]），不是同一个玩家，
+//     所以两边不会自动同步。新探针只用于核对「当前环境到底读的是哪份云账本」，不改归属、不混写。
+//   验收：_verify_jieqi_exit.js 加贴图/同步断言；全部 16 套脚本与角标同步 v200。
+//
+// [v199 · 2026-12-10] 相册标题文案「阿蜥的美食相册」→「美食相册」并放大字号（用户要求）：
+//   主标题 32→38px（render drawFoodAlbum），节气页副标题 15→17px；仅标题字号，城市名/提示行不变。
+//   _verify_jieqi_exit.js 副标题断言同步，PRD 检查档不涉及。
+//
+// [v198 · 2026-12-10] 排行榜 5 分钟缓存：云端刚拉过且本地分数未变时开榜直接复用、不出查询中不发请求（省流量/秒开）；
+//   仅当本地提交分数（cloudLbFetchedAt 清零）或缓存超过 5 分钟才重查。v197 的非阻塞 loading 逻辑保留给需要重查时。
+//
+// [v197 · 2026-12-10] 排行榜点击反馈解耦：点击当帧只置 leaderboardLoading 并强制渲染一帧「排行榜查询中…」
+//   （点点点随帧循环，每 1/3 秒增一个，1~3 循环），云端 list 与开放数据域通信延到下一拍，不再同帧阻塞假死。
+//   token 作废旧回调 + 8s 兜底放行；关闭榜单即清状态。核心 core_runtime.js / 渲染 render_runtime.js。
+//
+// [v196 · 2026-12-10] 美食相册浏览页（网格）不再盖章：删掉格子里的 drawFoodSeal 调用，已得=彩色原件、
+//   未得=灰度图，靠彩色黑白即可区分；点开放的放大卡片左下角印章保留不变。放大卡章断言相应保留。
+//
+// [v195 · 2026-12-10] 美食相册广州城市附注「西关街巷的老广味道」→「日常但不平常的老广味道」（用户要求）。
+//   纯文案改动：note 为运行时 16px 黄字居中绘制、11 字约 176px 不出框；无贴图依赖、无验收断言依赖。
+//
+// [v194 · 2026-12-10] 已点亮食物左下角印章换成用户提供的红色毛笔圆章「已品尝」图（三字竖排）
+//   ——用户提供 PNG（桌面），抠红章透明底、裁 bbox 缩放至 256×256，章身占比 85% 与原印章一致，
+//   显示尺寸不变（r23/r50）。旧章备份 _bak_foodalbum_20261210/v194/。未得章「未得」不变。
+//
+// [v193 · 2026-12-10] 美食相册背景花纹「再调暗一点点」：gain 1.05→1.00，均值 R 10.5→9.6、
+//   峰值 R 116→108；gamma/暖金色调/尺寸/平铺不变。脚本 _gen_food_pattern_v193.py，旧图备份 v193/。
+//
+// [v192 · 2026-12-10] 美食相册背景花纹「又有点太明显，再调暗一点点」：gain 1.15→1.05，均值 R 11.3→10.5、
+//   峰值 R 127→116（降约7%），gamma/暖金色调/尺寸/平铺全不变。生成脚本 _gen_food_pattern_v192.py，
+//   旧图备份 _bak_foodalbum_20261210/v192/。验收亮度断言 8~20 / 100~160 仍满足。
+//
+// [v191 · 2026-12-10] 美食相册「已得」章改为「已品尝」朱砂印：重画 food_seal_owned.png（毛笔三字品字形，
+//   逐字测量墨迹半径<=64<安全圈70，确保字不跑出章外）；格子章 20→23、放大卡章 43→50 放大更醒目；
+//   矢量兜底文字同步「已品尝」并缩字号。未得章「未得」不变。
+//
+// [v190 · 2026-12-10] 首页奖杯榜/暂停榜空白修复（用户反馈「排行榜又显示不出来」）。
+//   真因：ensureGlobalLeaderboardSeed 用 cloudLeaderboardReady（仅 wx.cloud.init 成功）判据跳过兜底，
+//   一旦云端 list 拉取失败（今日 leaderboard 云函数 0 调用）+ 本地缓存被清 → 榜单无数据全空。
+//   改为：有真实数据(>=2行)或云端确实回包才信任真实数据；只有自己一行时注入种子兜底，绝不空榜。
+//   另加启动错峰 1.5s 预拉一次云端榜落地缓存，换设备/清存储后开榜即有真实数据。
+// [v189 · 2026-12-10] 微信端每次启动重复索取头像昵称（用户反馈「验证一次就不用再重复」）。
+//   真因：requestPlayerProfile 缓存判据是 authorized && city，但微信新版 wx.getUserProfile
+//   已不返回 city/province，city 永远为空 → 判据永不成立 → 每次启动都重新弹授权。
+//   改为只看 authorized && (nickName || avatarUrl)，城市降为可选展示字段，不再阻塞复用。
+//   现场大屏 game.js 的 kiosk 授权链（v92 每次扫码强制重授权）不受影响。
+// [v188 · 2026-12-10] 美食相册黑金底图提亮：用户反馈「正式版看不到花纹，太暗」。
+//   原图本身近全黑（均值 RGB 2.1/1.5/0.6、峰值 78），v186 量化后更暗（均值 1.9、峰值 29）。
+//   从原始素材重生成：gamma 0.50 × gain 1.15 + 轻微暖金（R×1.06 / B×0.82）+ 16 色量化，
+//   480×1394 RGB PNG / 360,770B；均值 11.3/8.3/4.1、峰值 127/103/57——看得见但不抢食物卡片。
+//   平铺参数不变（PW/PH 480/1394、alpha 1）。旧图备份 _bak_foodalbum_20261210/v188/。
 // [v187 · 2026-12-10] 节气图鉴 24 张卡片名改毛笔字贴图：真机 18px wx.loadFont 会静默回退宋体
 //   （用户截图：标题毛笔、卡片宋体）。新增 res_ui/ui/jieqi_card_names.png（白字透明底 6×4，
 //   复用 jieqi_title.ttf 东方大楷），core 加载下发 J.cardNamesSheet，render 优先贴图、失败才打字。
@@ -94,7 +370,7 @@
 //   点选改按轮盘长度回绕并锁定目标；确认时捕获目标、清残留传送门，兜底不再回到当前关。
 // [v154 · 2026-12-09] 恢复图鉴点击弹相片：首次点按＝弹今日节气相片（不再快进即下滑）；第二下收回；第三下点空白开始下滑。
 //   24 节气网格点彩色卡＝弹相片、点黑白卡＝问 10 颗番薯解锁（v143 导览误吞，今恢复）；下滑手势随时打断。
-// [v153 · 2026-12-09] 台北夜市猪血糕介绍改「糯米与猪血混合制作的蒸糕 / 外皮撒满香菜和花生粉 / 令人难忘的古早味」，字库补混/和/难/忘。
+// [v153 · 2026-12-09] 台北猪血糕介绍改「糯米与猪血混合制作的蒸糕 / 外皮撒满香菜和花生粉 / 令人难忘的古早味」，字库补混/和/难/忘。
 // [v152 · 2026-12-09] 图鉴滑到美食相册最底后的停留 2.0s→0.8s（用户嫌停得久）；相片仍等 24jieqi.mp3 播完即下滑。
 // [v151 · 2026-12-09] 暂停保存新增「续玩档」：保存整局（含 hearts 命数/关卡/分数/位置），
 //   回首页点 PLAY 直接接着打、不再扣一次游戏机会；与死亡复活档隔离，开新局自动清除。
@@ -118,7 +394,7 @@
 //   仅改 food_album_data.js 图鉴展示；关卡 level_pack.json 与 core FOOD_LIBRARY 完全不动。
 //
 // [v126 · 2026-12-09] 图鉴城市/食物重排（用户核对）：森林+农村合并为「森林/农村」（水果/豆腐脑/烤鸡/红烧肉，
-//   毛笔字标题因无现成贴图）；上海改蛋糕+上海小吃；杭州移走豆腐脑/蛋糕；台北夜市加珍珠奶茶。
+//   毛笔字标题因无现成贴图）；上海改蛋糕+上海小吃；杭州移走豆腐脑/蛋糕；台北加珍珠奶茶。
 //   ★ 关卡 level_pack.json 完全未改，只改图鉴展示；点亮仍按「吃到该 kind 才点亮」的既有规则。
 //
 // [v125 · 2026-12-09] ★紧急修复·广告收入命脉★ 真机「点广告/分享/放弃复活全无反应」根因：
@@ -670,6 +946,47 @@
       } catch (ignoreGuardLog) {}
     }
   } catch (ignoreErrPatch) {}
+  // —————— [v319] 拦截不再只抢一次，改为持续夺回 ——————
+  // 现场（2026-12-14 12:59，第二次红字）栈已抓到完整链条：
+  //   Array.some ← shouldIgnoreError(ide 注入层) ← console.error(ide 注入层)
+  //     ← e.<computed> ← errorReport ← Object.anonymous ← afterCallback ← forEach ← Object._1
+  // 即某个 wx 回调抛错 → errorReport 打印 → ide 覆写过的 console.error 再走一次 shouldIgnoreError
+  //     → 又进 errorReport → 无限递归 → 栈溢出（同屏 [jank] 4818ms / fps 6 / upd 0ms draw 1ms）。
+  // 之前只在开机抢一次，而 ide 注入层会在自己的 report 模块加载时**重新覆写** console.error，
+  // 于是开机抢到的那份被顶掉，栈里出现的始终是 ide:/// 的 console.error —— 这解释了前几轮"拦截已生效却照样红"。
+  // 处置：开发者工具环境下用低频轮询持续比对手指，一旦被顶掉立刻夺回；60 秒后自动停，真机不跑这段。
+  (function keepConsoleErrorGuarded() {
+    if (typeof guardedError !== 'function') return;
+    var devMode = false;
+    try { devMode = (typeof detectDevtools === 'function') && detectDevtools(); } catch (ignoreDevDetect) { devMode = false; }
+    if (!devMode) return;
+    var regained = 0, ticks = 0;
+    function regain() {
+      try {
+        if (console.error === guardedError) return;
+        try {
+          Object.defineProperty(console, 'error', {
+            configurable: true, enumerable: false, writable: true, value: guardedError
+          });
+        } catch (ignoreDefineAgain) {}
+        if (console.error !== guardedError) {
+          try { console.error = guardedError; } catch (ignoreAssignAgain) {}
+        }
+        if (console.error === guardedError) {
+          regained += 1;
+          if (regained <= 3) console.warn('[guard] 已从注入层夺回 console.error ×' + regained + '（IDE 会反复覆写，属正常）');
+        }
+      } catch (ignoreRegain) {}
+    }
+    var guardTimer = null;
+    try {
+      guardTimer = setInterval(function () {
+        ticks += 1;
+        regain();
+        if (ticks >= 120) { try { clearInterval(guardTimer); } catch (ignoreClearTimer) {} guardTimer = null; }
+      }, 500);
+    } catch (ignoreGuardTimer) {}
+  })();
   try { if (wx.onError) wx.onError(function (err) { dump('onError', err); }); } catch (ignoreOnError) {}
   try {
     if (wx.onUnhandledRejection) {
@@ -715,6 +1032,36 @@ var __hzKioskGate = (function () {
     var m = /^kzf_([A-Za-z0-9_-]{1,20})$/.exec(scene);
     return m ? m[1] : '';
   }
+  // —————— [v310] 云调用调用点级兜底（与 runtime/core_runtime.js 的 safeCloudCall 同口径） ——————
+  //   异步回调抛错不会被外层 try/catch 捕获，只能逐个回调包。异常降级成 [caught] warn。
+  function safeCloudCall(opts) {
+    var o = opts, tag = 'cloud.call';
+    try {
+      if (o && typeof o === "object") {
+        tag = 'cloud.' + String(o.name || '?') + '.' + String((o.data && o.data.action) || '?');
+        var wrapKey = function (k) {
+          var fn = o[k];
+          if (typeof fn !== 'function') return;
+          o[k] = function () {
+            try { return fn.apply(this, arguments); }
+            catch (eCb) {
+              try { console.warn('[caught] ' + tag + '.' + k + ' → ' + ((eCb && eCb.message) || eCb)); } catch (eL) {}
+            }
+          };
+        };
+        wrapKey('success'); wrapKey('fail'); wrapKey('complete');
+      }
+    } catch (eW) {}
+    try {
+      if (typeof wx === 'undefined' || !wx.cloud || typeof wx.cloud.callFunction !== 'function') return null;
+      return wx.cloud.callFunction(o);
+    } catch (eSync) {
+      try { console.warn('[caught] ' + tag + '.sync → ' + ((eSync && eSync.message) || eSync)); } catch (eL2) {}
+      var noop = { then: function () { return noop; }, catch: function () { return noop; } };
+      try { if (o && typeof o.fail === 'function') o.fail({ errMsg: 'callFunction threw' }); } catch (eF) {}
+      return noop;
+    }
+  }
   function cloudReady() {
     if (typeof wx === 'undefined' || !wx.cloud || !wx.cloud.callFunction) return false;
     try { if (wx.cloud.init) wx.cloud.init({ env: ENV, traceUser: true }); } catch (e) {}
@@ -742,7 +1089,7 @@ var __hzKioskGate = (function () {
     try {
       if (!cloudReady()) return;
       if (silent && !silentTopupAllowed()) return;
-      wx.cloud.callFunction({ name: 'offline_session', data: { action: 'topup_qr' }, success: function () {}, fail: function () {} });
+      safeCloudCall({ name: 'offline_session', data: { action: 'topup_qr' }, success: function () {}, fail: function () {} });
     } catch (e) {}
   }
   // [v26] 静默生成/刷新固定备用码（幂等：云端已存在则不重复生成）
@@ -751,14 +1098,14 @@ var __hzKioskGate = (function () {
     try {
       if (!cloudReady()) return;
       if (silent && !silentTopupAllowed()) return;
-      wx.cloud.callFunction({ name: 'offline_session', data: { action: 'topup_fixed', kiosk: kiosk || 'hz01' }, success: function () {}, fail: function () {} });
+      safeCloudCall({ name: 'offline_session', data: { action: 'topup_fixed', kiosk: kiosk || 'hz01' }, success: function () {}, fail: function () {} });
     } catch (e) {}
   }
   // 用真实会话号做一次云端校验（普通专属码与固定码解析后共用同一段逻辑）
   function validateSid(s) {
     if (!cloudReady()) { state = 'error'; message = '网络连接失败，请重新扫码'; return; }
     topupPool();
-    wx.cloud.callFunction({
+    safeCloudCall({
       name: 'offline_session',
       data: { action: 'validate_kiosk', sessionId: s },
       success: function (r) {
@@ -795,7 +1142,7 @@ var __hzKioskGate = (function () {
       if (!cloudReady()) { state = 'error'; message = '网络连接失败，请重新扫码'; return; }
       topupPool(); topupFixed(fixedKiosk);
       var resolvingFixed = sid;
-      wx.cloud.callFunction({
+      safeCloudCall({
         name: 'offline_session',
         data: { action: 'kiosk_resolve', kiosk: fixedKiosk },
         success: function (r) {
@@ -870,7 +1217,7 @@ var __hzKioskGate = (function () {
     if (!cloudReady()) { message = '网络连接失败，点击 PLAY 重试'; return; }
     requestInFlight = true; state = 'sending'; message = '正在授权现场大屏…';
     var submittingSid = sid;
-    try { wx.cloud.callFunction({
+    try { safeCloudCall({
       name: 'offline_session',
       data: { action: 'confirm_start', sessionId: submittingSid, nick: nick, avatarUrl: avatarUrl, profileSource: source },
       success: function (r) {
@@ -1447,7 +1794,7 @@ var __hzKioskGate = (function () {
       ctx.textAlign = 'left';
       ctx.fillStyle = 'rgba(255,255,255,0.40)';
       ctx.font = '10px sans-serif';
-      ctx.fillText('v187', 8, h - 8);
+      ctx.fillText('v345', 8, h - 8);
     } catch (eV68) {} finally { try { ctx.restore(); } catch (eV68b) {} }
     ctx.restore();
   }
@@ -1618,7 +1965,9 @@ module.exports = {
     finish_applause:   'res_core/audio/finish_applause.wav',
     finish_confetti:   'res_core/audio/finish_confetti.wav',
     voice_wuhoo:       'res_core/audio/voice_wuhoo.wav',
-    voice_clear:       'res_core/audio/voice_clear.wav'
+    voice_clear:       'res_core/audio/voice_clear.wav',
+    reward_potato:    'res_core/audio/reward_potato.mp3',   // [v336] 用户 2026-12-14 提供：获得番薯奖励
+    skin_unlock:      'res_core/audio/skin_unlock.mp3'      // [v336] 用户 2026-12-14 提供：解锁皮肤
   }
 };
 },
@@ -1632,22 +1981,24 @@ module.exports = {
   day: 'res_scene/BGM/Fruit Loop Dash-LOOP.mp3',
   night: 'res_scene/BGM/3.Pixel Carnival Stroll.mp3',
 
+  // [v311] 键＝cityId（稳定标识），不再是 L1..L12 位置名。
+  //   在中间插入新关卡时，这里无需重排；新增城市只加一行。教学关仍用 T1..T3。
   stageTracks: {
     T1: 'day',
     T2: 'day',
     T3: 'day',
-    L1: 'day',    // 森林
-    L2: 'day',    // 农村
-    L3: 'day',    // 上海
-    L4: 'day',    // 杭州
-    L5: 'day',    // 广州（2026-12-07 新增，其后关卡整体顺延一位）
-    L6: 'day',    // 香港
-    L7: 'day',    // 迪拜
-    L8: 'night',  // 东京
-    L9: 'day',    // 巴黎
-    L10: 'night', // 纽约
-    L11: 'day',   // 墨西哥城
-    L12: 'night'  // 台北夜市
+    forest: 'day',        // 森林
+    rural: 'day',         // 农村
+    shanghai: 'day',      // 上海
+    hangzhou: 'day',      // 杭州
+    guangzhou: 'day',     // 广州
+    hongkong: 'day',      // 香港
+    dubai: 'day',         // 迪拜
+    tokyo: 'night',       // 东京
+    paris: 'day',         // 巴黎
+    newyork: 'night',     // 纽约
+    mexicocity: 'day',    // 墨西哥城
+    taipei_night: 'night' // 台北
   },
 
   nightThemes: ['cave', 'taipei_night', 'newyork', 'tokyo'],
@@ -1797,11 +2148,35 @@ function ensureUid() {
   }
   return uid;
 }
+// [v245] 只判一次并缓存，且不再走 wx.getDeviceInfo。
+//   现场（2026-12-12 21:53）：每次过关提交成绩都会调本函数 → 开发者工具为 getDeviceInfo
+//   打印两条「HarmonyOS 平台兼容」接口提示，同屏紧跟 `Maximum call stack size exceeded`
+//   （栈 `deepSerialize → Array.map → errorReport`）与 `[jank] 帧间隔 5262ms scene=unlock_gate`，
+//   `[perf] fps=6 upd=0ms draw=1ms` —— 游戏一帧没花时间，时间全耗在注入层序列化上。
+//   getSystemInfoSync 是同步老接口、无桥开销也无该提示；平台整局不变，算一次即可。
+var devtoolsFlagCache = null;
 function detectDevtools() {
+  if (devtoolsFlagCache !== null) return devtoolsFlagCache;
+  var v = false;
+  // [v307] 与 core 的 detectDevtoolsEnv 同口径：只认 platform 会在「设备模拟器（iPhone 12/13）」模式漏判
+  //   （那种模式下 platform 可能返回 ios/windows/mac），一漏判则开放域照样创建、消息照样投递、
+  //   真云调用与 setUserCloudStorage 也一起复活 → 红字 + 2.6 秒卡顿。多信号任一命中即判定为开发者工具。
   try {
-    var info = wx.getDeviceInfo ? wx.getDeviceInfo() : (wx.getSystemInfoSync ? wx.getSystemInfoSync() : {});
-    return String((info && info.platform) || '').toLowerCase() === 'devtools';
-  } catch (e) { return false; }
+    var info = wx.getSystemInfoSync ? wx.getSystemInfoSync() : null;
+    var bag = [
+      String((info && info.platform) || ''),
+      String((info && info.brand) || ''),
+      String((info && info.model) || '')
+    ].join(' ').toLowerCase();
+    if (bag.indexOf('devtools') >= 0) v = true;
+    if (!v) {
+      var ua = '';
+      try { if (typeof navigator !== 'undefined' && navigator && navigator.userAgent) ua = String(navigator.userAgent).toLowerCase(); } catch (eUaProbe) {}
+      if (ua.indexOf('wechatdevtools') >= 0 || ua.indexOf('devtools') >= 0) v = true;
+    }
+  } catch (eDetectDevtools) { v = false; }
+  devtoolsFlagCache = v;
+  return v;
 }
 function makeTestRows() {
   var names = ['阿蜥本尊','珍珠猎人','水都飞侠','沙漠旅人','舌尖高手','弹簧骑士','天空漫游者','夜市冠军'];
@@ -1851,6 +2226,23 @@ function init() {
   // （它不再触发开放域初始化），若这里无条件赋值会把之前塞进去的演示数据冲掉。
   if (!testMode) testMode = detectDevtools();
   if (!testRows.length) testRows = makeTestRows();
+  // —————— [v307] 开发者工具里根本不创建开放数据域 ——————
+  // 现场（2026-12-14 11:06 与 11:15 两张截图，暂停保存回首页 / 计分板保存回首页各一次）：
+  //   两次红字的栈完全一样：Array.some ← shouldIgnoreError ← console.error ← e.computed ← errorReport
+  //   ← Object.anonymous ← Object.afterCallback ← Array.forEach ← Object._1（WAGame.js:1:1279028），
+  //   紧跟 [jank] 2637/5313ms scene=menu，同屏 [perf] upd=0ms draw=1ms。
+  //   `_1` 正是微信「开放域消息批量分发」的内部入口（v5.9.33 已实锤过同一套栈），
+  //   而两次红字前一行都是 `[排行榜] openDataContext canvas 尺寸` 或 `[开放数据] 丢弃消息`
+  //   —— 也就是说：只要在开发者工具里创建了开放数据域，这条爆栈迟早会来，投不投递消息都躲不掉。
+  // 而开放域在本作里**只是后台同步**：排行榜弹窗始终由本地/云端榜单数据渲染（见 core 的
+  //   hasOpenDataLeaderboard 全部调用点），IDE 内本来也拿不到真实关系链数据。
+  // 所以 IDE 内直接不创建：不 getOpenDataContext、不建 sharedCanvas、不注册 onMessage，
+  //   从源头断掉 _1 这条分发链；真机（detectDevtools=false）路径一行未改。
+  if (detectDevtools()) {
+    try { console.log('[排行榜] devtools 不创建开放数据域（注入层爆栈免疫；榜单仍由本地/云端数据渲染）'); } catch (eNoOpenDataLog) {}
+    context = null; canvasReady = false;
+    return module.exports;
+  }
   try {
     if (wx.getOpenDataContext) {
       context = wx.getOpenDataContext();
@@ -1900,14 +2292,26 @@ function submitHighestScore(score) {
   if (score > old) {
     try { wx.setStorageSync(bestKey, score); } catch (e2) {}
   }
-  if (!wx.setUserCloudStorage) {
-    console.log('[排行榜] 当前环境无 setUserCloudStorage（预览/开发者工具），仅使用本地测试成绩，分数=' + Math.max(score, old));
-    post({ type: 'testScore', score: Math.max(score, old), uid: ensureUid() });
+  // [v236] 开发者工具里 setUserCloudStorage 的 success 分发结束后，IDE 注入层必爆栈
+  //   （现场：`[排行榜] 成绩已提交至微信关系链成功` → `Maximum call stack size exceeded` →
+  //    `[jank] 帧间隔 2572ms scene=unlock_gate`，同一套栈在 2597/2603/5210ms 反复出现）。
+  //   主线程被注入层递归占住，[perf] 同屏是 upd=0ms / draw=1ms——代码一帧都没花时间，
+  //   所以这不是游戏算得慢，也不是画得慢。开发者工具本身拿不到关系链数据，
+  //   这里直接走本地 testScore，真机（platform != devtools）才真正提交。
+  if (!wx.setUserCloudStorage || detectDevtools()) {
+    console.log('[排行榜] 当前环境不用关系链成绩（预览/开发者工具），仅使用本地测试成绩，分数=' + Math.max(score, old));
+    // [v245] 这里曾经是同步 post()：玩家只要开过一次排行榜（openDataLive=true），
+    //   下次过关就会在「宿主回调栈」里直接 context.postMessage，微信内部再套一层
+    //   afterCallback→forEach，异常一旦落到开发者工具的上报器就是 shouldIgnoreError→Array.some 递归，
+    //   现场就是 `Maximum call stack size exceeded` + `[jank] 帧间隔 5242ms scene=unlock_gate`
+    //   （同屏 upd=0ms / draw=1ms：游戏一帧都没花时间，卡的是注入层）。
+    //   开放域消息一律 setTimeout(0) 挪出回调栈，见 safeTickPost 注释。
+    safeTickPost({ type: 'testScore', score: Math.max(score, old), uid: ensureUid() });
     return false;
   }
   if (score <= old) {
     console.log('[排行榜] 本次分数 ' + score + ' 未超过历史最高 ' + old + '，不更新微信云端成绩');
-    post({ type: 'testScore', score: old, uid: ensureUid() });
+    safeTickPost({ type: 'testScore', score: old, uid: ensureUid() });
     return false;
   }
   console.log('[排行榜] 检测到新最高分 ' + score + '（原 ' + old + '），准备提交微信关系链');
@@ -1916,7 +2320,9 @@ function submitHighestScore(score) {
   // 微信在分发某条 API 的 success/fail 时，回调里抛出的任何东西都会被 SDK 抓去 errorReport，
   // 而 IDE 注入层会在 shouldIgnoreError 里再次爆栈（卡 2.6 秒）。所以回调里只做赋值，
   // postMessage 一律 setTimeout(0) 挪到回调栈之外，且整段 try/catch。
-  wx.setUserCloudStorage({
+  var submitKv = function () {
+    if (!wx.setUserCloudStorage) return;
+    wx.setUserCloudStorage({
     KVDataList: [
       { key: 'score', value: String(score) },
       { key: 'uid', value: ensureUid() }
@@ -1925,11 +2331,15 @@ function submitHighestScore(score) {
       try { console.log('[排行榜] 成绩已提交至微信关系链成功，分数=' + score); } catch (ignoreOkLog) {}
       safeTickPost({ type: 'refresh' });
     },
-    fail: function(err) {
-      try { console.log('[排行榜] 成绩提交失败：' + (err && err.errMsg ? err.errMsg : '接口无返回') + '，分数=' + score); } catch (ignoreFailLog) {}
-      safeTickPost({ type: 'testScore', score: score, uid: ensureUid() });
-    }
-  });
+      fail: function(err) {
+        try { console.log('[排行榜] 成绩提交失败：' + (err && err.errMsg ? err.errMsg : '接口无返回') + '，分数=' + score); } catch (ignoreFailLog) {}
+        safeTickPost({ type: 'testScore', score: score, uid: ensureUid() });
+      }
+    });
+  };
+  // [v236] 脱离当前演出关键帧再提交：过关慢动作/解锁门动画期间主线程最敏感。
+  try { setTimeout(function () { try { submitKv(); } catch (eSubmitKv) {} }, 900); }
+  catch (eSubmitTimer) { try { submitKv(); } catch (eSubmitKv2) {} }
   return true;
 }
 // [v5.9.32] 把消息投递挪出 wx 回调栈：直接同步 postMessage 会在 afterCallback 里再嵌套一层
@@ -1973,12 +2383,33 @@ function armPostQueue() {
     try { context.postMessage(list[qi]); } catch (eFlush) {}
   }
 }
+var postDevtoolsDeferCache = null;
+function devtoolsDefersPost() {
+  if (postDevtoolsDeferCache === null) {
+    var v = false;
+    try { v = detectDevtools(); } catch (eDevtoolsProbe) { v = false; }
+    postDevtoolsDeferCache = v ? 1 : 0;
+  }
+  return postDevtoolsDeferCache === 1;
+}
+function postDirect(message) {
+  try { context.postMessage(message || {}); } catch (ePostDirect) {}
+}
 function post(message) {
   if (!context || !context.postMessage) return;
+  // [v299 用户] 开发者工具里**连 setTimeout(0) 之后的投递也会爆栈**：宿主注入层对开放域消息
+  //   做深度序列化（t.deepSerialize → Array.map → forEach 递归），当场 Maximum call stack
+  //   size exceeded，主线程停 2.5~5.2 秒（现场：menu 阶段 show 消息爆一次 [jank] 387ms，
+  //   过关 testScore 再爆一次 [jank] 4725ms scene=finish_slowmo，同屏 upd≈0ms/draw≈1ms
+  //   ——卡的是注入层，游戏一帧都没花时间）。v236/v245 的「延后一 tick」只是挪了时机，
+  //   投递那一刻照样爆。工具里本就没有真实关系链数据，这些消息投出去毫无意义：
+  //   IDE 内一律丢弃，真机（platform 非 devtools）路径完全不变，照常同步投递。
+  if (devtoolsDefersPost()) {
+    try { console.log('[开放数据] devtools 丢弃消息 ' + ((message && message.type) || '?') + '（注入层爆栈免疫）'); } catch (eDropLog) {}
+    return;
+  }
   if (!openDataLive) return; // 榜单未打开：丢弃，绝不制造「注册前到达」的消息
-  try {
-    context.postMessage(message || {});
-  } catch (e) {}
+  postDirect(message);
 }
 function isAvailable() { return !!(context && context.canvas); }
 function getCanvas() {
@@ -2056,22 +2487,32 @@ function enableWechatSocialShareMenu() {
     }
   } catch (ignoreShowShareMenuError) {}
 }
+// [v245] wx.on* 注册型回调用 SDK forEach 分发，异常会进 errorReport → IDE 注入层爆栈。
+// 统一包一层：异常只打单字符串 [caught] warn，绝不外泄。
+function safeCb(tag, fn) {
+  return function () {
+    try { return fn.apply(null, arguments); }
+    catch (eCb) {
+      try { console.warn('[caught] ' + tag + ' → ' + (eCb && eCb.message ? eCb.message : String(eCb))); } catch (ignoreCbLog) {}
+    }
+  };
+}
 try {
   enableWechatSocialShareMenu();
   // 从聊天/朋友圈/后台返回小游戏时再次刷新分享菜单，避免部分客户端菜单状态失效。
   if (typeof wx.onShow === 'function') {
-    wx.onShow(function () { enableWechatSocialShareMenu(); });
+    wx.onShow(safeCb('share.onShow', function () { enableWechatSocialShareMenu(); }));
   }
   if (typeof wx.onShareAppMessage === 'function') {
-    wx.onShareAppMessage(function () {
+    wx.onShareAppMessage(safeCb('share.appMessage', function () {
       return buildSocialSharePayload('friend_share', SOCIAL_SHARE_IMAGE_FRIEND);
-    });
+    }));
   }
   // 部分基础库/终端才提供朋友圈监听，因此必须做能力检测；无此 API 时仍保留系统分享菜单兼容。
   if (typeof wx.onShareTimeline === 'function') {
-    wx.onShareTimeline(function () {
+    wx.onShareTimeline(safeCb('share.timeline', function () {
       return buildSocialSharePayload('timeline_share', SOCIAL_SHARE_IMAGE_TIMELINE);
-    });
+    }));
   }
 } catch (ignoreShareInitError) {}
 
@@ -2439,9 +2880,30 @@ function bootRoundRect(context, x, y, w, h, r) {
   context.closePath();
 }
 
+// [v345] 首个「下载失败且尚未成功」的首屏分包（loading=false 表示正处于退避等待期，可点按立即重试）。
+function getBootFailingPackage() {
+  for (var i = 0; i < BOOT_REQUIRED_SUBPACKAGES.length; i++) {
+    var name = BOOT_REQUIRED_SUBPACKAGES[i];
+    if (!bootSubpackageDone[name] && !bootSubpackageLoading[name] && (bootSubpackageRetry[name] || 0) >= 1) {
+      return { name: name, count: bootSubpackageRetry[name] };
+    }
+  }
+  return null;
+}
+
 function drawUnifiedAssetLoading(progress) {
   var nativeDpr = Number(sysInfo.pixelRatio) || 1;
+  // [v341 云测优化] iOS 高性能模式下启动画布同样压到 dpr=1.0（限额更严 + 像素艺术风无视觉损失）。
   var bootDprCap = PERFORMANCE_TIER === 'low' ? 1.0 : (PERFORMANCE_TIER === 'balanced' ? 1.25 : 1.5);
+  try { if (typeof GameGlobal !== 'undefined' && GameGlobal.isIOSHighPerformanceMode) bootDprCap = 1.0; } catch (eHpDpr) {}
+  // [v343] 启动时打一次高性能模式标记，真机 vConsole 一眼可查（undefined=普通模式）。
+  //   本函数每帧调用，用函数属性做一次性标志防刷屏。
+  try {
+    if (!drawUnifiedAssetLoading.__hpLogged) {
+      drawUnifiedAssetLoading.__hpLogged = true;
+      console.log('[perf] iOSHighPerformanceMode=' + (typeof GameGlobal !== 'undefined' && GameGlobal.isIOSHighPerformanceMode === true));
+    }
+  } catch (eHpLog) {}
   var dpr = Math.min(nativeDpr, bootDprCap);
   var screenW = Number(sysInfo.windowWidth || sysInfo.screenWidth) || 375;
   var screenH = Number(sysInfo.windowHeight || sysInfo.screenHeight) || 667;
@@ -2523,6 +2985,20 @@ function drawUnifiedAssetLoading(progress) {
   ctx.textAlign = 'right';
   ctx.fillText(('000' + percent).slice(-3) + '%', barX + barW, barY + 62);
 
+  // [v345] 分包连续下载失败的可见逃生口：自动重试 3 次仍失败时给出明确提示。
+  //   （云测「卡Loading页」真机表现：此前失败只无限静默重试，玩家只见进度条不动。）
+  var bootFail = getBootFailingPackage();
+  if (bootFail && bootFail.count >= 3) {
+    ctx.textAlign = 'center';
+    ctx.font = 'bold 19px "Source Han Sans SC", "Noto Sans CJK SC", "PingFang SC", "Microsoft YaHei", sans-serif';
+    ctx.fillStyle = '#c0392b';
+    ctx.fillText('网络异常，资源已重试 ' + bootFail.count + ' 次仍未就绪', viewW * 0.5, barY + 94);
+    ctx.font = '16px "Source Han Sans SC", "Noto Sans CJK SC", "PingFang SC", "Microsoft YaHei", sans-serif';
+    ctx.fillStyle = '#153a2b';
+    ctx.fillText('点击屏幕立即重试（后台仍会自动重试）', viewW * 0.5, barY + 122);
+    ctx.textAlign = 'left';
+  }
+
   if (!bootSkipRequested && !bootReviveResumeHint) {
     var enterBtnW = 176, enterBtnH = 46, enterBtnR = 12;
     var enterBtnX = Math.round((viewW - enterBtnW) * 0.5);
@@ -2573,6 +3049,13 @@ function ensureBootLoadingLoop() {
   bootTouchHandler = function(e) {
     // 现场启动封面的按键只有一项职责：送云端确认；不能透传跳过加载/游戏操作。
     if (__hzKioskGate.active()) { __hzKioskGate.tap(e, canvas); return; }
+    // [v345] 有首屏分包下载失败时，点击屏幕立即重试（不等 0.9~5s 退避计时器）。
+    if (getBootFailingPackage()) {
+      for (var ri = 0; ri < BOOT_REQUIRED_SUBPACKAGES.length; ri++) {
+        var rn = BOOT_REQUIRED_SUBPACKAGES[ri];
+        if (!bootSubpackageDone[rn] && !bootSubpackageLoading[rn]) loadOneBootSubpackage(rn);
+      }
+    }
     if (booted || bootSkipRequested) return;
     if (!e || !e.touches || e.touches.length === 0) return;
     bootSkipRequested = true;
@@ -2601,20 +3084,20 @@ function markAssetsReady() {
   bootLoadingProgress = 1;
   // 首页可显示后分层加载高画质资源，避免三个大分包与首帧争抢下载、解压和注入。
   // res_core 优先保证角色；res_scene 紧随其后；大型后续 UI 最后加载。
-  if (!bootDeferredSubpackagesStarted) {
-    bootDeferredSubpackagesStarted = true;
-    loadOneBootSubpackage('res_core');
-    if (typeof setTimeout === 'function') {
-      setTimeout(function () { loadOneBootSubpackage('res_scene'); }, 90);
-      setTimeout(function () { loadOneBootSubpackage('res_ui_extra'); }, 420);
-      // [24节气图鉴] 节气图放独立分包，进首页后再加载，不占首屏带宽。
-      setTimeout(function () { loadOneBootSubpackage('res_jieqi'); }, 820);
-    } else {
-      loadOneBootSubpackage('res_scene');
-      loadOneBootSubpackage('res_ui_extra');
-      loadOneBootSubpackage('res_jieqi');
+    if (!bootDeferredSubpackagesStarted) {
+      bootDeferredSubpackagesStarted = true;
+      loadOneBootSubpackage('res_core');
+      if (typeof setTimeout === 'function') {
+        setTimeout(function () { loadOneBootSubpackage('res_scene'); }, 90);
+        setTimeout(function () { loadOneBootSubpackage('res_ui_extra'); }, 420);
+        // [v301 云测#3 启动瘦身] res_jieqi（约3.9MB）不再启动期预拉——首启动流量 20MB→16MB。
+        //   首次点开图鉴时：图片走 queueImageForPackage→ensurePackage 自动触发下载，
+        //   音频有 jieqiPkgReady 守卫，包就绪前不建音频对象；渲染层在包未就绪时显示加载提示。
+      } else {
+        loadOneBootSubpackage('res_scene');
+        loadOneBootSubpackage('res_ui_extra');
+      }
     }
-  }
   try {
     wx.setStorageSync(LOADING_COMPLETE_KEY, {
       resourceLoadMs: Math.max(0, bootAssetsReadyMs - bootResourceLoadStartedMs),
@@ -2725,6 +3208,7 @@ function loadOneBootSubpackage(name) {
         refreshSubpackageProgress();
         var count = (bootSubpackageRetry[name] || 0) + 1;
         bootSubpackageRetry[name] = count;
+        try { console.warn('[subpackage] load failed: ' + name + ' retry#' + count + ' ' + String(error && (error.errMsg || error.message) || error)); } catch (packLogErr) {}
         try {
           var failGlobal = ensureGlobalPackageBridge();
           var failMessage = String(error && (error.errMsg || error.message) || error || 'load failed');

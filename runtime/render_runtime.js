@@ -4,6 +4,8 @@ var realSnake = require('./real_snake_runtime');
 var portalEffectConfig = portalEffect && portalEffect.config ? portalEffect.config : {};
 var foodIconCache = new Map();
 var avatarImageCache = new Map();
+// [v200] 节气放大卡左下角毛笔字：复用已有白字透明贴图，染成原来的深棕色后缓存，避免真机 wx.loadFont 回退。
+var jieqiBrushTintCache = { source: null, canvas: null };
 var stageGradientCache = Object.create(null);
 var staticArtCache = Object.create(null);
 // [v5.9.24] 菜单绘制异常只提示一次，避免每帧刷屏、也避免重复触发开发者工具的错误上报链路。
@@ -50,6 +52,94 @@ function createOffscreenCanvas() {
     return c;
   }
   return { width: 40, height: 40, getContext: function() { return {}; } };
+}
+
+// [v297 云测优化] measureText 每帧缓存：长卷 60fps 下同一 (font,text) 组合每帧重复量宽
+//   （标题三处 + 网格卡名/英文 + 跑马灯段落），真机上 measureText 走排版引擎不便宜。
+//   key 带完整 font CSS 串——字体异步加载成败会改变 font 串，自动失效重测，无污染风险。
+var _measureTextCache = Object.create(null);
+function measureTextW(c, text, font) {
+  var key = font + '\u0001' + text;
+  var w = _measureTextCache[key];
+  if (w === undefined) {
+    var prevFont = c.font;
+    c.font = font;
+    w = c.measureText(text).width;
+    _measureTextCache[key] = w;
+    if (prevFont !== font) c.font = prevFont;   // 恢复调用方字体状态（多数调用点随后本就会重设，双保险）
+  }
+  return w;
+}
+
+// [v297 云测优化] 圆角白卡底离屏烘焙：shadowBlur 是真机 canvas 最贵操作之一，
+//   长卷每帧 ~90 张卡片逐张「save+shadowBlur+fill+restore」＝每帧 90 次高斯模糊运算。
+//   按 (w,h,r) 只烘焙一次（含落影），之后每帧一次 drawImage；烘焙失败时回退旧画法。
+var _cardBaseCache = Object.create(null);
+function drawBakedCardBase(c, x, y, w, h, r) {
+  var pad = 12;   // 容纳 shadowBlur 6 + offsetY 3 的外扩余量
+  var key = w + 'x' + h + '@' + r;
+  var cv = _cardBaseCache[key];
+  if (!cv) {
+    var cand = createOffscreenCanvas();
+    cand.width = w + pad * 2; cand.height = h + pad * 2;
+    var cc = cand.getContext ? cand.getContext('2d') : null;
+    if (cc) {
+      cc.save();
+      cc.shadowColor = 'rgba(0,0,0,.55)'; cc.shadowBlur = 6; cc.shadowOffsetY = 3;
+      cc.fillStyle = '#ffffff';
+      roundRect(cc, pad, pad, w, h, r);
+      cc.fill();
+      cc.restore();
+      _cardBaseCache[key] = cand;
+      cv = cand;
+    }
+  }
+  if (!cv) return false;
+  c.drawImage(cv, x - pad, y - pad);
+  return true;
+}
+
+// [v202] 放大卡毛笔字用「离线已染色+净化」的静态贴图，不再运行时 wx.createCanvas 合成：
+//   v200 的运行时整张 source-in 染色，在真机上整图重绘时相邻格（秋分→冬至）的淡像素会混进裁剪区，
+//   用户截图出现「秋分下面还有一行淡灰字」。静态图在构建时逐格裁净、alpha<48 归零，从根上没有脏点。
+//   返回 true 表示已用贴图画出；false 时调用方退回打字，保证任何环境都不丢字。
+function drawJieqiPhotoBrushName(ctx, sheet, termNo, glyphLeft, centerY, glyphHeight) {
+  if (!sheet || !sheet.ready || !sheet.image) return false;
+  var src = sheet.image;
+  var idx = Math.max(0, Math.min(23, Math.round(Number(termNo) || 1) - 1));
+  var col = idx % 6, row = Math.floor(idx / 6);
+  var cellW = 120, cellH = 60;
+  // 源矩形向内收 2px，确保边缘采样绝不碰到相邻格（构建时每格字形离边≥9px，收 2px 仍完整）。
+  var sx = col * cellW + 2, sy = row * cellH + 2, sw = cellW - 4, sh = cellH - 4;
+  var scale = Math.max(0.2, Number(glyphHeight) || 33) / 36; // 原字形 bbox 高约 36px（见贴图 y=10..46）
+  var w = cellW * scale, h = cellH * scale;
+  // 源矩形内收 2px 后，目标同样内收 2*scale，保持字形绝对位置不变。
+  var dx = glyphLeft - 31 * scale - 2 * scale;
+  var dy = centerY - 28 * scale - 2 * scale;
+  // 清掉上一行白色相框残留的阴影，避免给贴图叠一层淡灰影子（被误认为别的节气字）。
+  var shadowSaved = null;
+  try {
+    shadowSaved = ctx.shadowColor;
+    ctx.shadowColor = 'transparent';
+    if (ctx.shadowBlur) ctx.shadowBlur = 0;
+    if (ctx.shadowOffsetY) ctx.shadowOffsetY = 0;
+    if (ctx.shadowOffsetX) ctx.shadowOffsetX = 0;
+  } catch (eShadowBrush) {}
+  var okDraw = false;
+  try {
+    ctx.drawImage(src, sx, sy, sw, sh, dx, dy, w, h);
+    okDraw = true;
+  } catch (eDrawBrushName) { okDraw = false; }
+  try {
+    if (shadowSaved !== null) ctx.shadowColor = shadowSaved;
+  } catch (eShadowRestore) {}
+  if (!okDraw) return false;
+  try {
+    if (typeof GameGlobal !== 'undefined') {
+      GameGlobal.__jieqiPhotoBrushProbe = { source: 'res_ui/ui/jieqi_card_names_brown.png', term: idx + 1, tint: '#2a2218', cell: [col, row], srcRect: [sx, sy, sw, sh], purified: true };
+    }
+  } catch (eBrushProbe) {}
+  return true;
 }
 
 
@@ -385,7 +475,30 @@ function createRenderer(ctx, canvas) {
   function nowSec() { return frameNowSec; }
   function lowEffects() { return performanceTier === 'low'; }
   function balancedEffects() { return performanceTier === 'balanced'; }
-  function worldToScreenX(wx, fx) { if (fx === undefined) fx = cfg.cameraX; return wx - fx; }
+  // —————— [v311] 正式关总数（不含教学关），所有「第N关」文案的唯一来源 ——————
+//   关卡包从 10 关扩到 12 关后，原先写死的「第10关完成 / 第1～10关」全部过时：
+//   过完第 12 正式关（台北）时穿越门还显示「第10关完成」。
+//   口径与 core 的 FORMAL_STAGE_COUNT = STAGES.length - MAIN_STAGE_START 完全一致，
+//   以后增删关卡无需再改任何文案。
+function formalStageTotal() {
+  var total = (Number(cfg.stageCount) || 0) - (Number(cfg.MAIN_STAGE_START) || 0);
+  if (!isFinite(total) || total < 1) total = 1;
+  return Math.round(total);
+}
+// [v317] 换轮白幕用中文数字（「第一轮」比「第1轮」更像仪式感标题）；只覆盖 1~99，超出退回数字。
+var ROUND_CN_DIGITS = ['零', '一', '二', '三', '四', '五', '六', '七', '八', '九'];
+function roundCnNumber(value) {
+  var n = Math.max(1, Math.round(Number(value) || 1));
+  if (n < 10) return ROUND_CN_DIGITS[n];
+  if (n === 10) return '十';
+  if (n < 20) return '十' + ROUND_CN_DIGITS[n - 10];
+  if (n < 100) {
+    var tens = Math.floor(n / 10), ones = n % 10;
+    return ROUND_CN_DIGITS[tens] + '十' + (ones ? ROUND_CN_DIGITS[ones] : '');
+  }
+  return String(n);
+}
+function worldToScreenX(wx, fx) { if (fx === undefined) fx = cfg.cameraX; return wx - fx; }
   function editorViewport() { return (cfg.editorState && cfg.editorState.viewport) || { x: 136, y: 76, w: VIEW_W - 136, h: VIEW_H - 134 }; }
   function editorZoom() { return Math.max(0.025, (cfg.editorState && cfg.editorState.zoom) || 1); }
   function visibleWorldWidth() { return cfg.scene === 'editor' ? editorViewport().w / editorZoom() : VIEW_W; }
@@ -647,31 +760,43 @@ function createRenderer(ctx, canvas) {
 
     var targetAspect = VIEW_W / VIEW_H;
     var imageAspect = iw / ih;
-    var sx = 0, sy = 0, sw = iw, sh = ih;
     var levelW = Math.max(VIEW_W, Number(levelWidthOverride) || Number(cfg.runtimeLevel.width) || VIEW_W);
-    var maxCamera = Math.max(1, levelW - VIEW_W);
-    var progress = clamp((Number(focusX) || 0) / maxCamera, 0, 1);
 
+    // [2026-12-14 用户定案] 背景钉死在世界坐标上、与场景 1:1 同速滚动（世界单位=屏幕px，worldToScreenX=wx-fx）。
+    //   取景：图高等比铺满视口高（与旧版一致，backgroundTopOffset 下移不变）。
+    //   关卡比背景「世界宽」长时用镜像平铺补足（奇数幅水平翻转，无接缝、无错速）；
+    //   关卡不比背景长时天然只露第一幅，永远不会看到接缝。
     if (imageAspect > targetAspect) {
-      sw = ih * targetAspect;
-      var maxSourceOffset = Math.max(0, iw - sw);
-      var travelRatio = clamp(Number(cfg.runtimeLevel.backgroundTravelRatio) || 0.5, 0, 1);
-      var travelDistance = maxSourceOffset * travelRatio;
-      sx = clamp(maxSourceOffset * 0.5 + (progress - 0.5) * travelDistance, 0, maxSourceOffset);
-      // 等比铺满：sw/sh 与视口纵横比一致，图片绝不挤压；sy=0 从顶部取整幅高度，天空完整不裁切。
-    } else if (imageAspect < targetAspect) {
+      var s = VIEW_H / ih;               // 图源px → 世界px 缩放
+      var wd = Math.round(iw * s);       // 背景在世界坐标里的宽度（取整防拼接缝隙）
+      var dy = clamp(Number(cfg.runtimeLevel.backgroundTopOffset) || 0, 0, VIEW_H * 0.5);
+      var left = Number(focusX) || 0;    // 相机左缘的世界x
+      var k0 = Math.floor(left / wd);
+      var k1 = Math.floor((left + VIEW_W) / wd);
+      var dx0 = Math.round(k0 * wd - left);
+      for (var k = k0; k <= k1; k++) {
+        var dx = dx0 + (k - k0) * wd;
+        if (((k % 2) + 2) % 2 === 1) {   // 镜像幅：水平翻转
+          ctx.save();
+          ctx.translate(dx + wd, dy);
+          ctx.scale(-1, 1);
+          ctx.drawImage(asset.image, 0, 0, iw, ih, 0, 0, wd, VIEW_H);
+          ctx.restore();
+        } else {
+          ctx.drawImage(asset.image, 0, 0, iw, ih, dx, dy, wd, VIEW_H);
+        }
+      }
+      return true;
+    }
+
+    // 竖长图兜底：等比铺满宽度、垂直居中取景（静止）。
+    var sx = 0, sy = 0, sw = iw, sh = ih;
+    if (imageAspect < targetAspect) {
       sh = iw / targetAspect;
       sy = Math.max(0, (ih - sh) * 0.5);
     }
-
-    // 2026-12-07 广州关：背景整体下移，让天空顶部对齐 HUD 下沿、不被裁掉；
-    //   等比缩放不变，只是绘制目标 y 下移 dy，画面底部多出的部分自然被画布裁掉。
-    var dy = clamp(Number(cfg.runtimeLevel.backgroundTopOffset) || 0, 0, VIEW_H * 0.5);
-    if (dy > 0) {
-      ctx.drawImage(asset.image, sx, sy, sw, sh, 0, dy, VIEW_W, VIEW_H);
-    } else {
-      ctx.drawImage(asset.image, sx, sy, sw, sh, 0, 0, VIEW_W, VIEW_H);
-    }
+    var dy2 = clamp(Number(cfg.runtimeLevel.backgroundTopOffset) || 0, 0, VIEW_H * 0.5);
+    ctx.drawImage(asset.image, sx, sy, sw, sh, 0, dy2, VIEW_W, VIEW_H);
     return true;
   }
 
@@ -683,9 +808,8 @@ function createRenderer(ctx, canvas) {
   function editorWorldBgInfo() {
     var dy = clamp(Number(cfg.runtimeLevel && cfg.runtimeLevel.backgroundTopOffset) || 0, 0, VIEW_H * 0.5);
     if (dy <= 0) return null;
-    var levelName = String((cfg.runtimeLevel && cfg.runtimeLevel.name) || '');
-    var asset = cfg.stageBackgroundAssets && cfg.stageBackgroundAssets[levelName];
-    if (!asset || !asset.ready || !asset.image) return null;
+    var asset = stageBgAssetFor(cfg.runtimeLevel);   // [v312] 同上，cityId 优先
+    if (!asset) return null;
     var iw = asset.image.naturalWidth || asset.image.width;
     var ih = asset.image.naturalHeight || asset.image.height;
     if (!iw || !ih) return null;
@@ -699,10 +823,26 @@ function createRenderer(ctx, canvas) {
     ctx.drawImage(info.asset.image, 0, 0, info.iw, info.ih, 0, info.dy, info.worldW, VIEW_H);
   }
 
+  // —————— [v312] 背景资源统一取用：cityId 优先、位置名兜底 ——————
+  //   v311 把资源表键从 L1..L12 改成 cityId 后，这里若仍按 runtimeLevel.name（="L12"）查就会全查不到，
+  //   表现为「关卡背景图不见了、只剩程序化渐变」。新关卡只要 level_pack 填了 backgroundImage 也能显示。
+  function stageBgAssetFor(lv) {
+    var table = cfg.stageBackgroundAssets || {};
+    var keys = [
+      String((lv && (lv.cityId || lv.slug)) || ''),
+      String((lv && lv.name) || '')
+    ];
+    for (var i = 0; i < keys.length; i++) {
+      var k = keys[i];
+      if (!k) continue;
+      var a = table[k];
+      if (a && a.ready && a.image) return a;
+    }
+    return null;
+  }
   function drawStageBackgroundImage(focusX) {
-    var levelName = String((cfg.runtimeLevel && cfg.runtimeLevel.name) || '');
-    var asset = cfg.stageBackgroundAssets && cfg.stageBackgroundAssets[levelName];
-    if (!asset || !asset.ready || !asset.image) return false;
+    var asset = stageBgAssetFor(cfg.runtimeLevel);   // [v312] cityId 优先，别再按位置名 L12 查
+    if (!asset) return false;
 
     var repeatDistance = Math.max(0, Number(cfg.runtimeLevel.roundBaseDistance) || 0);
     var firstFinishX = Number(cfg.runtimeLevel.firstRoundFinishX);
@@ -1086,37 +1226,93 @@ function createRenderer(ctx, canvas) {
     ctx.fillRect(x - 5, startY, 5, endY - startY);
   }
 
-  function drawRoundBoundaryMarker(focusX) {
-    var roundNo = Math.max(1, Math.round(Number(cfg.runtimeLevel && cfg.runtimeLevel.roundNumber) || 1));
-    var markerWorldX = Number(cfg.runtimeLevel && cfg.runtimeLevel.firstRoundFinishX);
-    if (roundNo <= 1 || !isFinite(markerWorldX)) return;
-    var x = worldToScreenX(markerWorldX, focusX);
-    if (x < -60 || x > visibleWorldWidth() + 60) return;
+  // —————— [v323] 地图段接缝「穿越门」光效 ——————
+  // 取代 v321/v322 的绿线 + 「第N轮起点据点」竖排字（玩家反馈：挂字的线太像 bug）。
+  // 现在这里只留一道很轻的接缝：一根呼吸的细光芯 + 向左右两侧飘散的粒子，
+  //   观感＝世界之间的门缝，不解释规则、不写任何字。
+  // [v323b] 配色改冷蓝（用户定案：底色偏蓝、科幻感）——原来的青绿太像草地上的提示线。
+  // 位置：每段起点 = firstRoundFinishX + k × roundBaseDistance（k = 0 … 段数-2）。
+  //   第2轮(×1.5) 1 道缝；第3轮(×2.0) 1 道；第4轮(×2.5) / 第5轮起(×3.0) 2 道。
+  // 粒子必须确定性（按索引哈希出相位），绝不能用 Math.random 每帧抖，否则像雪花噪点。
+  function seamRand(n) {
+    var s = Math.sin(n * 12.9898) * 43758.5453;
+    return s - Math.floor(s);
+  }
 
+  function drawPortalSeam(x, height, t, seedBase) {
+    var px = Math.round(x);
+    var breathe = 0.5 + 0.5 * Math.sin(t * 1.7 + seedBase);   // 0~1 缓慢呼吸
     ctx.save();
-    ctx.fillStyle = 'rgba(45,255,108,.18)';
-    ctx.fillRect(x - 8, 0, 16, cfg.runtimeLevel.height);
-    ctx.strokeStyle = '#32ff73';
-    ctx.lineWidth = 6;
-    ctx.shadowColor = 'rgba(20,255,90,.82)';
-    ctx.shadowBlur = lowEffects() ? 0 : (balancedEffects() ? 6 : 12);
-    ctx.beginPath(); ctx.moveTo(x, 0); ctx.lineTo(x, cfg.runtimeLevel.height); ctx.stroke();
-    ctx.shadowBlur = 0;
-
-    var chars = ['第', '一', '轮', '终', '点'];
-    var labelY = cameraY + 150;
-    ctx.textAlign = 'center';
-    ctx.textBaseline = 'middle';
-    ctx.font = 'bold 22px ' + UI_FONT;
-    for (var i = 0; i < chars.length; i++) {
-      var cy = labelY + i * 30;
-      ctx.lineWidth = 5;
-      ctx.strokeStyle = 'rgba(0,45,18,.92)';
-      ctx.strokeText(chars[i], x + 24, cy);
-      ctx.fillStyle = '#72ff9d';
-      ctx.fillText(chars[i], x + 24, cy);
+    // 1) 暗边分离：真实关卡背景是明亮的夜市/城市照，纯靠发光会糊在画面里读不出来，
+    //    所以在光晕外缘压两道极窄的冷暗边，让缝跟背景「脱开」。
+    ctx.fillStyle = 'rgba(6,18,56,0.20)';
+    ctx.fillRect(px - 8, 0, 3, height);
+    ctx.fillRect(px + 5, 0, 3, height);
+    // 2) 外晕：横向渐隐的冷蓝柔光（窄，别糊成一片）
+    var g = ctx.createLinearGradient(px - 34, 0, px + 34, 0);
+    g.addColorStop(0, 'rgba(38,110,255,0)');
+    g.addColorStop(0.35, 'rgba(84,158,255,' + (0.14 + 0.16 * breathe).toFixed(3) + ')');
+    g.addColorStop(0.5, 'rgba(196,232,255,' + (0.34 + 0.30 * breathe).toFixed(3) + ')');
+    g.addColorStop(0.65, 'rgba(84,158,255,' + (0.14 + 0.16 * breathe).toFixed(3) + ')');
+    g.addColorStop(1, 'rgba(38,110,255,0)');
+    ctx.fillStyle = g;
+    ctx.fillRect(px - 34, 0, 68, height);
+    // 3) 双芯：4px 柔芯铺氛围 + 2px 亮芯定形（亮背景必须靠这根亮芯才看得见）
+    ctx.fillStyle = 'rgba(150,205,255,' + (0.30 + 0.22 * breathe).toFixed(3) + ')';
+    ctx.fillRect(px - 2, 0, 4, height);
+    ctx.fillStyle = 'rgba(232,246,255,' + (0.52 + 0.34 * breathe).toFixed(3) + ')';
+    ctx.fillRect(px - 1, 0, 2, height);
+    // 4) 扫描光：一段 120px 的亮带沿缝缓慢上移，给「门在运转」的感觉（纯矩形，零额外开销）
+    var scanY = ((t * 0.17 + seamRand(seedBase * 7.7)) % 1) * (height + 200) - 100;
+    ctx.fillStyle = 'rgba(196,232,255,0.18)';
+    ctx.fillRect(px - 3, scanY, 6, 120);
+    // 5) 粒子：自缝向左右散开、越远越淡（穿越门的逸散感）
+    var count = lowEffects() ? 10 : 20;
+    var spread = 38 + 16 * breathe;
+    for (var i = 0; i < count; i++) {
+      var r1 = seamRand(seedBase * 31.7 + i * 3.1);
+      var r2 = seamRand(seedBase * 17.3 + i * 7.7);
+      var r3 = seamRand(seedBase * 11.1 + i * 5.3);
+      var dir = (i % 2 === 0) ? 1 : -1;                  // 交替往两侧
+      var life = (t * (0.34 + r3 * 0.26) + r1) % 1;      // 0→1 循环推进
+      var baseY = r2 * height;
+      var drift = life * spread;                          // 水平漂移距离
+      var fade = 1 - life;
+      var py = baseY + Math.sin((t * 1.3 + r1 * 6.28)) * 12;   // 轻微上下浮动
+      var size = life < 0.3 ? 2 : 4;
+      ctx.fillStyle = 'rgba(176,216,255,' + (fade * fade * 0.85).toFixed(3) + ')';
+      ctx.fillRect(Math.round(px + dir * drift), Math.round(py), size, size);
     }
     ctx.restore();
+  }
+
+  // 缝的位置＝「段与段的拼接处」。[v323e] 用户终版定案：只要有拼接的地方就画光缝，
+  //   半段的拼接也画（×1.5 的整段↔半段、×2.5 的反段↔半段都要亮）。
+  //   缝数 = 拼接处个数 = ceil(倍率-1)，上限 2：×1.5 → 1 条，×2.0 → 1 条，×2.5 → 2 条，×3.0 → 2 条。
+  //   背景镜像平铺硬边（k×wd，落在段中间）依旧不画 —— v323d 玩家实测它会把地图
+  //   切成「卡了一段 0.5 长度」的观感，段中间一律无光效。
+  function drawRoundBoundaryMarker(focusX) {
+    var lv = cfg.runtimeLevel;
+    if (!lv) return;
+    var roundNo = Math.max(1, Math.round(Number(lv.roundNumber) || 1));
+    if (roundNo <= 1) return;                                  // 第1轮只有一段，无拼接
+    var baseX = Number(lv.firstRoundFinishX);
+    var baseDistance = Number(lv.roundBaseDistance) || 0;
+    if (!isFinite(baseX) || !(baseDistance > 0)) return;
+    var multiplier = Number(lv.roundLengthMultiplier) || 1;
+    var seamCount = Math.min(2, Math.max(0, Math.ceil(multiplier - 1 - 1e-3)));
+    if (seamCount <= 0) return;
+    var height = Math.max(1, Number(lv.height) || VIEW_H);
+    var t = (typeof frameNowSec === 'number' && isFinite(frameNowSec)) ? frameNowSec
+      : (cfg.nowSec ? Number(cfg.nowSec()) || 0 : Date.now() / 1000);
+    for (var s = 0; s < seamCount; s++) {
+      var wx = baseX + s * baseDistance;                       // 段 i 的尾 ↔ 段 i+1 的头（含半段）
+      var x = worldToScreenX(wx, focusX);
+      if (x < -40 || x > VIEW_W + 40) continue;
+      // seed 由世界坐标推导（不能用循环序号，否则滚动时进出屏会让相位跳变）
+      var seed = (Math.round(wx / 137) % 97) + 1;
+      drawPortalSeam(x, height, t, seed);
+    }
   }
 
   function drawCrows(focusX) {
@@ -1939,6 +2135,77 @@ function createRenderer(ctx, canvas) {
   // 所有立绘都由「内容高度」归一，因此面板里每个皮肤看起来一样大 —— 这是用户反复提过的点。
   var PORTRAIT_CONTENT_FILL = 0.9375;   // 立绘画布里内容高占比（300 / 320）
   var WARMUP_CONTENT_H = 124;           // 开机动图里「站姿」的内容高（帧 160 内实测；取常见站姿帧 122~128 的中位）
+  // [v329] 未获得皮肤黑白化：用 'saturation' 混合把矩形内已画像素去饱和（饱和度 0 = 灰度）。
+  //   只作用于传入矩形内的现有内容（保留明度层次）；若个别机型不支持该混合模式，
+  //   会退化为覆盖一层中性灰 —— 视觉上仍是「未获得 = 变灰」，不会画错层或白屏。
+  function skinDesaturateBox(x, y, w, h) {
+    ctx.save();
+    ctx.globalCompositeOperation = 'saturation';
+    ctx.fillStyle = '#808080';
+    ctx.fillRect(x, y, w, h);
+    ctx.restore();
+  }
+
+  // [v331] 皮肤立绘剪影层缓存（用户要求：发光/闪白必须只作用于人物剪影，不能出现方块）。
+  //   按皮肤 id 缓存两张离屏图（以图片对象引用校验，热更换图自动重建）：
+  //   · sil   = 人物 alpha 形状的纯白层（source-in 白填充）→ 供「轮廓发光」与「闪白盖线条」；
+  //   · desat = 人物形状的灰度版（saturation 去饱和 + destination-in 用原图 alpha 裁形）→ 供黑白化。
+  //   全部在离屏画布里合成，透明区域不会在主画布留下矩形灰块/白块。
+  //   classic 走 warmup 动图无静态源，恒拥有也用不到，返回 null 走原逻辑。
+  var _skinPortraitLayerCache = Object.create(null);
+  function getSkinPortraitLayers(card) {
+    if (!card) return null;
+    var own = cfg.skinPortraitAssets && cfg.skinPortraitAssets[card.id];
+    if (!own || !own.ready || own.failed || !own.image) return null;
+    var img = own.image;
+    var iw = Number(img.width) || 0, ih = Number(img.height) || 0;
+    if (!(iw > 0 && ih > 0)) return null;
+    var cache = _skinPortraitLayerCache[card.id];
+    if (cache && cache.img === img) return cache;
+    try {
+      // [v340 云测优化] 剪影/灰度层按 640px 长边封顶降采样：面板立绘显示尺寸 ~300px 高，
+      //   640 已是 2 倍超采样，肉眼无差；但一张 1024×1024 原图的两张离屏层要吃 ~8MB 位图，
+      //   6 张皮肤全开 = 峰值省 ~30MB+，且 iOS 上位图内存直接计入进程内存峰值。
+      var SIL_MAX_SIDE = 640;
+      var silK = Math.min(1, SIL_MAX_SIDE / Math.max(iw, ih));
+      var silW = Math.max(1, Math.round(iw * silK));
+      var silH = Math.max(1, Math.round(ih * silK));
+      var cvS = createOffscreenCanvas();
+      cvS.width = silW; cvS.height = silH;
+      var sc = cvS.getContext ? cvS.getContext('2d') : null;
+      if (!sc) return null;
+      sc.drawImage(img, 0, 0, silW, silH);
+      sc.globalCompositeOperation = 'source-in';
+      sc.fillStyle = '#ffffff';
+      sc.fillRect(0, 0, silW, silH);
+      var cvD = createOffscreenCanvas();
+      cvD.width = silW; cvD.height = silH;
+      var dc = cvD.getContext ? cvD.getContext('2d') : null;
+      if (!dc) return null;
+      dc.drawImage(img, 0, 0, silW, silH);
+      dc.globalCompositeOperation = 'saturation';
+      dc.fillStyle = '#808080';
+      dc.fillRect(0, 0, silW, silH);
+      dc.globalCompositeOperation = 'destination-in';
+      dc.drawImage(img, 0, 0, silW, silH);   // 用原图 alpha 裁掉人物以外的灰块
+      dc.globalCompositeOperation = 'source-over';
+      cache = { img: img, sil: cvS, desat: cvD, iw: silW, ih: silH };
+      _skinPortraitLayerCache[card.id] = cache;
+      return cache;
+    } catch (eSilLayer) { return null; }
+  }
+
+  // [v331] 人物形状黑白化：直接画灰度剪影缓存（与 drawSkinPortrait 同一套几何公式，逐像素对齐）。
+  //   缓存未就绪（立绘未解码）时返回 false，调用方保持彩色一帧即可——绝不退化成矩形灰块。
+  function drawSkinDesatPortrait(card, cx, cy, boxW, boxH) {
+    var L = getSkinPortraitLayers(card);
+    if (!L) return false;
+    var kk = Math.min(boxW / L.iw, boxH / L.ih);
+    if (!(kk > 0.0001)) return false;
+    ctx.drawImage(L.desat, cx - L.iw * kk * 0.5, cy - L.ih * kk * 0.5, L.iw * kk, L.ih * kk);
+    return true;
+  }
+
   function drawSkinPortrait(card, cx, cy, boxW, boxH) {
     if (!card) return false;
     boxW = Math.max(1, Number(boxW) || 1);
@@ -2099,6 +2366,9 @@ function createRenderer(ctx, canvas) {
       if (!drawSkinPortrait(card, cx, cCy, cBoxW, cBoxH)) {
         drawSkinPortraitFallback(card, cx, cCy, cBoxW, cBoxH);
       }
+      // [v329→v331] 未获得的皮肤 → 立绘黑白显示（人物形状，不再叠矩形灰块）；
+      //   剪影缓存未就绪时保持彩色一帧，绝不退化成方块。
+      if (card && card.owned === false) drawSkinDesatPortrait(card, cx, cCy, cBoxW, cBoxH);
       // [2026-10-17 现场限定] 限定字贴图已移到能力说明框顶部（见 drawSkinPanelOverlay），不再盖在人物立绘上。
     } else {
       var previewCx = cx + sideShift;
@@ -2108,6 +2378,7 @@ function createRenderer(ctx, canvas) {
       if (!drawSkinPortrait(card, previewCx, previewCy, boxW, boxH)) {
         drawSkinPortraitFallback(card, previewCx, previewCy, boxW, boxH);
       }
+      if (card && card.owned === false) drawSkinDesatPortrait(card, previewCx, previewCy, boxW, boxH);   // [v331] 人物形状黑白化
     }
   }
 
@@ -2202,6 +2473,58 @@ function createRenderer(ctx, canvas) {
       drawSkinWheelCard(wheelItem.card, wheelX, wheelCardY, wheelScale, wheelAlpha, wheelIsCenter, wheelSide);
     }
 
+    // [v329→v331] 购买庆祝过场 · 人物剪影发光（用户要求：只沿人物轮廓发光，禁止矩形/方块光）。
+    //   金色光晕用「人物 alpha 白剪影 + shadowBlur」画出——发光形状完全跟随人物轮廓；
+    //   闪白用同一张白剪影按 alpha 覆盖——峰值时整个人物变白盖住线条，淡出露出彩色立绘
+    //   （黑白→彩色的切换瞬间藏在闪白峰值里）。禁 Math.random，光点走 sin 相位。
+    var celebrateFx = cfg.skinCelebrate || null;
+    if (celebrateFx && celebrateFx.skinId === (selected && selected.id)) {
+      var celP = Math.max(0, Math.min(1, Number(celebrateFx.p) || 0));
+      var celGlow = celP < 0.55
+        ? Math.min(1, celP / 0.15) * (0.62 + 0.38 * Math.sin(celP * 26))
+        : Math.max(0, 1 - (celP - 0.55) / 0.45);
+      var celCx = wheelCx;
+      var celCy = wheelCy + 40;                       // 中央卡立绘盒中心（CENTER_PREVIEW_DY × scale=1）
+      var celLayers = getSkinPortraitLayers(selected);
+      var celDW = 0, celDH = 0, celDX = 0, celDY = 0;
+      if (celLayers) {
+        var celK = Math.min(112 / celLayers.iw, 138 / celLayers.ih);   // 中央盒 CENTER_PREVIEW_W/H × scale=1
+        celDW = celLayers.iw * celK; celDH = celLayers.ih * celK;
+        celDX = celCx - celDW * 0.5; celDY = celCy - celDH * 0.5;
+      }
+      if (celGlow > 0.02) {
+        if (celLayers) {
+          // 轮廓发光两遍：内层亮金 + 外层大光晕，发光贴着人物边缘，无任何矩形底。
+          ctx.save();
+          ctx.globalAlpha = Math.min(1, 0.85 * celGlow);
+          ctx.shadowColor = 'rgba(255,208,92,.95)'; ctx.shadowBlur = 24;
+          ctx.drawImage(celLayers.sil, celDX, celDY, celDW, celDH);
+          ctx.shadowColor = 'rgba(255,190,60,.75)'; ctx.shadowBlur = 44;
+          ctx.globalAlpha = Math.min(1, 0.5 * celGlow);
+          ctx.drawImage(celLayers.sil, celDX, celDY, celDW, celDH);
+          ctx.restore();
+        }
+        for (var spi = 0; spi < 8; spi++) {
+          var spPhase = (celP * 2.0 + spi / 8) % 1;
+          var spX = celCx + Math.sin(spi * 2.399 + celP * 6) * (30 + 24 * Math.sin(spi + 1));
+          var spY = celCy + 62 - spPhase * 118;
+          var spA = (1 - spPhase) * celGlow * 0.85;
+          ctx.fillStyle = 'rgba(255,238,172,' + spA.toFixed(3) + ')';
+          ctx.beginPath(); ctx.arc(spX, spY, 2.6 - 1.6 * spPhase, 0, Math.PI * 2); ctx.fill();
+        }
+      }
+      // [v331] 闪白：人物形状的白剪影，峰值 alpha 0.95 完全盖住立绘线条，淡出后露出彩色立绘。
+      var celFlash = celP < 0.10 ? celP / 0.10
+        : celP < 0.50 ? 1
+        : Math.max(0, 1 - (celP - 0.50) / 0.30);
+      if (celFlash > 0.01 && celLayers) {
+        ctx.save();
+        ctx.globalAlpha = 0.95 * celFlash;
+        ctx.drawImage(celLayers.sil, celDX, celDY, celDW, celDH);
+        ctx.restore();
+      }
+    }
+
     // 点击热区：侧卡「点一下即滚到中间」；中央卡不注册热区，专留给跟手拖拽。
     // 热区只覆盖侧卡的「可见区」（中央卡左/右边界到侧卡外边），既不与中央卡抢点击，
     // 也不把中央卡区域的点按误判成翻页。
@@ -2293,19 +2616,43 @@ function createRenderer(ctx, canvas) {
     var wearBtn = { x: VIEW_W * 0.5, y: infoY + (evtTitleStamp ? 206 : 176), w: 184, h: 42 };
     hotspots.skinWearButton = wearBtn;
     var evtLocked = !!(selected && selected.evtLocked);   // [2026-10-17 现场限定] 白娘子/小青：按钮置灰「未开放」，点击弹提示
+    // [v328] 购买庆祝过场 · 按钮两段变化：前段「已解锁」金色亮起，后段「✓ 已穿戴」绿色落定。
+    var celBtnFx = cfg.skinCelebrate || null;
+    var celOnBtn = !!(celBtnFx && celBtnFx.skinId === (selected && selected.id));
+    var celBtnP = celOnBtn ? Math.max(0, Math.min(1, Number(celBtnFx.p) || 0)) : 0;
+    var celPhaseUnlock = celOnBtn && celBtnP < 0.55;   // 闪白峰值段：金色「已解锁」亮起
+    var celPhaseWear = celOnBtn && celBtnP >= 0.55;    // 闪白淡出段：绿色「✓ 已穿戴」落定
+    if (celPhaseUnlock || celPhaseWear) {
+      var celPulse = 0.5 + 0.5 * Math.sin(celBtnP * 26);
+      roundRect(ctx, wearBtn.x - wearBtn.w * 0.5 - 7, wearBtn.y - wearBtn.h * 0.5 - 7, wearBtn.w + 14, wearBtn.h + 14, 24);
+      ctx.fillStyle = celPhaseUnlock
+        ? 'rgba(255,214,95,' + (0.30 + 0.24 * celPulse).toFixed(3) + ')'
+        : 'rgba(110,240,167,' + (0.24 + 0.18 * celPulse).toFixed(3) + ')';
+      ctx.fill();
+    }
     roundRect(ctx, wearBtn.x - wearBtn.w * 0.5, wearBtn.y - wearBtn.h * 0.5, wearBtn.w, wearBtn.h, 18);
-    ctx.fillStyle = evtLocked ? 'rgba(255,255,255,.13)' : (selected.owned ? (selected.equipped ? 'rgba(68,178,122,.84)' : '#ffbd32') : 'rgba(255,255,255,.13)');
+    ctx.fillStyle = celPhaseUnlock ? '#ffd85f'
+      : celPhaseWear ? 'rgba(68,178,122,.92)'
+      : (evtLocked ? 'rgba(255,255,255,.13)' : (selected.owned ? (selected.equipped ? 'rgba(68,178,122,.84)' : '#ffbd32') : 'rgba(255,255,255,.13)'));
     ctx.fill();
-    ctx.strokeStyle = evtLocked ? 'rgba(255,255,255,.20)' : (selected.equipped ? '#6ef0a7' : (selected.owned ? '#fff0a5' : 'rgba(255,255,255,.20)'));
+    ctx.strokeStyle = celPhaseUnlock ? '#fff3b8'
+      : celPhaseWear ? '#8dffc4'
+      : (evtLocked ? 'rgba(255,255,255,.20)' : (selected.equipped ? '#6ef0a7' : (selected.owned ? '#fff0a5' : 'rgba(255,255,255,.20)')));
     ctx.lineWidth = 2.5; ctx.stroke();
-    ctx.fillStyle = evtLocked ? 'rgba(255,255,255,.52)' : (selected.equipped ? '#ffffff' : (selected.owned ? '#3a2300' : 'rgba(255,255,255,.52)'));
+    ctx.fillStyle = celPhaseUnlock ? '#3a2300'
+      : celPhaseWear ? '#ffffff'
+      : (evtLocked ? 'rgba(255,255,255,.52)' : (selected.equipped ? '#ffffff' : (selected.owned ? '#3a2300' : 'rgba(255,255,255,.52)')));
     ctx.font = 'bold 19px ' + UI_FONT;
     // 2026-09-29 用户要求：已穿戴时按钮显示「✓ 已穿戴」。
     // 2026-09-30 隐藏角色：按钮置为「未开放」（卡片本身 owned=false，走灰色样式）。
     // 2026-10-17 现场限定：白娘子/小青按钮置灰「未开放」，点击由 core 弹「杭州开心宇宙现场限定版/敬请期待」。
     // 2026-11-15：未获得的皮肤按钮文案改为「查看条件」——点它弹的是获得条件说明，不是直接穿戴，
     // 文案与行为一致（原来写「穿戴」但点了没反应，玩家会以为是 bug）。
-    ctx.fillText(evtLocked ? '未开放' : (selected.equipped ? '✓ 已穿戴' : (selected.owned ? '穿戴' : '查看条件')), wearBtn.x, wearBtn.y + 7);
+    // [v327] 番薯购买型皮肤改为「未解锁」——点击弹「消耗 X 颗番薯解锁？」确认框，不再直接扣费。
+    // [v328] 购买过场：按钮先亮起「已解锁」，再过渡成「✓ 已穿戴」（打勾）。
+    ctx.fillText(celPhaseUnlock ? '已解锁'
+      : celPhaseWear ? '✓ 已穿戴'
+      : (evtLocked ? '未开放' : (selected.equipped ? '✓ 已穿戴' : (selected.owned ? '穿戴' : (selected.buyCost ? '未解锁' : '查看条件')))), wearBtn.x, wearBtn.y + 7);
 
     // 圆点紧贴内容区，不在弹窗底部留下大面积空白。
     var dotY = infoY + infoH + 24;
@@ -2327,6 +2674,42 @@ function createRenderer(ctx, canvas) {
     // 由 core 下发 { title, text, remain, total }；remain 递减即淡出，无需额外状态机。
     // 传入按钮上沿 - 14 作为浮层下边界：条件说明必须完整可见，但不能压住玩家接下来要点的按钮。
     drawSkinUnlockTipOverlay(panel, infoY, infoH, wearBtn.y - wearBtn.h * 0.5 - 14);
+
+    // [v327] 番薯购买确认弹窗：遮罩 + 「消耗 X 颗黄金番薯解锁？」 + 是/否。
+    // 只有按「是」才真正扣费解锁（core executeSkinBuyAfterConfirm），「否」仅收起弹窗。
+    hotspots.skinBuyYes = null; hotspots.skinBuyNo = null;
+    var buyConfirm = cfg.skinBuyConfirm || null;
+    if (buyConfirm) {
+      ctx.fillStyle = 'rgba(4,10,26,.62)';
+      ctx.fillRect(0, 0, VIEW_W, VIEW_H);
+      var bcW = 340, bcH = 168, bcX = (VIEW_W - bcW) / 2, bcY = (VIEW_H - bcH) / 2 - 40;
+      roundRect(ctx, bcX, bcY, bcW, bcH, 18);
+      ctx.fillStyle = 'rgba(16,26,54,.96)'; ctx.fill();
+      ctx.strokeStyle = 'rgba(255,216,95,.85)'; ctx.lineWidth = 2.5; ctx.stroke();
+      ctx.textAlign = 'center';
+      ctx.fillStyle = '#ffd85f'; ctx.font = 'bold 21px ' + UI_FONT;
+      ctx.fillText(String(buyConfirm.name || '该皮肤'), VIEW_W * 0.5, bcY + 44);
+      ctx.fillStyle = '#ffffff'; ctx.font = 'bold 17px ' + UI_FONT;
+      ctx.fillText('消耗 ' + buyConfirm.cost + ' 颗黄金番薯解锁？', VIEW_W * 0.5, bcY + 76);
+      var bw = 128, bh = 44, bGap = 36;
+      var yesBox = { x: VIEW_W * 0.5 - bGap / 2 - bw, y: bcY + 102, w: bw, h: bh };
+      var noBox  = { x: VIEW_W * 0.5 + bGap / 2,     y: bcY + 102, w: bw, h: bh };
+      hotspots.skinBuyYes = { x: yesBox.x + bw / 2, y: yesBox.y + bh / 2, w: bw, h: bh };
+      hotspots.skinBuyNo  = { x: noBox.x + bw / 2,  y: noBox.y + bh / 2,  w: bw, h: bh };
+      if (cfg.uiPressVisual === 'skin_buy_yes') yesBox.y += 3;
+      if (cfg.uiPressVisual === 'skin_buy_no') noBox.y += 3;
+      roundRect(ctx, yesBox.x, yesBox.y, bw, bh, 14);
+      ctx.fillStyle = '#ffbd32'; ctx.fill();
+      ctx.strokeStyle = '#fff0a5'; ctx.lineWidth = 2; ctx.stroke();
+      roundRect(ctx, noBox.x, noBox.y, bw, bh, 14);
+      ctx.fillStyle = 'rgba(255,255,255,.14)'; ctx.fill();
+      ctx.strokeStyle = 'rgba(255,255,255,.30)'; ctx.lineWidth = 2; ctx.stroke();
+      ctx.font = 'bold 19px ' + UI_FONT;
+      ctx.fillStyle = '#3a2300';
+      ctx.fillText('是', yesBox.x + bw / 2, yesBox.y + bh / 2 + 7);
+      ctx.fillStyle = 'rgba(255,255,255,.82)';
+      ctx.fillText('否', noBox.x + bw / 2, noBox.y + bh / 2 + 7);
+    }
 
     ctx.restore();
   }
@@ -3529,23 +3912,69 @@ function createRenderer(ctx, canvas) {
       ctx.globalAlpha = textIn;
       ctx.textAlign = 'center';
       ctx.textBaseline = 'middle';
+
+      if (roundAdvance) {
+        // —————— [v317] 换轮白幕：标题两行 + 说明两行 ——————
+        // 倍率一律取 core 下发的 state 值（唯一公式源）；老存档/预览没带值时退回同一套公式。
+        var completedRoundNo = Math.max(1, Math.round(Number(state.completedRound) || (nextRound - 1)));
+        var lenRate = Number(state.nextRoundLengthMultiplier) > 0
+          ? Number(state.nextRoundLengthMultiplier)
+          : Math.min(3, 1 + (nextRound - 1) * 0.5);   // [v318] 兜底同 core：3 倍封顶
+        var phyRate = Number(state.nextRoundPhysicsMultiplier) > 0
+          ? Number(state.nextRoundPhysicsMultiplier)
+          : 1 + Math.max(0, nextRound - 1) * 0.05;
+        var crowRate = Number(state.nextRoundCrowMultiplier) > 0
+          ? Number(state.nextRoundCrowMultiplier)
+          : (nextRound <= 2 ? 1 : 1 + Math.max(0, nextRound - 2) * 0.10);
+        var lenPct = Math.round((lenRate - 1) * 100);
+        var crowText = nextRound <= 2 ? '乌鸦全关' : ('乌鸦速度 ×' + crowRate.toFixed(2));
+
+        // 标题第一行：上一轮完成
+        ctx.fillStyle = 'rgba(32,38,56,.70)';
+        ctx.font = 'bold 24px ' + UI_FONT;
+        ctx.fillText('第' + roundCnNumber(completedRoundNo) + '轮关卡已完成', VIEW_W * 0.5, VIEW_H * 0.395);
+
+        // 标题第二行：重生在新一轮（本屏主角）
+        ctx.fillStyle = '#0f1730';
+        ctx.font = 'bold 48px ' + UI_FONT;
+        ctx.fillText('重生在第' + roundCnNumber(nextRound) + '轮', VIEW_W * 0.5, VIEW_H * 0.468);
+
+        // 细分隔线，把标题与说明分开
+        ctx.strokeStyle = 'rgba(15,23,48,.16)';
+        ctx.lineWidth = 1.5;
+        ctx.beginPath();
+        ctx.moveTo(VIEW_W * 0.5 - 54, VIEW_H * 0.516);
+        ctx.lineTo(VIEW_W * 0.5 + 54, VIEW_H * 0.516);
+        ctx.stroke();
+
+        // 说明两行：关卡长度加多少 / 难度增加
+        ctx.fillStyle = 'rgba(32,38,56,.62)';
+        ctx.font = 'bold 17px ' + UI_FONT;
+        ctx.fillText('关卡长度 ×' + lenRate.toFixed(1) + '（+' + lenPct + '%）', VIEW_W * 0.5, VIEW_H * 0.558);
+        ctx.fillText('难度增加：移动速度 ×' + phyRate.toFixed(2) + ' · ' + crowText, VIEW_W * 0.5, VIEW_H * 0.606);
+        // [v318] 第三行：地图编排（正·反·正）。只有出现镜像段（长度 ≥2 倍）才画；
+        //   文案由 core roundMirrorPatternLabelFor 下发，render 不自己推断段数。
+        var mirrorLabel = String(state.nextRoundMirrorPattern || '');
+        if (mirrorLabel) {
+          ctx.fillStyle = 'rgba(32,38,56,.46)';
+          ctx.font = 'bold 15px ' + UI_FONT;
+          ctx.fillText('地图编排：' + mirrorLabel + '（反段由后往前镜像）', VIEW_W * 0.5, VIEW_H * 0.648);
+        }
+        ctx.restore();
+        return;
+      }
+
       ctx.fillStyle = '#202638';
       ctx.font = 'bold 30px ' + UI_FONT;
-      ctx.fillText(roundAdvance ? '第10关完成' : ('即将进入第' + targetNo + '关'), VIEW_W * 0.5, VIEW_H * 0.44);
+      ctx.fillText('即将进入第' + targetNo + '关', VIEW_W * 0.5, VIEW_H * 0.44);
 
       ctx.fillStyle = '#0f1730';
       ctx.font = 'bold 44px ' + UI_FONT;
-      ctx.fillText(roundAdvance ? ('进入第' + nextRound + '轮') : (targetTitle || ('第' + targetNo + '关')), VIEW_W * 0.5, VIEW_H * 0.52);
+      ctx.fillText(targetTitle || ('第' + targetNo + '关'), VIEW_W * 0.5, VIEW_H * 0.52);
 
       ctx.fillStyle = 'rgba(32,38,56,.58)';
       ctx.font = 'bold 13px ' + UI_FONT;
-      if (roundAdvance) {
-        var nextPhysicsRate = 1 + Math.max(0, nextRound - 1) * 0.05;
-        var nextCrowRate = nextRound <= 2 ? 1 : 1 + Math.max(0, nextRound - 2) * 0.10;
-        var nextCrowText = nextRound === 2 ? '乌鸦全关' : ('乌鸦速度×' + nextCrowRate.toFixed(2));
-        ctx.fillText('长度×' + (1 + Math.max(0, nextRound - 1) * 0.5).toFixed(1) + ' · 物理×' + nextPhysicsRate.toFixed(2) + ' · ' + nextCrowText, VIEW_W * 0.5, VIEW_H * 0.575);
-      }
-      else if (targetTitleEn) ctx.fillText(targetTitleEn, VIEW_W * 0.5, VIEW_H * 0.575);
+      if (targetTitleEn) ctx.fillText(targetTitleEn, VIEW_W * 0.5, VIEW_H * 0.575);
       ctx.restore();
       return;
     }
@@ -4300,10 +4729,10 @@ function createRenderer(ctx, canvas) {
       roundRect(ctx, copyJson.x - copyJson.w * 0.5, copyJson.y - copyJson.h * 0.5, copyJson.w, copyJson.h, 14);
       ctx.fillStyle = 'rgba(110,240,167,.16)'; ctx.fill(); ctx.strokeStyle = 'rgba(110,240,167,.58)'; ctx.lineWidth = 1.5; ctx.stroke();
       ctx.fillStyle = '#ffffff'; ctx.font = 'bold 15px ' + UI_FONT; ctx.textAlign = 'center';
-      ctx.fillText(state.busy ? '处理中…' : '导出到电脑', exportPc.x, exportPc.y + 1);
+      ctx.fillText(state.busy ? '稍等…' : '导出到电脑', exportPc.x, exportPc.y + 1);
       ctx.fillText('复制 JSON', copyJson.x, copyJson.y + 1);
       ctx.fillStyle = 'rgba(255,255,255,.48)'; ctx.font = '11px ' + UI_FONT; ctx.textAlign = 'left';
-      ctx.fillText('导出与复制均包含教学关及第1～10关的全部设定。', card.x + 24, card.y + 492);
+      ctx.fillText('导出与复制均包含教学关及第1～' + formalStageTotal() + '关的全部设定。', card.x + 24, card.y + 492);
 
       var back = { x: card.x + 92, y: card.y + card.h - 62, w: 112, h: 48 };
       var confirm = { x: card.x + card.w - 105, y: card.y + card.h - 62, w: 150, h: 52 };
@@ -4699,6 +5128,41 @@ function createRenderer(ctx, canvas) {
     ctx.restore();
   }
 
+  // [v296] 标题两侧盘长结纹（用户从两批候选中选定中式图腾 O，中国结意象：回环连贯、无终无始）：
+  //        双菱嵌套（外 1.7 / 内 1.1 线宽）+ 四顶点外挑耳环 + 中心金珠；金色（与标题同族）。
+  //        dir=-1 经 scale(-1,1) 镜像，天然左右对称。三个板块标题统一共用本函数。
+  //        历史沿革：v279 菱形卷草 → v294 月桂枝（被否「像两根草」）→ v295 桂冠侧枝（被否「太单一」）→ 本版。
+  function drawTitleFlourish(cx, cy, dir) {
+    ctx.save();
+    ctx.translate(cx, cy);
+    ctx.scale(dir, 1);
+    ctx.strokeStyle = '#d9b45f';
+    ctx.fillStyle = '#ffd76a';
+    ctx.lineCap = 'round';
+    ctx.lineJoin = 'round';
+    ctx.globalAlpha = 0.9;
+    // 外菱形骨架。
+    ctx.lineWidth = 1.7;
+    ctx.beginPath();
+    ctx.moveTo(16, -14); ctx.lineTo(28, -2); ctx.lineTo(16, 10); ctx.lineTo(4, -2);
+    ctx.closePath(); ctx.stroke();
+    // 内菱形嵌套。
+    ctx.lineWidth = 1.1;
+    ctx.beginPath();
+    ctx.moveTo(16, -8); ctx.lineTo(22, -2); ctx.lineTo(16, 4); ctx.lineTo(10, -2);
+    ctx.closePath(); ctx.stroke();
+    // 四顶点外挑耳环（盘长结的「耳」，顺时针一圈）。
+    ctx.lineWidth = 1.4;
+    ctx.beginPath(); ctx.arc(16, -14, 3.5, Math.PI * 1.15, Math.PI * 1.95); ctx.stroke();
+    ctx.beginPath(); ctx.arc(28, -2, 3.5, Math.PI * 1.65, Math.PI * 2.45); ctx.stroke();
+    ctx.beginPath(); ctx.arc(16, 10, 3.5, Math.PI * 0.15, Math.PI * 0.95); ctx.stroke();
+    ctx.beginPath(); ctx.arc(4, -2, 3.5, Math.PI * 0.65, Math.PI * 1.45); ctx.stroke();
+    // 中心金珠。
+    ctx.beginPath(); ctx.arc(16, -2, 2.0, 0, Math.PI * 2);
+    ctx.fillStyle = '#ffd76a'; ctx.fill();
+    ctx.restore();
+  }
+
   // 时间跑马灯彩带：一条带滚动文字的飘带。wave>0 时按正弦起伏成“彩带”，并在两端渐隐。
   // 顶部跑马灯时钟横杠（唯一画法）：飞入阶段与落定后共用同一函数，只差横向平移 dx，
   // 保证落地瞬间零跳变；dx=0 时满画面贴满 0..VIEW_W，左右到角。
@@ -4717,9 +5181,9 @@ function createRenderer(ctx, canvas) {
     ctx.fillStyle = 'rgba(255,215,106,.35)'; ctx.fillRect(0, 33, VIEW_W, 1);
     ctx.font = 'bold 15px ' + UI_FONT; ctx.textBaseline = 'middle'; ctx.textAlign = 'left';
     ctx.fillStyle = '#58709e';
-    var sep = '  ◆  ', sepW = ctx.measureText(sep).width, oneW = 0;
+    var sep = '  ◆  ', sepW = measureTextW(ctx, sep, 'bold 15px ' + UI_FONT), oneW = 0;
     for (var si = 0; si < segs.length; si++) {
-      segs[si].w = ctx.measureText(segs[si].text).width;
+      segs[si].w = measureTextW(ctx, segs[si].text, 'bold 15px ' + UI_FONT);
       oneW += segs[si].w + sepW;
     }
     if (oneW > 0) {
@@ -4814,8 +5278,9 @@ function createRenderer(ctx, canvas) {
     ctx.globalAlpha = 1;
     ctx.fillStyle = ink;
     ctx.textAlign = 'center'; ctx.textBaseline = 'middle';
-    ctx.font = 'bold ' + Math.round(r * 0.62) + 'px ' + (fontCss || UI_FONT);
-    ctx.fillText(owned ? '已得' : '未得', 0, r * 0.02);
+    // [v191] 矢量兜底（图片未加载时）也用「已品尝」三字，缩小字号确保落在外圈内。
+    ctx.font = 'bold ' + Math.round(r * 0.40) + 'px ' + (fontCss || UI_FONT);
+    ctx.fillText(owned ? '已品尝' : '未得', 0, r * 0.02);
     ctx.restore();
   }
 
@@ -4840,6 +5305,220 @@ function createRenderer(ctx, canvas) {
     try { ctx.drawImage(img, bx, by, bw, bh, x, y, w, h); return true; } catch (eFP) { return false; }
   }
 
+  // ===== [v257] 城市相册（长卷顶部一屏，节气→城市→美食）：横版网格 + 点开放大拍立得 =====
+  // 与 core 的 CITY_GRID 同公式；未解锁走灰度、已解锁彩色；城市名左下 + 英文小字，右侧三句介绍。
+  function drawCityAlbumPage(J) {
+    var CA = J.cityAlbum;
+    if (!CA) return;
+    var cards = CA.cards || [];
+    // 黑底 / 时钟条 / 标题由 drawFoodAlbum 的固定层统一绘制（文案随 scrollY 切换），这里只画长卷第一屏的网格。
+    var brushCss = (J.foodAlbum && J.foodAlbum.foodFont) ? ('"' + J.foodAlbum.foodFont + '"')
+                 : ((cfg.jieqi && cfg.jieqi.titleFont) ? ('"' + cfg.jieqi.titleFont + '"') : UI_FONT);
+
+    // 本函数运行在 drawFoodAlbum 的滚动裁剪 + translate(-scrollY) 内，画 y=0..VIEW_H 这一屏。
+    // [v258] 几何由 core 下发：3 列、行数随卡片数自动增加、卡片高度自适应铺满，与点击热区共用同一份。
+    var G = CA.grid || null;
+    var rowInset = G ? (G.lastRowInset || 0) : 0;  // [v261] 末行不足 cols 张时的居中偏移（命中同源）
+    var rows = G ? G.rows : Math.max(1, Math.ceil(cards.length / 3));
+    var cols = G ? G.cols : 3, gx = G ? G.gx : 26, top = G ? G.gy : 150;  // [v278] 兜底与 core CITY_GRID.gy 同步（170→150）
+    var gapX = G ? G.gap : 6, gapY = G ? G.gap : 6;
+    var cw = G ? G.cw : (VIEW_W - gx * 2 - gapX * (cols - 1)) / cols;
+    var cellH = G ? G.ch : 172;
+    var noteY = G ? G.noteY : VIEW_H - 30;
+    // [v278] 「城市相册」标题块已移出本函数：与美食页同构（分隔线底 34 → 标题 80 → 小字 120），
+    //   在长卷 restore 之后的固定层按 内容y-scrollY 绘制（滚动时不再被固定头部带切片）。
+    for (var i = 0; i < cards.length; i++) {
+      var c = cards[i];
+      var r = Math.floor(i / cols), col = i % cols;
+      // [v261] 末行单卡居中：最后一行套用 core 下发的 lastRowInset，与点击热区同一份几何。
+      var x = gx + (r === (rows - 1) ? rowInset : 0) + col * (cw + gapX);
+      var y = top + r * (cellH + gapY);
+      // 白卡 + 柔和落影：[v297] 离屏烘焙底图（含落影）drawImage 一次出，替换每帧 shadowBlur 现画
+      if (!drawBakedCardBase(ctx, x, y, cw, cellH, 6)) {
+        ctx.save();
+        ctx.shadowColor = 'rgba(0,0,0,.55)'; ctx.shadowBlur = 6; ctx.shadowOffsetY = 3;
+        ctx.fillStyle = '#ffffff'; roundRect(ctx, x, y, cw, cellH, 6); ctx.fill();
+        ctx.restore();
+      }
+      // [v278 用户] 网格卡不再描黑边——与 24 节气相册一致：白卡直接落在长卷上，无深色描边。
+      // [v262] 横版相片区：彩色 asset 按 crop 裁特色区；灰度图已被 cityGrayFor 按 crop 裁好并缩放成一张完整小图，
+      //   源区必须用整张 [0,0,iw,ih]，绝不能再套原 crop——否则 crop 的 x（如东京300/上海560）会超出小图宽度，
+      //   只剩几像素竖条或空白（用户截图「城市截图都不完整」的根因）。两处（网格+大相片）同步修。
+      // [v281 用户] 方形相册卡：白区高度 = 卡宽-图高 ≈53px（此前 0.64*ch 白区过多、卡近竖版）。
+      var pad = 5, imgH = Math.round((G ? G.cw : 158) - 53);
+      // [v262] 相片区底色与卡片下方信息区统一为白色：横图上下留白与下方白区连成一体，
+      //   不再出现「灰底图块 + 白底信息区」两段割裂（用户「排版不完整」观感）。
+      ctx.fillStyle = '#ffffff'; roundRect(ctx, x + pad, y + pad, cw - pad * 2, imgH - pad, 4); ctx.fill();
+      // [v278→v278] 彩色必须解包 asset.image（传资产对象真机画不出）；未解锁恢复**黑白图**（用户 2026-12-13 定案改回）：
+      //   gray 是 cityGrayFor 已按 crop 裁好并缩放的整张灰度图，源区取整张，绝不能再套原 crop（v262 教训）。
+      //   [v281] 网格卡优先用 gridCrop/gridGray（杭州超宽主 crop 在方形画面区会成细条）。
+      var src = null, sx = 0, sy = 0, sw = 1, sh = 1, iw = 0, ih = 0;
+      if (c.owned && c.asset && c.asset.image) {
+        src = c.asset.image;
+        iw = Number(src.width) || Number(src.naturalWidth) || 1;
+        ih = Number(src.height) || Number(src.naturalHeight) || 1;
+        var crop = c.gridCrop || c.crop || [0, 0, iw, ih];
+        sx = Math.max(0, Math.min(iw - 1, Number(crop[0]) || 0));
+        sy = Math.max(0, Math.min(ih - 1, Number(crop[1]) || 0));
+        sw = Math.max(1, Math.min(iw - sx, Number(crop[2]) || iw));
+        sh = Math.max(1, Math.min(ih - sy, Number(crop[3]) || ih));
+      } else if (!c.owned && (c.gridGray || c.gray)) {
+        src = c.gridGray || c.gray;
+        iw = Number(src.width) || Number(src.naturalWidth) || 1;
+        ih = Number(src.height) || Number(src.naturalHeight) || 1;
+        sx = 0; sy = 0; sw = iw; sh = ih;   // [v262] 灰度图已按 crop 裁好，取整张
+      }
+      var boxW = cw - pad * 2 - 6, boxH = imgH - pad - 4;
+      // [v281] cover 铺满方形画面区（中心裁切）：不再 contain 上下留白——杭州超宽条「上下像被裁」的根因。
+      //   彩色/黑白同规则；网格卡尺寸小，中心裁切不损识别度；放大相片仍完整展示主 crop。
+      ctx.save();
+      ctx.beginPath(); ctx.rect(x + pad, y + pad, cw - pad * 2, imgH - pad); ctx.clip();
+      if (src) {
+        var scale = Math.max(boxW / sw, boxH / sh);
+        var dw = sw * scale, dh = sh * scale;
+        var dx = x + pad + 3 + (boxW - dw) / 2, dy = y + pad + 2 + (boxH - dh) / 2;
+        try { ctx.drawImage(src, sx, sy, sw, sh, dx, dy, dw, dh); } catch (eCityImg) {}
+      }
+      ctx.restore();
+      // 未解锁：右上角小金锁。[v287 用户] 22×20/11px 太小看不清「锁」字 → 放大到 30×27/16px。
+      if (!c.owned) {
+        var lkx = x + cw - 36, lky = y + 6;
+        ctx.fillStyle = 'rgba(0,0,0,.66)'; roundRect(ctx, lkx, lky, 30, 27, 6); ctx.fill();
+        ctx.strokeStyle = 'rgba(255,215,106,.55)'; ctx.lineWidth = 1; roundRect(ctx, lkx, lky, 30, 27, 6); ctx.stroke();
+        ctx.fillStyle = '#ffd76a'; ctx.font = 'bold 16px ' + UI_FONT; ctx.textAlign = 'center'; ctx.textBaseline = 'middle';
+        ctx.fillText('锁', lkx + 15, lky + 14);
+      }
+      // [v281 用户] 名称条重排：白区减半后不再左右分行/量宽换行——中文、英文都靠白色区**左上**堆叠
+      //   （中文上、英文紧贴其下）。字号 39→32 / 17→12（用户：稍微小一点）；墨西哥城→墨西哥防出框。
+      var _nm = String(c.name || ''), _en = String(c.en || '');
+      var _bandTop = y + imgH;
+      // [v284 用户] 小图名称条居中：中文、英文各自水平居中在白色区域
+      //   （放大相片仍保持 v282「英文右缘对齐中文名最后一个字」的规则不变）。
+      ctx.textAlign = 'center'; ctx.textBaseline = 'top';
+      ctx.fillStyle = c.owned ? '#171717' : 'rgba(23,23,23,.55)';
+      ctx.font = '32px ' + brushCss;
+      ctx.fillText(_nm, x + cw / 2, _bandTop + 3);
+      ctx.fillStyle = c.owned ? 'rgba(23,23,23,.72)' : 'rgba(23,23,23,.42)';
+      ctx.font = '12px ' + UI_FONT;
+      ctx.fillText(_en, x + cw / 2, _bandTop + 37);
+    }
+    // [v261] 城市页不再写「下一座城市/敬请期待」——用户要求这句只放在整个图鉴最后（美食相册末尾），
+    //        城市相册完就直接接美食相册，中间不留落款空白。noteY 变量保留仅为兼容仿真桩。
+    void noteY;
+  }
+
+  // [v278] 放大/收回动画插值：k=1 完全放大（画面中央），k=0 完全在卡片原位。
+  //   open 用 easeOutCubic（快出缓停），close 用 (1-p)^2（缓起加速缩回）。
+  function zoomAnimK(anim, nowT) {
+    if (!anim || !anim.mode || !anim.rect) return 1;
+    var p = Math.max(0, Math.min(1, (nowT - (anim.t0 || 0)) / (anim.dur || 240)));
+    return anim.mode === 'open' ? (1 - Math.pow(1 - p, 3)) : Math.pow(1 - p, 2);
+  }
+  function drawCityZoomCard(CA, titleCss) {
+    var info = CA.selInfo;
+    var tilt = Number(CA.tilt) || 0;
+    var brushCss = (cfg.jieqi && cfg.jieqi.titleFont) ? ('"' + cfg.jieqi.titleFont + '"') : UI_FONT;
+    var fw = Math.round(VIEW_W * 0.86);
+    // [v280 用户] 杭州源区 900×399（比 2.256 超宽）：旧版 contain 上下留底边＝「没满版、上下像被裁」。
+    //   改为超宽源区按自身比例压扁相片画面区（imgH = fw/比，比封顶 3:1、高不低于 fw*0.3），
+    //   整张铺满画面区、不再上下留边，桥+塔同框保留；其余城市仍 760:428 标准拍立得比例。
+    var _cr = info.crop || null;
+    var _crRatio = (_cr && Number(_cr[3]) > 0) ? (Number(_cr[2]) / Number(_cr[3])) : (760 / 428);
+    var imgH = _crRatio > 2
+      ? Math.max(Math.round(fw / Math.min(_crRatio, 3)), Math.round(fw * 0.3))
+      : Math.round(fw * 428 / 760);
+    var capH = 150;
+    var totalH = imgH + capH;
+    var fx = Math.round((VIEW_W - fw) / 2);
+    var fy = Math.round((VIEW_H - totalH) / 2);
+    ctx.save();
+    ctx.imageSmoothingEnabled = true;
+    if ('imageSmoothingQuality' in ctx) ctx.imageSmoothingQuality = 'high';
+    // [v278] 放大动画：照片从卡片原位（点击时的屏幕矩形）放大飞到画面中央，角度从 0 随机倾斜到 tilt；
+    //   收回（滚出可视范围/点按）反向缩回原位。动画结束（k=1）与旧版静态放大完全一致。
+    var _anim = CA.zoomAnim, _k = zoomAnimK(_anim, Date.now());
+    if (_k < 1) {
+      var _r = _anim.rect;
+      var _tcx = VIEW_W / 2, _tcy = fy + totalH / 2;
+      var _cx = _r.x + _r.w / 2 + (_tcx - (_r.x + _r.w / 2)) * _k;
+      var _cy = _r.y + _r.h / 2 + (_tcy - (_r.y + _r.h / 2)) * _k;
+      var _s0 = Math.max(0.04, Math.min(1, (_r.w + 20) / (fw + 20)));
+      var _s = _s0 + (0.88 - _s0) * _k;
+      ctx.translate(_cx, _cy);
+      ctx.rotate(tilt * _k);
+      ctx.scale(_s, _s);
+      ctx.translate(-_tcx, -_tcy);
+    } else {
+      ctx.translate(VIEW_W / 2, fy + totalH / 2);
+      ctx.rotate(tilt);
+      ctx.scale(0.88, 0.88);
+      ctx.translate(-VIEW_W / 2, -(fy + totalH / 2));
+    }
+    ctx.lineJoin = 'round'; ctx.lineCap = 'round';
+    ctx.shadowColor = 'rgba(0,0,0,.6)'; ctx.shadowBlur = 26; ctx.shadowOffsetY = 12;
+    ctx.fillStyle = '#ffffff'; roundRect(ctx, fx - 10, fy - 10, fw + 20, totalH + 20, 16); ctx.fill();
+    ctx.shadowColor = 'transparent'; ctx.shadowBlur = 0; ctx.shadowOffsetY = 0;
+    // [v278 用户] 放大相片不再描深色外框与金线外圈——与 24 节气相册一致：白框 + 底部投影即可。
+    // 相片画面：按 crop 裁切铺满（cover），未解锁灰度
+    ctx.save();
+    ctx.beginPath(); ctx.rect(fx + 4, fy + 4, fw - 8, imgH - 4); ctx.clip();
+    ctx.fillStyle = '#d8dde8'; ctx.fillRect(fx + 4, fy + 4, fw - 8, imgH - 4);
+    // [v278] 大相片同样解包 asset.image；未解锁恢复黑白图（gray 已按 crop 裁好，取整张）。
+    var src = null;
+    if (info.owned && info.asset && info.asset.image) src = info.asset.image;
+    else if (!info.owned && info.gray) src = info.gray;
+    var crop = info.crop || [0, 0, 1, 1];
+    if (src) {
+      var iw = Number(src.width) || Number(src.naturalWidth) || crop[2];
+      var ih = Number(src.height) || Number(src.naturalHeight) || crop[3];
+      var sx, sy, sw, sh;
+      if (info.owned) {
+        sx = Math.max(0, Math.min(iw - 1, Number(crop[0]) || 0));
+        sy = Math.max(0, Math.min(ih - 1, Number(crop[1]) || 0));
+        sw = Math.max(1, Math.min(iw - sx, Number(crop[2]) || iw));
+        sh = Math.max(1, Math.min(ih - sy, Number(crop[3]) || ih));
+      } else {
+        sx = 0; sy = 0; sw = iw; sh = ih;   // [v262] 灰度图已按 crop 裁好，取整张，不再套原 crop
+      }
+      var cw2 = fw - 8, chh = imgH - 4;
+      // [v260] 杭州为「桥+雷峰塔」超宽整段（宽高比>2），cover 会把塔裁掉 → 用 contain 完整显示、上下留底边；其余城市仍 cover 铺满。
+      // [v262] 判定改用源区本身宽高比（灰度图与彩色裁切比一致），保证未解锁杭州也走 contain、桥塔都在。
+      var ultraWide = (sw / sh) > 2;
+      var sc = ultraWide ? Math.min(cw2 / sw, chh / sh) : Math.max(cw2 / sw, chh / sh);
+      var dw = sw * sc, dh = sh * sc;
+      ctx.drawImage(src, sx, sy, sw, sh, fx + 4 + (cw2 - dw) / 2, fy + 4 + (chh - dh) / 2, dw, dh);
+    }
+    ctx.restore();
+    // 白边：细金线
+    var infoY = fy + imgH;
+    ctx.strokeStyle = 'rgba(180,150,90,.35)'; ctx.lineWidth = 1;
+    ctx.beginPath(); ctx.moveTo(fx + 16, infoY + 12); ctx.lineTo(fx + fw - 16, infoY + 12); ctx.stroke();
+    // [v282 用户] 左下：中文名（毛笔大字）+ 英文小字。45px/18px（v280 放大 1.5 倍），
+    //   英文 y 76 防 45px 大字底部压字；英文右缘对齐中文名最后一个字（巴黎→PARIS 对齐「黎」右缘），
+    //   与网格卡同一条对齐规则（全部城市统一）。
+    ctx.textAlign = 'left'; ctx.textBaseline = 'top';
+    ctx.fillStyle = '#171717'; ctx.font = '45px ' + brushCss;
+    ctx.fillText(String(info.name || ''), fx + 16, infoY + 22);
+    var _zNmW = ctx.measureText(String(info.name || '')).width;   // 同 font 状态下量宽
+    ctx.fillStyle = '#8a7a60'; ctx.font = '18px ' + UI_FONT;
+    ctx.textAlign = 'right';
+    ctx.fillText(String(info.en || ''), fx + 16 + _zNmW, infoY + 76);
+    // [v259] 右侧三句介绍：统一用系统常规字体 UI_FONT（与节气相片右侧两句介绍同一套字）。
+    //   旧版用 brushCss=jieqi_title.ttf（仅62字、只覆盖节气标题），城市介绍用字大量缺失 →
+    //   逐字回退成系统字体，出现同一句里「有的毛笔、有的宋体」混杂（用户截图）。UI_FONT 字库全、风格一致、不新增资源。
+    var lines = info.intro || [];
+    ctx.fillStyle = 'rgba(23,23,23,.82)'; ctx.font = '18px ' + UI_FONT;
+    ctx.textAlign = 'right'; ctx.textBaseline = 'top';
+    var maxLen = Math.max(1, (String(lines[0] || '')).length, (String(lines[1] || '')).length, (String(lines[2] || '')).length);
+    var avail = Math.round(fw * 0.54);
+    var fsz = Math.min(18, Math.floor(avail / maxLen)); if (fsz < 13) fsz = 13;
+    ctx.font = fsz + 'px ' + UI_FONT;
+    for (var li = 0; li < lines.length && li < 3; li++) {
+      ctx.fillText(String(lines[li] || ''), fx + fw - 14, infoY + 24 + li * 30);
+    }
+    ctx.restore();
+  }
+
   function drawFoodAlbum(J) {
     var FA = J.foodAlbum;
     if (!FA || !FA.active) return;
@@ -4851,32 +5530,38 @@ function createRenderer(ctx, canvas) {
     var enterEase = 1 - Math.pow(1 - enterK, 3);  // [v116] easeOutCubic：入场先快后慢，不生硬
     var enterOffset = (1 - enterEase) * VIEW_H; // 自动下滑入场：从屏幕下方滑上来
     enterOffset = 0; // [v118] 入场改由 core 的 pageT 连续长卷承担，避免二次平移
+    var clipTop = 0, clipBottom = VIEW_H;   // [v293 用户] 取消顶部固定带（原 96）：标题/跑马灯已全部随长卷滚动，
+    //   固定带只剩花纹贴片盖住上滑的卡片＝「横版底图遮住预览图」。现在内容直通屏幕边缘、底图整层在最底下。
 
     // 纯黑底 + 顶部时钟条，与节气图鉴同风格。
     ctx.fillStyle = '#000000'; ctx.fillRect(0, 0, VIEW_W, VIEW_H);
-    try { drawJieqiClockBar(0); } catch (eCLK) {}
+    // [v293 用户] 删除 v204 的「标题区补铺 food_pattern.png」横版底图：该贴片当年是给
+    //   钉死在顶部的美食相册标题补纹路（v204），v276 起标题已随长卷滚动、贴片失去意义；
+    //   真机上它表现为一条不随滚动、盖在内容上方的横版底图（从城市相册往上拖时盖住卡片）。
+    //   删除后顶部固定带为纯黑，内容从裁剪线以下正常显示。
+    // [v278] 用户定案：跑马灯只做两个相册区块之间的分隔线，不再钉死屏幕顶——
+    //   顶部时钟条改为随长卷滚动（scrollY=0 城市页顶时与原固定位置完全一致；
+    //   上滑后跟着页面一起出框，不会再与交界隔断同屏出现两条）。
+    try { ctx.save(); ctx.translate(0, -scrollY); drawJieqiClockBar(0); ctx.restore(); } catch (eCLK) {}
 
-    // 标题（东方大楷，与节气标题同一字体）。
+    // [v278] 用户定案：顶部操作提示小字（点卡片放大/上下滑动浏览/再点一下收回…）整体删除——
+    //        图鉴顶部只留时钟条；三个板块标题（城市相册/美食相册）印在长卷各自板块顶部随滚动。
     var titleFont = (J.titleFont && String(J.titleFont).length) ? String(J.titleFont) : '';
     var titleCss = titleFont ? ('"' + titleFont + '"') : UI_FONT;
     var brushFont = (FA && FA.foodFont) ? ('"' + FA.foodFont + '"') : titleCss;   // [v123] 美食相册毛笔字
-    ctx.save();
-    ctx.textAlign = 'center'; ctx.textBaseline = 'middle';
-    ctx.fillStyle = '#ffd76a'; ctx.font = '32px ' + titleCss;
-    ctx.fillText('阿蜥的美食相册', VIEW_W / 2, 68);
-    ctx.fillStyle = 'rgba(234,242,255,.62)'; ctx.font = '15px ' + UI_FONT;
-    ctx.fillText(FA.sel >= 0 ? '再点一下收回 · ✕ 退出' : '上下滑动浏览城市，查看解锁美食卡片', VIEW_W / 2, 100);
-    ctx.restore();
 
-    // 滚动区：裁剪到内容视窗（顶部 118，底部 12）。
-    var clipTop = 118, clipBottom = VIEW_H - 12;
+    // 滚动区：裁剪到内容视窗（顶部 96，底部 12）。clipTop/clipBottom 已在函数开头定义（v204，v278 上移）。
     ctx.save();
     ctx.beginPath(); ctx.rect(0, clipTop, VIEW_W, clipBottom - clipTop); ctx.clip();
     ctx.translate(0, -scrollY + enterOffset);
 
-    // [v184] 用户要求回滚底图：从 v183「复古像素美食旅行壁纸」恢复为 v182「黑金美食植物线稿壁纸」。
-    //        资源为 480×1394、16 色量化、156,855B；从 _bak_foodalbum_20261209/v183/ 备份还原。
+    // [v188] 用户反馈「正式版看不到花纹，太暗」：底图从原始素材重生成提亮版。
+    //        均值 RGB 1.9/1.3/0.5 → 11.3/8.3/4.1，峰值 29 → 127（暖金，不抢食物卡片）。
+    //        480×1394 RGB PNG / 360,770B；旧图备份 _bak_foodalbum_20261210/v188/。
     //        尺寸与平铺参数不变（PW/PH 480/1394、alpha 1），四边近黑无缝。
+    // [v192] 用户反馈「花纹又有点太明显，再调暗一点点」：gain 1.15→1.05（gamma/色调/尺寸不变），
+    //        均值 R 11.3→10.5、峰值 R 127→116，降幅约 7%；仍看得见、不抢卡片。旧图备份 v192/。
+    // [v193] 用户「可以再调暗一点点」：gain 1.05→1.00，均值 R 10.5→9.6、峰值 R 116→108。旧图备份 v193/。
     try {
       var pat = FA.patternAsset;
       if (pat && pat.ready && pat.image) {
@@ -4884,8 +5569,13 @@ function createRenderer(ctx, canvas) {
         var patBottom = Number(L.contentH) || VIEW_H;
         ctx.save();
         ctx.globalAlpha = 1;
-        var _py = Math.floor(118 / PH) * PH;
-        for (; _py < patBottom; _py += PH) {
+        // [v304 云测优化] 底纹只铺「当前可见窗口」的两三行：此前从 y=0 一路平铺到长卷总高（contentH 上万像素），
+        //   每帧要执行十几行 ×2 列的大图 drawImage（480×1394），而其中 90% 都被上面的 clip 裁掉、纯属白画。
+        //   这是中低端机（vivo S12 / Mate10 stutter 2.1~2.3）图鉴滚动卡顿的主要来源之一。
+        //   相位不变：仍按 PH 网格对齐、随 scrollY 移动，视觉与之前逐像素一致。
+        var _py = Math.floor(Math.max(0, Math.min(patBottom, scrollY - PH)) / PH) * PH;
+        var _pyEnd = Math.min(patBottom, scrollY + VIEW_H + PH);
+        for (; _py < _pyEnd; _py += PH) {
           for (var _px = 0; _px < VIEW_W; _px += PW) {
             ctx.drawImage(pat.image, _px, _py, PW, PH);
           }
@@ -4894,25 +5584,36 @@ function createRenderer(ctx, canvas) {
       }
     } catch (ePat) {}
 
+    // [v257] 长卷第一屏：城市相册横版网格（第2页）。画在 y=0..VIEW_H，随滚动一起上移。
+    drawCityAlbumPage(J);
+
     // 逐城绘制：标题贴图（隶书白字+英文，关卡开场同款）+ 食物格子。
+    // [v278] 「美食相册」标题块与交界跑马灯隔断**移出滚动裁剪区**（固定头部带 0..96 会把它们裁掉），
+    //   改在 restore 之后按 屏幕y = 内容y - scrollY 绘制，仍随长卷滚动。
+    //   标题块整体下移拉开与隔断的距离：标题 62→80、小字 89→120（标题与小字也隔开一档）。
+
     var GRID = { gx: 30, top: 128, cell: 76, gap: 10, labelH: 30, cityHeadH: 96, cityGap: 18 };
     var TITLE_H = 58;   // [v181] 用户要求城市名再放大：贴图标题 52→58，文字标题 28→32
-    var y = GRID.top;
+    // [v290 用户] 美食网格起点必须与 core cityPageOffset 同源（CITY_PAGE_H≈823，非整屏 VIEW_H=960）：
+    //   v285 只把标题块改成了 cityPageH 基准、网格循环仍写死 VIEW_H → 网格比标题低 ~137px
+    //   （「美食相册」与森林/农村间隔巨大）+ 内容超出滚动上限（底部「下一个城市」被裁）。
+    var cityPageH = (J.cityAlbum && Number(J.cityAlbum.pageH)) || VIEW_H;
+    var y = cityPageH + 120;  // [v289 用户] 150→120（与 core FOOD_PAGE_TITLE_H 同值）；[v290] 基准 VIEW_H→cityPageH 与标题块同源
     for (var ci = 0; ci < cities.length; ci++) {
       var city = cities[ci];
       // 城市标题贴图：宽约 VIEW_W*0.62，居中；高度按比例。
       var ta = city.titleAsset;
       var drawHead = false;
       if (city.textTitle) {
-        // [v181] 用户要求所有城市名再放大：森林/农村毛笔字 28→32px（仍小于最初 38px），
-        //        英文 11→12px；位置保持 y+32 / y+56，下方黄色说明行仍在 y+72。
+        // [v278] 文字标题城市（森林/农村）三行拉开：名字 32→26、英文 56→52（行距统一 6px，
+        //        原来 4px/2px 太挤）；黄色说明行仍 y+72（与贴图标题版一致）。
         ctx.save(); ctx.textAlign = 'center'; ctx.textBaseline = 'middle';
         ctx.fillStyle = '#ffffff'; ctx.shadowColor = 'rgba(0,0,0,.55)'; ctx.shadowBlur = 8;
-        ctx.font = '32px ' + brushFont;
-        ctx.fillText(city.name, VIEW_W / 2, y + 32);
+        ctx.font = '28px ' + brushFont;
+        ctx.fillText(city.name, VIEW_W / 2, y + 26);
         ctx.shadowBlur = 0;
         ctx.fillStyle = 'rgba(234,242,255,.72)'; ctx.font = '12px ' + UI_FONT;
-        ctx.fillText(city.en, VIEW_W / 2, y + 56);
+        ctx.fillText(city.en, VIEW_W / 2, y + 52);
         ctx.restore();
         drawHead = true;
       } else if (ta && ta.ready && ta.image) {
@@ -4933,7 +5634,7 @@ function createRenderer(ctx, canvas) {
         ctx.fillText(city.name, GRID.gx, y + 24);
         ctx.shadowBlur = 0;
         ctx.fillStyle = 'rgba(234,242,255,.72)'; ctx.font = '13px ' + UI_FONT;
-        ctx.fillText(city.en, GRID.gx + ctx.measureText(city.name).width + 14, y + 40);
+        ctx.fillText(city.en, GRID.gx + measureTextW(ctx, city.name, '13px ' + UI_FONT) + 14, y + 40);
         ctx.restore();
       }
       if (city.note) {
@@ -4957,13 +5658,20 @@ function createRenderer(ctx, canvas) {
         var rowX = Math.floor((VIEW_W - rowW) / 2);  // [v116] 每行按实际数量居中
         var ix = rowX + col * (cell + GRID.gap);
         var iy = y + row * (cell + GRID.labelH + GRID.gap);
-        // [v173] 格子底板改白色卡片：原来 #111a2b 深蓝在纯黑背景上糊成一片深色，
-        //        整格（含底部名称条）改白纸 + 深色细边 + 柔和落影，跟点开的放大卡片同一套视觉。
-        ctx.save();
-        ctx.shadowColor = 'rgba(0,0,0,.55)'; ctx.shadowBlur = 6; ctx.shadowOffsetY = 3;
-        ctx.fillStyle = '#ffffff';
-        roundRect(ctx, ix, iy, cell, cell + GRID.labelH, 6); ctx.fill();
-        ctx.restore();
+        // [v304 云测优化] 屏外剔除：美食长卷共 ~140 张卡，一屏只看得见 4~6 行（24~36 张），
+        //   此前每帧都把全部卡片走一遍（每张 save/clip/drawImage/fillText），屏外的只是被 clip 裁掉，
+        //   绘制调用照样发生 → 中低端机 draw 时间被吃满、滚动掉帧。这里整张卡完全在可视窗口外就直接跳过，
+        //   循环内无状态依赖（y 的累加在 fi 循环之后），跳过不影响几何与命中区。
+        if (iy + cell + GRID.labelH < scrollY - 8 || iy > scrollY + VIEW_H + 8) continue;
+        // [v173] 格子底板改白色卡片：[v297] 改离屏烘焙底图（含落影）drawImage 一次出，
+        //        替换每帧 shadowBlur 现画（长卷 ~90 张/帧＝每帧 90 次模糊）。
+        if (!drawBakedCardBase(ctx, ix, iy, cell, cell + GRID.labelH, 6)) {
+          ctx.save();
+          ctx.shadowColor = 'rgba(0,0,0,.55)'; ctx.shadowBlur = 6; ctx.shadowOffsetY = 3;
+          ctx.fillStyle = '#ffffff';
+          roundRect(ctx, ix, iy, cell, cell + GRID.labelH, 6); ctx.fill();
+          ctx.restore();
+        }
         ctx.strokeStyle = 'rgba(42,38,34,.85)'; ctx.lineWidth = 1;
         roundRect(ctx, ix + 0.5, iy + 0.5, cell - 1, cell + GRID.labelH - 1, 6); ctx.stroke();
         // [v179] 图片区浅灰托底加深一档（#f4f2ee → #e8e6e1）：原来太接近白色，
@@ -4984,9 +5692,8 @@ function createRenderer(ctx, canvas) {
           ctx.fillStyle = '#e8e8e8';
           ctx.fillRect(ix + 2, iy + 2, cell - 4, cell - 4);
         }
-        // [v120] 左下角手刻圆章放大到 r20：墨黑=未获得，朱砂红=已获得
-        // [v177] 印章跟着图片区一起内缩，确保整枚章盖在缩小的食物图上，不跨到浅灰托底外。
-        drawFoodSeal(ix + IMG_INSET + 22, iy + cell - IMG_INSET - 22, 20, !!f.owned, f.kind, brushFont, f.owned ? FA.sealOwned : FA.sealNone);
+        // [v196] 浏览页格子不再盖章：已得=彩色原件 / 未得=灰度图，靠彩色黑白即可区分。
+        //        放大卡片（drawFoodZoomCard）左下角仍保留「已品尝」/「未得」圆章。
         // [v179] 名称：白底上深色毛笔字，未得略淡。长名字不再硬截断（原来 >6 字直接
         //        slice(0,6)，「广式腊味煲仔饭」会丢字），改成先量宽自适应：14px 放不下
         //        降 12px；仍放不下就拆两行（3+3 / 4+3），整名完整落在 30px 名称条内，
@@ -4998,8 +5705,8 @@ function createRenderer(ctx, canvas) {
         var nameCy = iy + cell + GRID.labelH / 2 + 1;
         var nameMaxW = cell - 8;
         ctx.font = '14px ' + brushFont;
-        if (ctx.measureText(nm).width > nameMaxW) ctx.font = '12px ' + brushFont;
-        if (ctx.measureText(nm).width > nameMaxW) {
+        if (measureTextW(ctx, nm, '14px ' + brushFont) > nameMaxW) ctx.font = '12px ' + brushFont;
+        if (measureTextW(ctx, nm, '12px ' + brushFont) > nameMaxW) {
           var cut = Math.ceil(nm.length / 2);
           var line1 = nm.slice(0, cut), line2 = nm.slice(cut);
           ctx.fillText(line1, nameCx, nameCy - 7);
@@ -5022,15 +5729,56 @@ function createRenderer(ctx, canvas) {
     ctx.restore();
     ctx.restore(); // 滚动裁剪
 
-    // 底部提示：上滑回节气 / 线索
+    // [v285 用户] 城市/美食交界（隔断 + 「美食相册」标题块）随城市页实际高度走：
+    //   CITY_PAGE_H 已收缩到城市网格底+20px（原整屏 960 的页尾黑地＝「间隔太多」）。
+    //   [v290] cityPageH 已在美食网格循环前定义（网格起点同源），此处不再重复声明。
+    // [v278] 交界跑马灯隔断：占内容 y=cityPageH..cityPageH+34，屏幕 y = cityPageH - scrollY，
+    //   随长卷滚动、滑过屏幕顶即出框——它只是两个相册区块的分隔线（复用 drawJieqiClockBar 同款）。
+    //   [v293 用户澄清] 隔断本身没问题，保留；用户指的是另一层横版底图遮住图面（另查）。
+    try {
+      ctx.save();
+      ctx.translate(0, cityPageH - scrollY);
+      drawJieqiClockBar(0);
+      ctx.restore();
+    } catch (eSepCLK) {}
+    // [v278] 「美食相册」标题 + 小字「点亮你的城市美食」：同样随长卷滚动；整体下移后
+    //   与隔断留出适中间距（隔断底 34 → 标题中 80），标题与小字之间也隔开一档（80→120）。
     ctx.save();
     ctx.textAlign = 'center'; ctx.textBaseline = 'middle';
-    ctx.fillStyle = 'rgba(255,255,255,.7)'; ctx.font = '14px ' + UI_FONT;
-    ctx.fillText('向下滑到底再上滑 · 回到节气图鉴', VIEW_W / 2, VIEW_H - 26);
+    ctx.fillStyle = '#ffd76a'; ctx.font = '38px ' + brushFont;   // 板块标题毛笔字黄色（food_brush 全覆盖）
+    ctx.fillText('美食相册', VIEW_W / 2, cityPageH + 80 - scrollY);
+    // [v294] 标题两侧同款月桂枝叶纹（与节气页统一）。
+    try {
+      var foodTitleW = measureTextW(ctx, '美食相册', '38px ' + brushFont);
+      drawTitleFlourish(VIEW_W / 2 - foodTitleW / 2 - 12, cityPageH + 80 - scrollY, -1);
+      drawTitleFlourish(VIEW_W / 2 + foodTitleW / 2 + 12, cityPageH + 80 - scrollY, 1);
+    } catch (eFoodFl) {}
+    ctx.fillStyle = 'rgba(255,215,106,.8)'; ctx.font = '13px ' + UI_FONT;
+    ctx.fillText('点亮你的城市美食', VIEW_W / 2, cityPageH + 120 - scrollY);
     ctx.restore();
+
+    // [v278] 「城市相册」标题 + 小字「点亮你的城市」：与美食页标题块同构（分隔线底 34 → 标题 80 →
+    //   小字 120 → 网格 150），移出滚动裁剪区随长卷滚动，滚动时不再被固定头部带切片。
+    ctx.save();
+    ctx.textAlign = 'center'; ctx.textBaseline = 'middle';
+    ctx.fillStyle = '#ffd76a'; ctx.font = '38px ' + brushFont;   // 板块标题毛笔字黄色（food_brush 全覆盖）
+    ctx.fillText('城市相册', VIEW_W / 2, 80 - scrollY);
+    // [v294] 标题两侧同款月桂枝叶纹（与节气页统一）。
+    try {
+      var cityTitleW = measureTextW(ctx, '城市相册', '38px ' + brushFont);
+      drawTitleFlourish(VIEW_W / 2 - cityTitleW / 2 - 12, 80 - scrollY, -1);
+      drawTitleFlourish(VIEW_W / 2 + cityTitleW / 2 + 12, 80 - scrollY, 1);
+    } catch (eCityFl) {}
+    ctx.fillStyle = 'rgba(255,215,106,.8)'; ctx.font = '13px ' + UI_FONT;
+    ctx.fillText('点亮你的城市', VIEW_W / 2, 120 - scrollY);
+    ctx.restore();
+
+    // [v289 用户] 底部「向下滑到底再上滑 · 回到节气图鉴」提示整行删除（用户：拿走、去除）。
 
     // 放大的食物卡片：随机角度、左下白区名称、右下两行介绍。
     if (FA.sel >= 0 && FA.selInfo) drawFoodZoomCard(FA);
+    // [v257] 放大的城市拍立得大相片（固定屏幕坐标，不受滚动裁剪）。
+    if (J.cityAlbum && J.cityAlbum.sel >= 0 && J.cityAlbum.selInfo) drawCityZoomCard(J.cityAlbum, titleCss);
     // [v124] ✕ 由长卷 wrapper 统一绘制，相册页不再单独画。
   }
 
@@ -5049,10 +5797,25 @@ function createRenderer(ctx, canvas) {
     ctx.save();
     ctx.imageSmoothingEnabled = true;
     if ('imageSmoothingQuality' in ctx) ctx.imageSmoothingQuality = 'high';
-    ctx.translate(VIEW_W / 2, fy + totalH / 2);
-    ctx.rotate(tilt);
-    ctx.scale(0.8, 0.8);   // [v132] 整卡缩放 0.8：卡片偏大、四周留白过多
-    ctx.translate(-VIEW_W / 2, -(fy + totalH / 2));
+    // [v278] 放大动画（与城市大相片同款）：从食物卡片原位飞到画面中央，角度随机；滚出可视范围/点按缩回原位。
+    var _anim = FA.zoomAnim, _k = zoomAnimK(_anim, Date.now());
+    if (_k < 1) {
+      var _r = _anim.rect;
+      var _tcx = VIEW_W / 2, _tcy = fy + totalH / 2;
+      var _cx = _r.x + _r.w / 2 + (_tcx - (_r.x + _r.w / 2)) * _k;
+      var _cy = _r.y + _r.h / 2 + (_tcy - (_r.y + _r.h / 2)) * _k;
+      var _s0 = Math.max(0.04, Math.min(1, (_r.w + 20) / (fw + 24)));
+      var _s = _s0 + (0.8 - _s0) * _k;
+      ctx.translate(_cx, _cy);
+      ctx.rotate(tilt * _k);
+      ctx.scale(_s, _s);
+      ctx.translate(-_tcx, -_tcy);
+    } else {
+      ctx.translate(VIEW_W / 2, fy + totalH / 2);
+      ctx.rotate(tilt);
+      ctx.scale(0.8, 0.8);   // [v132] 整卡缩放 0.8：卡片偏大、四周留白过多
+      ctx.translate(-VIEW_W / 2, -(fy + totalH / 2));
+    }
     // [v123] 卡片外框：平滑圆角 + 柔和墨线 + 内细金线，不用锯齿刻痕
     ctx.lineJoin = 'round'; ctx.lineCap = 'round';
     ctx.shadowColor = 'rgba(0,0,0,.55)'; ctx.shadowBlur = 26; ctx.shadowOffsetY = 12;
@@ -5099,7 +5862,8 @@ function createRenderer(ctx, canvas) {
     if (l3) ctx.fillText(l3, fx + fw - 10, infoY + 140);
     // 下半段左下：手刻印章图片，距边 28
     // [v137] 印章放大1.2倍(36→43)，左移fx+50下移infoY+136，避免与长说明相撞
-    drawFoodSeal(fx + 50, infoY + 136, 43, !!info.owned, info.kind, brushCss, info.owned ? FA.sealOwned : FA.sealNone);
+    // [v191] 再放大到 r50 并右移到 fx+58：三字圆章在放大卡上更醒目，左缘 fx+58-53=fx+5 仍在卡片内。
+    drawFoodSeal(fx + 58, infoY + 136, 50, !!info.owned, info.kind, brushCss, info.owned ? FA.sealOwned : FA.sealNone);
     ctx.restore();
   }
   function drawJieqiOverlayBase() {
@@ -5114,7 +5878,7 @@ function createRenderer(ctx, canvas) {
     if (!(zoom > 0)) zoom = 0;
     var selected = Math.max(0, Math.min(23, Number(J.selected) || 0));
     var photoK = Number(J.photoK) || 0;
-    var G = J.grid || { cols: 3, rows: 8, gx: 26, gy: 126, gap: 6, gw: VIEW_W - 52, gh: VIEW_H - 186, noteY: VIEW_H - 30, cw: (VIEW_W - 64) / 3, ch: (VIEW_H - 228) / 8 };
+    var G = J.grid || { cols: 3, rows: 8, gx: 26, gy: 150, gap: 6, gw: VIEW_W - 52, gh: VIEW_H - 210, noteY: VIEW_H - 30, cw: (VIEW_W - 64) / 3, ch: (VIEW_H - 252) / 8 };  // [v278] 兜底与 core JIEQI_GRID.gy 同步（126→150）
 
     // 新过渡 v5：enter 阶段首页仍可见，只画飞行的跑马灯，提前返回。
     if (phase === 'enter') {
@@ -5149,10 +5913,36 @@ function createRenderer(ctx, canvas) {
     ctx.globalAlpha = revealAlpha;
     ctx.fillStyle = '#000000';
     ctx.fillRect(0, 0, VIEW_W, VIEW_H);
-    ctx.restore();
+    // [v298 用户] 节气页背景贴上与城市/美食长卷同款的无缝底纹（food_pattern 480×1394 平铺）：
+    //   相位与长卷一致（y 从 0 起步），随 reveal 一起淡入；资产未就绪时保持纯黑兜底不报错。
+    //   [v302 用户] 底纹要在节气页**翻牌一开始**就在：此前 patternAsset 藏在美食长卷快照里，
+    //   节气页阶段 foodAlbum=null 取不到 → 图片播完底纹才冒出来。core 已把资产提升到 J.albumPattern
+    //   并在图鉴打开瞬间预热（主包 res_ui 本地文件，即时 ready），此处优先取顶层、旧路径兜底。
+    try {
+      var jPat = J.albumPattern || (J.foodAlbum && J.foodAlbum.patternAsset) || null;
+      if (jPat && jPat.ready && jPat.image) {
+        var PWj = 480, PHj = 1394;   // 与 res_ui/ui/food_pattern.png 实际像素一致（同 drawFoodAlbum 平铺参数）
+        for (var pyj = 0; pyj < VIEW_H; pyj += PHj) {
+          for (var pxj = 0; pxj < VIEW_W; pxj += PWj) {
+            ctx.drawImage(jPat.image, pxj, pyj, PWj, PHj);
+          }
+        }
+      }
+      } catch (ePatJ) {}
+      // [v301 云测#3 启动瘦身] res_jieqi 改为首次点开图鉴才下载：包未就绪期间在黑底上给
+      //   一个轻量加载提示，避免首次打开图鉴的下载等待看起来像卡死。
+      if (!J.pkgReady && phase !== 'closeOut') {
+        ctx.globalAlpha = revealAlpha * 0.72;
+        ctx.fillStyle = 'rgba(255,215,106,.9)';
+        ctx.font = '15px ' + UI_FONT;
+        ctx.textAlign = 'center'; ctx.textBaseline = 'middle';
+        ctx.fillText('图鉴资源加载中…', VIEW_W / 2, VIEW_H * 0.42);
+        ctx.globalAlpha = revealAlpha;
+      }
+      ctx.restore();
 
-    // 顶部跑马灯时钟：与飞入阶段共用 drawJieqiClockBar（dx=0 落定满画面），落地零跳变。
-    drawJieqiClockBar(0);
+      // 顶部跑马灯时钟：与飞入阶段共用 drawJieqiClockBar（dx=0 落定满画面），落地零跳变。
+      drawJieqiClockBar(0);
 
     // 顶部标题 + 退出提示：reveal 阶段随黑背景铺下淡入，避免浮在还没变黑的首页上。
     var titleAlpha = 1;
@@ -5182,20 +5972,21 @@ function createRenderer(ctx, canvas) {
         }
       } catch (eTitleProbe) {}
     }
-    ctx.fillText(mode === 'view' ? '二十四节气 · 图鉴' : '二十四节气', VIEW_W / 2, 68);
-    ctx.fillStyle = 'rgba(234,242,255,.62)'; ctx.font = '15px ' + UI_FONT;
-    // 副标题（用户 2026-12-08 改）：起手不再是操作提示，改成相册名「阿蜥的美食相册」；
-    //   进入全开网格 / 看大图后仍按阶段给操作提示（放大、解锁、长按存相册、✕ 退出）。
-    //   退出只有一条路＝右上角 ✕，所以任何阶段都不出现「点空白退出」这类文案。
-    var subText = '阿蜥的美食相册';
-    if (mode === 'view') {
-      if (phase === 'viewGrid') {
-        if (J.photoAutoClosing) subText = '阿蜥的美食相册'; // [v156] 自动导览中不出操作提示
-        else subText = '点卡片放大或解锁 · 长按存相册 · ✕ 退出';
-      }
-      else if (phase === 'viewPhoto' || phase === 'viewPhotoIn' || phase === 'viewPhotoOut') subText = '快按收回网格 · 长按存相册';
-    }
-    ctx.fillText(subText, VIEW_W / 2, 100);
+    // [v278] 用户定案重新排版：大标题「图鉴」+ 副标题「二十四节气」，毛笔字黄色（jieqi_title 子集含全部用字）；
+    //        二十四节气下方那排操作提示小字（点卡片放大/长按存相册…）整体删除，标题区只留两层标题。
+    // [v278] 「图鉴」与跑马灯之间拉开一个身位（用户：离跑马灯太近）：标题块整体下移，58→70 / 102→114。
+    // [v279] 副标题 26→30px（用户：稍微大一些），左右加对称花纹。
+    // [v294] 纹样整体换成自然系「月桂枝叶纹」（用户：菱形+卷草不好看，要桂冠/树枝这类）；
+    //        绘制逻辑提升为公用 drawTitleBranchFlourish（三页标题统一），此处仅保留同名薄壳调用。
+    ctx.font = '36px ' + titleCss;
+    ctx.fillText('图鉴', VIEW_W / 2, 70);
+    ctx.font = '30px ' + titleCss;
+    ctx.fillText('二十四节气', VIEW_W / 2, 114);
+    var subW = 150;
+    try { subW = measureTextW(ctx, '二十四节气', '30px ' + titleCss); } catch (eSubW) {}
+    function drawTcFlourish(cx, cy, dir) { drawTitleFlourish(cx, cy, dir); }
+    drawTcFlourish(VIEW_W / 2 - subW / 2 - 12, 114, -1);
+    drawTcFlourish(VIEW_W / 2 + subW / 2 + 12, 114, 1);
     ctx.restore();
 
     // 3 列 × 8 行网格（几何由 core 下发，观赏模式点击热区完全一致）。
@@ -5370,7 +6161,9 @@ function createRenderer(ctx, canvas) {
     //   讲清「彩色＝在本节气日期窗口内登入过」的规则，免得玩家把黑白卡当成图鉴坏了。
     //   位置取 core 下发的 G.noteY（=VIEW_H-30，网格下方预留 60px 的正中），
     //   reveal 阶段随黑底一起淡入，其余阶段常亮；满屏相框底边只到 0.7 屏高附近，压不到这行字。
-    var noteY = Number(G.noteY) || (VIEW_H - 30);
+    //   [v298] 底部新增交界跑马灯（占 VIEW_H-34..VIEW_H），脚注上移到 VIEW_H-47 避让——
+    //   无论 core 下发什么 noteY 都不压到跑马灯上（网格底 900，字 907..919，跑马灯顶 926）。
+    var noteY = Math.min(Number(G.noteY) || (VIEW_H - 30), VIEW_H - 47);
     var noteText = '节气期间登入可解锁节气相册';
     ctx.save();
     ctx.globalAlpha = (phase === 'reveal' ? titleAlpha : 1);
@@ -5387,6 +6180,17 @@ function createRenderer(ctx, canvas) {
     ctx.stroke();
     ctx.restore();
 
+    // [v298 用户] 「二十四节气｜城市相册」交界跑马灯：占节气页底部 VIEW_H-34..VIEW_H，随节气页
+    //   整体平移（外层 wrapper 按 pageT 上移）。pageT 过渡中它与长卷顶部的时钟条（随 scrollY 滚动）
+    //   首尾相接，正好在两页之间的缝上形成分隔带；pt=1 时随节气页完全出框，长卷顶时钟条接管屏顶。
+    //   画法与顶部时钟条完全同款（drawJieqiClockBar 复用），与城市→美食交界隔断同一套视觉。
+    try {
+      ctx.save();
+      ctx.translate(0, VIEW_H - 34);
+      drawJieqiClockBar(0);
+      ctx.restore();
+    } catch (eBottomCLK) {}
+
     // 节气相片：跑马灯放今日；观赏模式放用户点中的那张。统一从所在格放大成白色拍立得。
     var showPhoto = (mode === 'show' && (phase === 'focus' || phase === 'hold'))
       || (mode === 'view' && ((phase === 'viewPhotoIn' || phase === 'viewPhoto' || phase === 'viewPhotoOut')
@@ -5396,12 +6200,18 @@ function createRenderer(ctx, canvas) {
       var info = (mode === 'view' && J.photoInfo) ? J.photoInfo : today;
       var rawE = mode === 'view' ? photoK : focusScale;
       var R0 = cellRect(idx);
-      var e = rawE < 1 ? (1 - Math.pow(1 - rawE, 3)) : 1; // easeOutCubic
+      // [v278] 收回阶段（viewPhotoOut / photoAutoClosing 随长卷收回）改用城市相册同款缓动 k²：
+      //   立刻开始缩、越缩越慢、缩向所在格原位。旧式对递减 K 套 easeOutCubic 会
+      //   「前 60% 停在原大、最后一瞬才缩完」（用户反馈不像城市相册那样往位置缩小）。
+      //   放大阶段仍 easeOutCubic，k=1 处两条曲线连续、切换零跳变。
+      var _photoClosing = (mode === 'view')
+        && (phase === 'viewPhotoOut' || (phase === 'viewGrid' && J.photoAutoClosing && photoK > 0));
+      var e = _photoClosing ? (rawE * rawE) : (rawE < 1 ? (1 - Math.pow(1 - rawE, 3)) : 1);
       // 相框整体缩到 0.85：随机 ±3° 倾斜时四角也远离屏幕边缘，不会被裁切。
       var photoScale = 0.85;
       var fw = Math.round((VIEW_W - 44) * photoScale), fh = Math.round(fw * 428 / 760);
       var fx = Math.round((VIEW_W - fw) / 2);
-      var capH = Math.round(146 * photoScale), ox = Math.round(12 * photoScale), ot = ox;
+      var capH = Math.round(120 * photoScale), ox = Math.round(12 * photoScale), ot = ox;  // [v288 用户] 97 太挤：白边再加一行说明的高度（97+23=120），题字区透气
       var fy = (VIEW_H - fh - capH + ot) / 2;                        // 照片+白边整体居中
       var dx = R0.x + R0.w / 2, dy = R0.y + R0.h / 2;
       var cw2 = R0.w + (fw - R0.w) * e, chh = R0.h + (fh - R0.h) * e;
@@ -5417,10 +6227,11 @@ function createRenderer(ctx, canvas) {
       // 底部白边也跟着一起长：否则第一帧相框就比格子高出 capH，看起来像"突然出现一张大照片"。
       var capHe = Math.round(capH * e);
       // 每次打开随机轻微倾斜（±3° 内），整轮稳定不抖；围绕相框中心旋转。
+      // [v278] 倾斜随 e 回正（tilt*e，城市相册同款）：缩回原格时角度归零，不再歪着落位。
       var tilt = Number(J.tilt) || 0;
       if (tilt) {
         var pcx = px + cw2 / 2, pcy = py + (chh + capHe - ot) / 2;
-        ctx.translate(pcx, pcy); ctx.rotate(tilt); ctx.translate(-pcx, -pcy);
+        ctx.translate(pcx, pcy); ctx.rotate(tilt * e); ctx.translate(-pcx, -pcy);
       }
       ctx.shadowColor = 'rgba(0,0,0,.65)'; ctx.shadowBlur = 30; ctx.shadowOffsetY = 12;
       ctx.fillStyle = '#ffffff';
@@ -5446,36 +6257,79 @@ function createRenderer(ctx, canvas) {
         ctx.fillText('节气图加载中…', px + cw2 / 2, py + chh / 2);
       }
       ctx.restore();
+      // [v257] 节气相片两句介绍（传说/民俗/物候）。
+      // [v278 用户] 说明文字**不放照片上**：移入底部白色边区、靠右；字体**楷体**约17px。
+      // [v278 用户三调] ①右缘再靠右：距照片右边 16→约7px；②顶部不再贴照片下缘——
+      //   整块下移、与左侧节气名（小雪贴图）**垂直居中对齐**（同一中线），两行向下堆叠；
+      //   与底部一行「保存提示/倒计时」分层互不遮挡；不加底框、不加描边。
+      if (e > 0.72) {
+        var storyList = J.jieqiStories || [];
+        var storyTerm = Math.max(1, Math.min(24, Number((info && info.term) || idx + 1) || 1));
+        var story = storyList[storyTerm - 1];
+        if (story && story.lines && story.lines.length) {
+          var sA = Math.min(1, (e - 0.72) / 0.28);
+          ctx.save(); ctx.globalAlpha = sA;
+          var sFont = Math.round(20 * photoScale);
+          var kaiCss = '"Kaiti SC","STKaiti","KaiTi","KaiTi_GB2312",serif';
+          ctx.font = sFont + 'px ' + kaiCss;
+          var l0 = String(story.lines[0] || ''), l1 = String(story.lines[1] || '');
+          var sRight = px + cw2 - Math.round(8 * photoScale);   // 靠右：距照片右缘约 7px
+          var sCenter = py + chh + pad + Math.round(44 * photoScale) / 2;  // 与节气名同一中线
+          var sTop = sCenter - sFont - 3;                       // 两行块(2*sFont+6)按中线居中
+          ctx.fillStyle = '#5f5040';
+          ctx.textAlign = 'right'; ctx.textBaseline = 'top';
+          ctx.fillText(l0, sRight, sTop);
+          ctx.fillText(l1, sRight, sTop + sFont + 6);
+          ctx.restore();
+        }
+      }
       if (e > 0.72) {
         var capA = Math.min(1, (e - 0.72) / 0.28);
         ctx.globalAlpha = capA;
         // 白边与照片之间一条细金线，题字区干净利落。
         ctx.strokeStyle = 'rgba(180,150,90,.35)'; ctx.lineWidth = 1;
         ctx.beginPath(); ctx.moveTo(px + pad, py + chh + 7); ctx.lineTo(px + cw2 - pad, py + chh + 7); ctx.stroke();
-        // [v112 用户] 白边左下节气名：**直接打字**（东方大楷，和顶部标题同一字体），不再叠贴图：
-        //   贴图边缘极淡像素被放大后会出现浅灰脏点（用户在小雪旁看到引号状残影）；打字从根上没有这问题。
-        //   字号 38*photoScale→40*photoScale，竖齐；字体没加载成功回退 UI_FONT，标题不会丢。
-        var termCss = titleFont ? ('"' + titleFont + '"') : UI_FONT;
-        ctx.fillStyle = '#2a2218';
-        ctx.font = Math.round(34 * photoScale) + 'px ' + termCss;
-        ctx.textAlign = 'left'; ctx.textBaseline = 'middle';
-        ctx.fillText(info.name, px + pad + 2, py + chh + pad + Math.round(30 * photoScale) / 2);
-        // 白边右下：距离下一节气小字（观赏模式按当前这张节气算）。
-        var tip = '距离下一个节气「' + info.nextName + '」还有 ' + info.days + ' 天';
-        ctx.fillStyle = '#6b5c46'; ctx.font = Math.round(15 * photoScale) + 'px ' + UI_FONT;
-        ctx.textAlign = 'right'; ctx.textBaseline = 'bottom';
-        ctx.fillText(tip, px + cw2 - pad, py + chh + capHe - 10);
-        // 白边左下：长按保存提示（观赏模式相片打开时可见）。
+        // [v200 用户] 白边左下节气名回到毛笔字**贴图**：手机预览 wx.loadFont 在冷启动/小字号会静默回退，
+        //   截图里「白露/寒露/秋分」掉成宋体。现直接复用网格卡已有的 24 字白字透明 sheet，在画布上染成
+        //   原来同一个深棕色 #2a2218；字形与网格卡完全一致，不新增资源、不依赖字体加载。贴图异常才退回打字。
+        var termNameY = py + chh + pad + Math.round(44 * photoScale) / 2;
+        // [v290 用户] 保存提示与节气名左缘对齐：贴图函数内部按「格内墨迹左缘 33px」补偿
+        //   （dx = glyphLeft - 33*scale），但生成脚本实际把字形**水平居中**排（2 字名墨迹左缘
+        //   实测 24px，PIL 量过 4 个格子）→ 墨迹真实落在 glyphLeft - 9*scale，比保存提示
+        //   （px+pad+2）偏左约 9px。调用侧补 9*scale，让「处暑」等墨迹精确落在 px+pad+2，
+        //   与下方「长按保存到相册」同左缘（截图实测两行差 6px/294 宽 ≈ 11px 画布）。
+        var nmGlyphH = Math.round(44 * photoScale);
+        var brushDone = drawJieqiPhotoBrushName(ctx, J.cardNamesBrown || J.cardNamesSheet, (info && info.term) || idx + 1,
+          px + pad + 2 + Math.round(9 * nmGlyphH / 36), termNameY, nmGlyphH);
+        if (!brushDone) {
+          var termCss = titleFont ? ('"' + titleFont + '"') : UI_FONT;
+          ctx.fillStyle = '#2a2218';
+          ctx.font = Math.round(44 * photoScale) + 'px ' + termCss;
+          ctx.textAlign = 'left'; ctx.textBaseline = 'middle';
+          ctx.fillText(info.name, px + pad + 2, termNameY);
+        }
+        // 白边右下：距离下一节气小字。[v282] 只在「当下节气」的相片上显示；
+        //   [v288 用户] 保存提示对齐左下节气名 → 倒计时再对调回右下（两角各一行互不遮挡）。
+        if ((info && info.term) === today.term) {
+          var tip = '距离下一个节气「' + info.nextName + '」还有 ' + info.days + ' 天';
+          ctx.fillStyle = '#6b5c46'; ctx.font = Math.round(15 * photoScale) + 'px ' + UI_FONT;
+          ctx.textAlign = 'right'; ctx.textBaseline = 'bottom';
+          ctx.fillText(tip, px + cw2 - pad, py + chh + capHe - 10);
+        }
+        // 白边左下：长按保存提示。[v288 用户] 与左下节气名贴图（px+pad+2）同左缘对齐；
+        //   字号仍是与说明一致的 20×photoScale 黑体（v286 定案不变）。
         ctx.fillStyle = '#a08e6e';
-        ctx.textAlign = 'left';
-        ctx.fillText('长按保存到相册', px + pad, py + chh + capHe - 10);
+        ctx.font = Math.round(20 * photoScale) + 'px ' + UI_FONT;
+        ctx.textAlign = 'left'; ctx.textBaseline = 'bottom';
+        ctx.fillText('长按保存到相册', px + pad + 2, py + chh + capHe - 10);
       }
       ctx.restore();
     }
     ctx.restore();
 
-    // [2026-12-08] 解锁对话框：压在网格/满屏相片之上。
-    if (J.unlock) drawJieqiUnlockDialog(J.unlock);
+    // [v229] 解锁对话框已移出本函数：本函数整体在 drawJieqiOverlay 的 translate(0,-pt*VIEW_H) 内绘制，
+    //   弹窗跟着节气页上移、而点击热区仍是固定屏幕坐标 → 滑到一半就「看得见、点不到」（用户 20:02 截图）。
+    //   ⚠ 禁止再把它挪回这里，必须留在 drawJieqiOverlay 尾部（固定屏幕坐标）。
 
     // [v124] ✕ 由长卷 wrapper 统一绘制，此处不再单独画（也不清 hotspot）。
   }
@@ -5487,7 +6341,12 @@ function createRenderer(ctx, canvas) {
     if (!J || !J.opened) return;
     var FA = J.foodAlbum;
     var pt = (FA && FA.active) ? Math.max(0, Math.min(1, Number(FA.pageT) || 0)) : 0;
-    if (FA && FA.active && pt >= 0.999) { drawFoodAlbum(J); drawJieqiCloseButton(J); return; }   // [v124] 唯一 ✕
+    if (FA && FA.active && pt >= 0.999) {   // [v124] 唯一 ✕
+      drawFoodAlbum(J); drawJieqiCloseButton(J);
+      // [v229] 弹窗永远最上层：相册页（长卷滑到底）也必须能点按钮
+      if (J.unlock) drawJieqiUnlockDialog(J.unlock);
+      return;
+    }
     ctx.save();
     if (pt > 0) ctx.translate(0, -pt * VIEW_H);
     drawJieqiOverlayBase();
@@ -5500,6 +6359,10 @@ function createRenderer(ctx, canvas) {
     }
     // [v124] 唯一退出按钮：无论节气页、过渡中还是相册页，均在固定屏幕坐标只画一次，点击返回首页。
     drawJieqiCloseButton(J);
+    // [v229] 解锁弹窗最后画一次，坐标固定屏幕中心，不受节气页上移量 pt 影响。
+    //   规则：只要弹窗弹出来，长卷滚到任何位置（含滑到一半、滑到相册页）都必须能点到「否/是」。
+    //   热区由 core 的 jieqiUnlockLayout() 算、与 U.card 是同一份常量坐标，两边永远一致。
+    if (J.unlock) drawJieqiUnlockDialog(J.unlock);
   }
 
   // [2026-12-08] 节气解锁对话框（用户定案的两段确认）：
@@ -5522,23 +6385,94 @@ function createRenderer(ctx, canvas) {
     roundRect(ctx, C.x, C.y, C.w, C.h, 26); ctx.stroke();
 
     var cx = C.x + C.w / 2;
+    // [v212] 广告看完整、云端 +1 到账后的动画进度（0~1，>0 且 <1 表示动画进行中）。
+    var gainP = 0;
+    if (Number(U.gainAt) > 0) {
+      gainP = (Date.now() - Number(U.gainAt)) / 1500;
+      if (gainP < 0 || gainP > 1) gainP = 0;
+    }
+    var gainFlash = gainP > 0 && gainP < 1;
     ctx.textAlign = 'center'; ctx.textBaseline = 'middle';
     ctx.fillStyle = '#ffd76a'; ctx.font = 'bold 21px ' + UI_FONT;
-    ctx.fillText(U.step === 3 ? '解锁未完成' : (U.step === 2 ? '再确认一次' : '解锁节气'), cx, C.y + 40);
+    // [v207] 余额不足是「明确结论」不是「解锁未完成」：标题就直接说清，别让玩家以为卡住/失败。
+    // [v213] 广告已看完但回包未达：标题说明「已看完 · 待到账」，绝不说失败、更不诱导重看。
+    ctx.fillText(U.step === 3
+      ? (U.code === 'ad_done' ? '到账成功'                      // [v218] 明确的到账完成态
+        : (U.code === 'ad_pending' ? '马上就好'
+          // [v222] 购买扣费结果未知时也是「正在确认」：标题不能说「稍后再试」，
+          //   那会让玩家以为已经失败（其实云端多半已扣成功，泵正在确认）。
+          : (U.code === 'unlocking' ? '正在为你确认'
+            : (U.code === 'reconcile_pending' ? '马上就好'
+              : (U.code === 'insufficient' ? '番薯不足' : (U.code === 'ad_later' ? '番薯正在路上' : '稍后再试'))))))
+      // [v219] 点「确认」的同一帧就切成「正在解锁」，给玩家即时反馈（原来要等 5 秒以上才有变化）。
+      : (U.step === 2 ? (U.code === 'unlocking' ? '正在解锁' : '再确认一次') : '解锁节气'), cx, C.y + 40);
 
     if (U.step === 3) {
       ctx.fillStyle = 'rgba(255,255,255,.92)'; ctx.font = 'bold 17px ' + UI_FONT;
-      ctx.fillText(String(U.err || '解锁失败，请稍后再试'), cx, C.y + 100);
-      // [v105] 第二行放「真因」：服务端 errMsg / 云调用 fail 原文（截断 26 字）。
-      //   没有这一行，真机上只能看到一句「请稍后再试」，永远分不清是云函数没部署、余额不足还是断网。
+      ctx.fillText(String(U.err || '稍等一下，再试试'), cx, C.y + 100);
+      // [v216] 体验铁律：画面只显示自然文案，绝不把服务端 errMsg / 云调用 fail 原文透给玩家。
       var det = String(U.detail || '').replace(/\s+/g, ' ').trim();
-      if (det) {
+      // [v215] ad_pending 的 detail 与下方说明行、err 行三处语义重复（真机截图连画三行），此处只在非待到账态显示。
+      if (det && U.code !== 'ad_pending') {
         if (det.length > 26) det = det.slice(0, 26) + '…';
         ctx.fillStyle = 'rgba(255,196,120,.82)'; ctx.font = '12px ' + UI_FONT;
         ctx.fillText(det, cx, C.y + 126);
       }
+      if (U.code === 'ad_pending') det = '';   // 说明行上移，避免留空行
       ctx.fillStyle = 'rgba(234,242,255,.55)'; ctx.font = '14px ' + UI_FONT;
-      ctx.fillText('番薯一颗都没扣', cx, C.y + (det ? 150 : 140));
+      // [v216] 全部改为自然等待语；等待类状态由后台自动处理，不提示任何机制词/事务按钮。
+      ctx.fillText(U.code === 'ad_done' ? '番薯已经放进你的口袋啦'   // [v218] 到账成功说明
+        : U.code === 'ad_later' ? ''   // [v223] 标题已说「番薯正在路上」，不再重复第三行
+        : U.code === 'ad_pending' ? '请稍候，不用重看广告'
+        : U.code === 'reconcile_pending' ? '稍等一下，不用重复操作'
+        : U.code === 'timeout' ? '马上就好，请稍候'
+        : (U.code === 'insufficient'
+            ? '番薯不够 · 看一次广告就能 +1 颗'
+            : '稍等一下，再试试'),
+        cx, C.y + (det ? 150 : 140));
+      // [v212] step3 也显示余额（原来只在 step1/2 显示，广告 +1 后玩家看不到数字变化）。
+      var bank3 = Math.max(0, Math.round(Number(U.bank) || 0));
+      // [v221] 到账动画升级：余额数字从旧值**逐个跳**到新值（9→10），数字轻微弹一下，
+      //   并在数字右侧飘出「+1」。用户口径：不要数字直接变，要看到「跳成 10」和右边出现的 +1。
+      var gainAge3 = Number(U.gainAt) > 0 ? (Date.now() - Number(U.gainAt)) : -1;
+      var gainActive3 = gainAge3 >= 0 && gainAge3 < 1600;
+      var shown3 = bank3;
+      if (gainActive3) {
+        var p3 = Math.min(1, gainAge3 / 1100);
+        var e3 = 1 - Math.pow(1 - p3, 3);            // easeOutCubic：先快后慢，像数字在跳
+        var from3 = Math.max(0, Math.round(Number(U.gainFrom) || 0));
+        shown3 = from3 + Math.round((bank3 - from3) * e3);
+        if (shown3 > bank3) shown3 = bank3;
+      }
+      ctx.fillStyle = '#ffd76a';
+      ctx.font = 'bold 15px ' + UI_FONT;
+      var bankLabel3 = '您尚有 ' + shown3 + ' 颗番薯';
+      // 到账瞬间数字放大一点点再回落（只在最初 260ms 内），让「跳成 10」有手感。
+      var pop3 = gainActive3 ? (1 + 0.26 * Math.max(0, 1 - gainAge3 / 260)) : 1;
+      if (pop3 > 1.001) {
+        ctx.save();
+        ctx.translate(cx, C.y + 170);
+        ctx.scale(pop3, pop3);
+        ctx.fillText(bankLabel3, 0, 0);
+        ctx.restore();
+      } else {
+        ctx.fillText(bankLabel3, cx, C.y + 170);
+      }
+      // 金色「+1」出现在余额数字右侧，上飘并淡出。
+      if (gainActive3) {
+        var a3 = Math.max(0, 1 - gainAge3 / 1500);
+        var tw3 = ctx.measureText(bankLabel3).width;
+        var px3 = cx + tw3 / 2 + 12;
+        ctx.save();
+        ctx.globalAlpha = a3;
+        ctx.fillStyle = '#ffd54a'; ctx.font = 'bold 20px ' + UI_FONT;
+        ctx.strokeStyle = 'rgba(0,0,0,.45)'; ctx.lineWidth = 4;
+        ctx.textAlign = 'left';
+        var fy3 = C.y + 170 - 26 * Math.min(1, gainAge3 / 1200);
+        ctx.strokeText('+1', px3, fy3); ctx.fillText('+1', px3, fy3);
+        ctx.restore();
+        ctx.textAlign = 'center';
+      }
     } else {
       ctx.fillStyle = '#ffffff'; ctx.font = 'bold 36px ' + UI_FONT;
       ctx.fillText(String(U.name || ''), cx, C.y + 82);
@@ -5552,14 +6486,56 @@ function createRenderer(ctx, canvas) {
       //   原来这行是暗色小字「当前番薯 X 颗 · 解锁后永久彩色」，用户反馈看不清、无法据此判断够不够。
       var bank = Math.max(0, Math.round(Number(U.bank) || 0));
       ctx.fillStyle = '#ffd76a'; ctx.font = 'bold 16px ' + UI_FONT;
-      ctx.fillText('您尚有 ' + bank + ' 颗番薯', cx, C.y + 158);
+      // [v221] step2 同步升级：数字逐跳到新值 + 右侧出现 +1（广告后余额够了会回到此页）。
+      var gainAge2 = Number(U.gainAt) > 0 ? (Date.now() - Number(U.gainAt)) : -1;
+      var gainActive2 = gainAge2 >= 0 && gainAge2 < 1600;
+      var shown2 = bank;
+      if (gainActive2) {
+        var p2 = Math.min(1, gainAge2 / 1100);
+        var e2 = 1 - Math.pow(1 - p2, 3);
+        var from2 = Math.max(0, Math.round(Number(U.gainFrom) || 0));
+        shown2 = from2 + Math.round((bank - from2) * e2);
+        if (shown2 > bank) shown2 = bank;
+      }
+      var bankLabel2 = '您尚有 ' + shown2 + ' 颗番薯';
+      var pop2 = gainActive2 ? (1 + 0.26 * Math.max(0, 1 - gainAge2 / 260)) : 1;
+      if (pop2 > 1.001) {
+        ctx.save();
+        ctx.translate(cx, C.y + 158);
+        ctx.scale(pop2, pop2);
+        ctx.fillText(bankLabel2, 0, 0);
+        ctx.restore();
+      } else {
+        ctx.fillText(bankLabel2, cx, C.y + 158);
+      }
+      if (gainActive2) {
+        var a2 = Math.max(0, 1 - gainAge2 / 1500);
+        var tw2 = ctx.measureText(bankLabel2).width;
+        ctx.save();
+        ctx.globalAlpha = a2;
+        ctx.fillStyle = '#ffd54a'; ctx.font = 'bold 20px ' + UI_FONT;
+        ctx.strokeStyle = 'rgba(0,0,0,.45)'; ctx.lineWidth = 4;
+        ctx.textAlign = 'left';
+        var px2 = cx + tw2 / 2 + 12;
+        var fy2 = C.y + 158 - 26 * Math.min(1, gainAge2 / 1200);
+        ctx.strokeText('+1', px2, fy2); ctx.fillText('+1', px2, fy2);
+        ctx.restore();
+        ctx.textAlign = 'center';
+      }
     }
 
+    // [v215] 等待中的转点动画：凡是 busy（购买 / 广告到账 / 确认），按钮显示等待语 + 循环圆点。
+    // [v222] 按用户明确要求：只要在云端数据途中，按钮必须是「处理中…」的动画按钮（循环点数），
+    //   而不是只留一个「关闭」——玩家要能一眼看出「还在处理，不是卡死」。
+    var busyDots = (function () {
+      var n = Math.floor(Date.now() / 300) % 4;    // 0/1/2/3 → 循环点数
+      return n === 0 ? '·' : (n === 1 ? '··' : (n === 2 ? '···' : ''));
+    })();
     var drawBtn = function (r, label, primary, busy) {
       if (!r) return;
       roundRect(ctx, r.x, r.y, r.w, r.h, r.h / 2);
       if (primary) {
-        ctx.fillStyle = busy ? 'rgba(255,215,106,.42)' : '#ffd76a';
+        ctx.fillStyle = busy ? 'rgba(255,215,106,.52)' : '#ffd76a';
         ctx.fill();
         ctx.fillStyle = '#20180a';
       } else {
@@ -5570,11 +6546,28 @@ function createRenderer(ctx, canvas) {
         ctx.fillStyle = 'rgba(255,255,255,.88)';
       }
       ctx.font = 'bold 20px ' + UI_FONT; ctx.textAlign = 'center'; ctx.textBaseline = 'middle';
-      ctx.fillText(busy ? '处理中…' : label, r.x + r.w / 2, r.y + r.h / 2 + 1);
+      ctx.fillText(busy ? ('处理中' + busyDots) : label, r.x + r.w / 2, r.y + r.h / 2 + 1);
     };
-    // [v185] 失败/超时不再只有一个「知道了」：左边关闭，右边「重试解锁」先查云端账本，
-    //        确认没扣才重发 buy，解决「回包被吞但已扣」不敢重试的问题。
-    if (U.step === 3) { drawBtn(C.no, '关闭', false, false); drawBtn(C.retry, '重试解锁', true, !!U.busy); }
+    // [v216] 体验铁律：画面不出现暴露内部机制/事务的文辞与按钮
+    //   （旧版「重试到账 / 重试核对 / 重试解锁 / 补发中 / 核对中」全部移除）。
+    // [v222] 唯一的等待指示就是「处理中…」动画按钮：云端任务没定论期间它一直在动，
+    //   玩家点它不会触发任何事务（job 自己跑完就有结论），也绝不诱导重看广告/重复扣费。
+    // [v210] 余额不足：左「否」关闭、右「是·看广告」播 30 秒广告得 1 颗（可无限次）。
+    if (U.step === 3 && U.busy
+      && (U.code === 'ad_pending' || U.code === 'reconcile_pending' || U.code === 'timeout' || U.code === 'unlocking')) {
+      drawBtn(C.ok, '处理中', true, true);     // 云端途中：主色按钮 + 循环点
+    }
+    else if (U.step === 3 && U.code === 'insufficient') {
+      // [v225] 番薯不足：左「否」关闭、右「是·看广告 +1」播一次激励视频得 1 颗（可无限次）。
+      //   播放中 busy=true 时 drawBtn 自动显示「处理中…」循环点，玩家一眼看出没卡死。
+      drawBtn(C.no, '否', false, false);
+      drawBtn(C.retry, U.adAvailable === false ? '广告暂不可用' : '是·看广告 +1', true, !!U.busy);
+    }
+    else if (U.step === 3 && (U.code === 'ad_pending' || U.code === 'reconcile_pending' || U.code === 'timeout'
+      || U.code === 'ad_done' || U.code === 'ad_later')) {
+      drawBtn(C.ok, '关闭', false, false);   // 后台自动处理 / 到账完成，玩家无需操作
+    }
+    else if (U.step === 3) { drawBtn(C.ok, '关闭', false, false); }
     else if (U.step === 2) { drawBtn(C.no, '取消', false, false); drawBtn(C.yes, '确认', true, !!U.busy); }
     else { drawBtn(C.no, '否', false, false); drawBtn(C.yes, '是', true, false); }
     ctx.restore();
@@ -6262,7 +7255,7 @@ function createRenderer(ctx, canvas) {
     ctx.fillStyle = '#ffd85f'; ctx.font = 'bold 34px ' + UI_FONT;
     ctx.fillText('游戏暂停', VIEW_W / 2, 148);
     ctx.fillStyle = 'rgba(255,255,255,.54)'; ctx.font = 'bold 13px ' + UI_FONT;
-    ctx.fillText('设置自动保存 · 下方按钮可备份到云端', VIEW_W / 2, 174);
+    ctx.fillText('成绩自动保存 · 换手机也不会丢', VIEW_W / 2, 174);
 
     var leftCard = { x: 72, y: 192, w: 184, h: 72 };
     var rightCard = { x: 284, y: 192, w: 184, h: 72 };
@@ -6404,7 +7397,10 @@ function createRenderer(ctx, canvas) {
       for (var sdi = 0; sdi < dotN; sdi++) saveDots += '.';
       saveHomeLabel = '保存中' + saveDots;
     } else if (saveHomeArmed) saveHomeLabel = '保存完成。再点一次回首页';
-    ctx.textAlign = 'center'; ctx.fillStyle = saveHomeArmed ? '#b6ffcf' : '#ffe690'; ctx.font = 'bold 18px ' + UI_FONT;
+    // [v305] 失败态：按钮就地变「没存好，点此重试」（橙红），再点＝重新保存，
+    //   不再出现「文案写保存完成、提示写没存好」的自相矛盾。
+    else if (cfg.pauseSaveHomeFailed) saveHomeLabel = '没存好，点此重试';
+    ctx.textAlign = 'center'; ctx.fillStyle = saveHomeArmed ? '#b6ffcf' : (cfg.pauseSaveHomeFailed ? '#ffb3a7' : '#ffe690'); ctx.font = 'bold 18px ' + UI_FONT;
     ctx.fillText(saveHomeLabel, VIEW_W / 2, saveHomeBtn.y + BTN_H / 2 + 7);
 
     // 继续游戏（主按钮，同宽同高；图标在左、文字在右，互不重叠）
@@ -6693,6 +7689,11 @@ function createRenderer(ctx, canvas) {
     var freeReviveAvailable = !claimed && mode === 'revive' && !!state.freeReviveAvailable;
     var quotaLeft = Math.max(0, Math.round(Number(state.quotaLeft) || 0));
     var quotaPerLife = Math.max(1, Math.round(Number(state.quotaPerLife) || 3));
+    // [v326] 每局主动复活剩余次数（core syncRewardDialogAvailability 下发）。
+    var runRevivesCap = Math.max(1, Math.round(Number(state.runRevivesCap) || 3));
+    var runRevivesLeft = Math.max(0, Math.round(Number(state.runRevivesLeft)));
+    if (state.runRevivesLeft === undefined) runRevivesLeft = runRevivesCap;   // 旧快照兜底
+    var runRevivesExhausted = mode === 'revive' && runRevivesLeft <= 0;
     var availablePlays = Math.max(0, Math.round(Number(state.availablePlays) || 0));
     var primaryAvailable = adAvailable || shareAvailable || potatoAvailable || potatoShortAdAvailable || potatoLongAdAvailable;
     var fallbackMode = mode === 'revive' && !primaryAvailable;
@@ -6723,6 +7724,23 @@ function createRenderer(ctx, canvas) {
     hotspots.rewardCancel = null;
     hotspots.rewardContinue = null;
 
+    // [v237] 卡片文字自适应：在可用宽度内逐级缩字号（20→15 / 13→10），仍放不下才截断加省略号。
+    //   旧实现把「看完短广告 → 回到落地状态 → 用 1 颗番薯弹射复活（不足自动补 1 颗）」这种长句
+    //   原样 13px 画出去，右侧直接冲出卡片边界、压到下一张卡上，看起来像画面错位。
+    function fitCardText(text, maxW, baseSize, minSize) {
+      var raw = String(text == null ? '' : text);
+      var size = Math.max(minSize, baseSize);
+      while (size > minSize) {
+        ctx.font = 'bold ' + size + 'px ' + UI_FONT;
+        if (ctx.measureText(raw).width <= maxW) return { size: size, text: raw };
+        size -= 1;
+      }
+      ctx.font = 'bold ' + minSize + 'px ' + UI_FONT;
+      if (ctx.measureText(raw).width <= maxW) return { size: minSize, text: raw };
+      var clipped = raw;
+      while (clipped.length > 1 && ctx.measureText(clipped + '…').width > maxW) clipped = clipped.slice(0, clipped.length - 1);
+      return { size: minSize, text: clipped + '…' };
+    }
     function optionCard(id, y, accentA, accentB, iconKind, title, reward, badge) {
       var x = panel.x + 34, w = panel.w - 68, h = 88;
       var isPressed = pressed === id;
@@ -6767,15 +7785,30 @@ function createRenderer(ctx, canvas) {
         ctx.beginPath(); ctx.moveTo(ix - 3, iy - 8); ctx.lineTo(ix + 6, iy - 8); ctx.lineTo(ix + 1, iy - 1); ctx.lineTo(ix + 8, iy - 1); ctx.lineTo(ix - 4, iy + 10); ctx.lineTo(ix, iy + 2); ctx.lineTo(ix - 7, iy + 2); ctx.closePath(); ctx.fill();
       }
 
-      ctx.textAlign = 'left'; ctx.textBaseline = 'middle';
-      ctx.fillStyle = '#ffffff'; ctx.font = 'bold 20px ' + UI_FONT; ctx.fillText(title, x + 86, y + 31);
-      ctx.fillStyle = 'rgba(255,255,255,.84)'; ctx.font = 'bold 13px ' + UI_FONT; ctx.fillText(reward, x + 86, y + 60);
+      // [v237] 先量徽标宽度，标题在「徽标左侧」的剩余宽度内自适应，绝不压标、绝不溢出卡片。
+      var bw = 0;
       if (badge) {
         ctx.font = 'bold 11px ' + UI_FONT;
-        var bw = Math.max(72, ctx.measureText(badge).width + 20);
+        bw = Math.max(72, ctx.measureText(badge).width + 20);
+      }
+      var textX = x + 86;
+      var textMaxW = Math.max(120, x + w - 14 - textX);
+      var titleMaxW = bw ? Math.max(96, textMaxW - bw - 8) : textMaxW;
+      var hasReward = String(reward == null ? '' : reward).replace(/\s+/g, '') !== '';
+      ctx.textAlign = 'left'; ctx.textBaseline = 'middle';
+      var tf = fitCardText(title, titleMaxW, 20, 15);
+      ctx.fillStyle = '#ffffff'; ctx.font = 'bold ' + tf.size + 'px ' + UI_FONT;
+      ctx.fillText(tf.text, textX, hasReward ? y + 31 : y + h * 0.5);
+      if (hasReward) {
+        var rf = fitCardText(reward, textMaxW, 13, 10);
+        ctx.fillStyle = 'rgba(255,255,255,.84)'; ctx.font = 'bold ' + rf.size + 'px ' + UI_FONT;
+        ctx.fillText(rf.text, textX, y + 61);
+      }
+      if (badge) {
         roundRect(ctx, x + w - bw - 12, y + 10, bw, 26, 13);
         ctx.fillStyle = 'rgba(5,15,20,.34)'; ctx.fill();
-        ctx.fillStyle = '#ffffff'; ctx.textAlign = 'center'; ctx.fillText(badge, x + w - bw * 0.5 - 12, y + 23);
+        ctx.fillStyle = '#ffffff'; ctx.font = 'bold 11px ' + UI_FONT;
+        ctx.textAlign = 'center'; ctx.fillText(badge, x + w - bw * 0.5 - 12, y + 23);
       }
       ctx.restore();
     }
@@ -6866,14 +7899,21 @@ function createRenderer(ctx, canvas) {
     ctx.fillStyle = '#ffd85f'; ctx.font = 'bold 27px ' + UI_FONT;
     ctx.fillText(mode === 'revive' ? '阿蜥还能再战！' : '游戏次数不足', VIEW_W * 0.5, panel.y + 132);
     ctx.fillStyle = '#ffffff'; ctx.font = 'bold 14px ' + UI_FONT;
-    ctx.fillText(mode === 'revive' ? '看广告 → 回到落地状态 → 用番薯弹射复活' : '看完广告获得 1 次，或等待冷却自动恢复', VIEW_W * 0.5, panel.y + 164);
+    var subtitle = mode === 'revive'
+      ? (runRevivesExhausted
+        ? '本局主动复活已用完 · 等待冷却结束自动复活（之后恢复 ' + runRevivesCap + ' 次）'
+        : '看广告 → 回到落地状态 → 用番薯弹射复活')
+      : '看完广告获得 1 次，或等待冷却自动恢复';
+    ctx.fillText(subtitle, VIEW_W * 0.5, panel.y + 164);
 
     var chipY = panel.y + 198;
     if (mode === 'revive') {
-      var chipGap = 8, chipX = panel.x + 34, chipW = (panel.w - 68 - chipGap * 2) / 3;
+      // [v326] 状态条 4 格：番薯额度 / 库存 / 次数 / 本局复活剩余
+      var chipGap = 8, chipX = panel.x + 34, chipW = (panel.w - 68 - chipGap * 3) / 4;
       statusChip(chipX, chipY, chipW, '番薯额度 ' + quotaLeft + '/' + quotaPerLife, '#ffd45e', quotaLeft <= 0);
-      statusChip(chipX + chipW + chipGap, chipY, chipW, '库存 ' + Math.max(0, Math.round(Number(state.potatoBank) || 0)) + ' 颗', '#6ef0a7', (Number(state.potatoBank) || 0) <= 0);
+      statusChip(chipX + (chipW + chipGap), chipY, chipW, '库存 ' + Math.max(0, Math.round(Number(state.potatoBank) || 0)) + ' 颗', '#6ef0a7', (Number(state.potatoBank) || 0) <= 0);
       statusChip(chipX + (chipW + chipGap) * 2, chipY, chipW, '次数 ' + availablePlays, '#84d9ff', availablePlays <= 0);
+      statusChip(chipX + (chipW + chipGap) * 3, chipY, chipW, '本局复活 ' + runRevivesLeft + '/' + runRevivesCap, '#ffb27a', runRevivesExhausted);
     } else {
       var playChipW = (panel.w - 76) * 0.5;
       statusChip(panel.x + 34, chipY, playChipW, adAvailable ? '广告可用' : '广告不可用', '#ffcf57', !adAvailable);
@@ -6884,9 +7924,10 @@ function createRenderer(ctx, canvas) {
     // [V5.9.51] 复活必须先看广告 → 恢复落地状态 → 用 1 颗番薯弹射复活；短广告不赠送、库存=0 走长广告送 1 颗。
     //   局内落地 10 秒窗口的番薯救援直接扣格（applyGoldenSkill），不在此弹窗。
     if (potatoShortAdAvailable) {
+      // [v237] 用户要求：「看短广告」卡片下面那行说明小字去掉，只留标题 + 右上角标签。
       optionCard('reward_potato_short_ad', y, '#d98f1b', '#b85a16', 'ad',
         '看短广告 · 用番薯复活',
-        '看完短广告 → 回到落地状态 → 用 1 颗番薯弹射复活（不足自动补 1 颗）',
+        '',
         '复活主路径');
       y += 102;
     }
@@ -6945,7 +7986,7 @@ function createRenderer(ctx, canvas) {
 
     if (state.busy || state.message) {
       ctx.fillStyle = state.busy ? '#ffe68a' : '#ffb6a6'; ctx.font = 'bold 12px ' + UI_FONT;
-      ctx.fillText(String(state.message || '处理中，请稍候…'), VIEW_W * 0.5, cancel.y - 34);
+      ctx.fillText(String(state.message || '稍等，马上就好…'), VIEW_W * 0.5, cancel.y - 34);
     }
 
     ctx.fillStyle = 'rgba(255,255,255,.44)'; ctx.font = '11px ' + UI_FONT;
@@ -7775,7 +8816,7 @@ function createRenderer(ctx, canvas) {
       ctx.fillStyle = '#ffd95c';
       ctx.font = 'bold 20px ' + UI_FONT;
       ctx.textAlign = 'center';
-      ctx.fillText('第10关完成，穿越门即将开启', VIEW_W / 2, 688);
+      ctx.fillText('第' + formalStageTotal() + '关完成，穿越门即将开启', VIEW_W / 2, 688);
       ctx.fillStyle = 'rgba(255,255,255,.68)';
       ctx.font = '14px ' + UI_FONT;
       ctx.fillText('过场结束后从第1关开始，并进入下一轮', VIEW_W / 2, 718);
@@ -7785,7 +8826,8 @@ function createRenderer(ctx, canvas) {
       var upcomingPhysicsRate = 1 + Math.max(0, upcomingRound - 1) * 0.05;
       var upcomingCrowRate = upcomingRound <= 2 ? 1 : 1 + Math.max(0, upcomingRound - 2) * 0.10;
       var upcomingCrowText = upcomingRound === 2 ? '乌鸦全关' : ('乌鸦速度×' + upcomingCrowRate.toFixed(2));
-      ctx.fillText('长度×' + (1 + Math.max(0, upcomingRound - 1) * 0.5).toFixed(1) + ' · 物理×' + upcomingPhysicsRate.toFixed(2) + ' · ' + upcomingCrowText, VIEW_W / 2, 746);
+      // [v318] 长度倍率 3 倍封顶（1.0/1.5/2.0/2.5/3.0），与 core roundLengthMultiplierFor 同口径
+      ctx.fillText('长度×' + Math.min(3, 1 + Math.max(0, upcomingRound - 1) * 0.5).toFixed(1) + ' · 物理×' + upcomingPhysicsRate.toFixed(2) + ' · ' + upcomingCrowText, VIEW_W / 2, 746);
     } else if (cfg.finishState.tallyComplete) {
       var replay = { x: VIEW_W / 2 - 92, y: 690, w: 154, h: 88, r: 77 };
       var next = { x: VIEW_W / 2 + 92, y: 690, w: 154, h: 88, r: 77 };
@@ -7804,7 +8846,7 @@ function createRenderer(ctx, canvas) {
       ctx.fillText('REPLAY', replay.x, replay.y + 78);
       ctx.fillText(nextView.locked ? 'LOCKED' : 'NEXT LEVEL', next.x, next.y + 78);
 
-      roundRect(ctx, 62, 786, VIEW_W - 124, 76, 16);
+      roundRect(ctx, 62, 786, VIEW_W - 124, 64, 16);
       ctx.fillStyle = nextView.locked ? 'rgba(255,216,95,.10)' : 'rgba(110,240,167,.10)';
       ctx.fill();
       ctx.strokeStyle = nextView.locked ? 'rgba(255,216,95,.36)' : 'rgba(110,240,167,.32)';
@@ -7814,27 +8856,51 @@ function createRenderer(ctx, canvas) {
       if (nextView.locked) {
         ctx.fillStyle = 'rgba(255,255,255,.88)';
         ctx.font = 'bold 16px ' + UI_FONT;
-        ctx.fillText('第' + nextView.formalNumber + '关 ' + nextView.title, VIEW_W / 2, 812);
+        ctx.fillText('第' + nextView.formalNumber + '关 ' + nextView.title, VIEW_W / 2, 809);
         ctx.fillStyle = '#ffd85f';
         ctx.font = 'bold 23px ' + UI_FONT;
-        ctx.fillText('尚需 ' + nextView.remaining + ' 分解锁', VIEW_W / 2, 843);
+        ctx.fillText('尚需 ' + nextView.remaining + ' 分解锁', VIEW_W / 2, 835);
       } else {
         ctx.fillStyle = '#6ef0a7';
         ctx.font = 'bold 19px ' + UI_FONT;
-        ctx.fillText('第' + nextView.formalNumber + '关 ' + nextView.title + ' 已解锁', VIEW_W / 2, 817);
+        ctx.fillText('第' + nextView.formalNumber + '关 ' + nextView.title + ' 已解锁', VIEW_W / 2, 812);
         ctx.fillStyle = 'rgba(255,255,255,.68)';
         ctx.font = '13px ' + UI_FONT;
-        ctx.fillText('点击屏幕任意位置进入下一关', VIEW_W / 2, 843);
+        ctx.fillText('点击三角形「下一关」按钮进入下一关', VIEW_W / 2, 836);
       }
 
-      ctx.fillStyle = 'rgba(255,255,255,.38)';
-      ctx.font = '11px ' + UI_FONT;
-      ctx.fillText(nextView.locked ? '点击后选择已解锁关卡继续' : '左侧“再玩一次”按钮除外', VIEW_W / 2, 884);
+      // [v225] 计分板最下方「保存进度」：与暂停面板那个保存是同一套动作（本地落盘 + 云端备份），
+      //   但不做「再点一次回首页」—— [v254] 只有三角形「下一关」按钮负责进下一关，这里只负责备份。
+      //   [v230] 页面只说玩家语言：未点=「保存进度」→ 保存中=「保存中…」→ 成功=「已保存」/ 失败=「没存好，点此重试」。
+      var tallySaveBox = { x: 62, y: 858, w: VIEW_W - 124, h: 48 };
+      hotspots.tallySave = { x: VIEW_W / 2, y: tallySaveBox.y + tallySaveBox.h / 2, w: tallySaveBox.w, h: tallySaveBox.h };
+      var tallySaving = !!cfg.tallySaveBusy;
+      var tallyDone = !tallySaving && !!cfg.tallySaveDone;
+      var tallyFailed = !tallySaving && !tallyDone && !!cfg.tallySaveFailed;
+      roundRect(ctx, tallySaveBox.x, tallySaveBox.y, tallySaveBox.w, tallySaveBox.h, 14);
+      ctx.fillStyle = tallyDone ? 'rgba(110,240,167,.18)' : (tallyFailed ? 'rgba(255,138,110,.16)' : 'rgba(255,216,95,.13)');
+      ctx.fill();
+      ctx.strokeStyle = tallyDone ? 'rgba(110,240,167,.90)' : (tallyFailed ? 'rgba(255,138,110,.90)' : 'rgba(255,216,95,.80)');
+      ctx.lineWidth = 2;
+      ctx.stroke();
+      var tallySaveLabel = '保存进度';
+      if (tallySaving) {
+        var tallyDots = '', tallyN = Math.floor(Date.now() / 320) % 4;
+        for (var tdi = 0; tdi < tallyN; tdi++) tallyDots += '.';
+        tallySaveLabel = '保存中' + tallyDots;
+      } else if (tallyDone) tallySaveLabel = '已保存 · 回到首页';   // [v304] 保存完成后就地变成回首页出口
+      else if (tallyFailed) tallySaveLabel = '没存好，点此重试';
+      ctx.textAlign = 'center'; ctx.fillStyle = tallyDone ? '#b6ffcf' : (tallyFailed ? '#ffc0ac' : '#ffe690'); ctx.font = 'bold 18px ' + UI_FONT;
+      ctx.fillText(tallySaveLabel, VIEW_W / 2, tallySaveBox.y + tallySaveBox.h / 2 + 6);
+
+      // [v338 用户 2026-12-14] 结算页不再提供「看广告 +1 命」——看广告补命只属于死亡复活场景，
+      //   过关计分板不放广告入口。v326 的细按钮已整体撤除，热区恒为空防止残留误触。
+      hotspots.tallyAdHeart = null;
     } else {
       ctx.fillStyle = 'rgba(255,255,255,.64)';
       ctx.font = '13px ' + UI_FONT;
       ctx.textAlign = 'center';
-      ctx.fillText('图标出现后依序显示分数 · 点击可跳过', VIEW_W / 2, 704);
+      ctx.fillText('点击三角形「下一关」按钮进入下一关', VIEW_W / 2, 704);
       ctx.fillStyle = 'rgba(255,255,255,.38)';
       ctx.font = '10px ' + UI_FONT;
       ctx.fillText('ICON FIRST · SCORE NEXT', VIEW_W / 2, 724);
@@ -7926,24 +8992,56 @@ function createRenderer(ctx, canvas) {
     hotspots.leaderboardTotalTab = { x: px(tabCells.total.cx), y: py(tabCells.total.cy), w: 330 * sx, h: 112 * sy };
     hotspots.leaderboardPersonalTab = { x: px(tabCells.personal.cx), y: py(tabCells.personal.cy), w: 310 * sx, h: 112 * sy };
 
+    // [v197] 查询中：点击当帧立刻出字，点点点随帧循环（每 1/3 秒增一个，1~3 循环），
+    //   后台异步拉云端榜，二者完全解耦。此分支不画榜单行，避免半旧半新数据闪现。
+    //   注意：关闭按钮 / tab / 列表热点在上面已登记完成，等待期间仍可正常点击与退出。
+    // [v292 用户] 查询提速体感：本地已有榜单数据时不再整块转圈遮榜——先用本地数据渲染
+    //   （右上角一行小字「云端更新中…」），云端返回后自动刷新；只有本地完全没数据才出「查询中」。
+    var hasLbCacheRows = ((cfg.leaderboard || []).length > 0) ||
+      !!(cfg.globalLeaderboardView && cfg.globalLeaderboardView.top100 && cfg.globalLeaderboardView.top100.length);
+    if (cfg.leaderboardLoading && !hasLbCacheRows) {
+      roundRect(ctx, px(119), py(272), px(927) - px(119), py(1340) - py(272), 18 * sx);
+      ctx.fillStyle = '#f7e6c4'; ctx.fill();
+      ctx.strokeStyle = '#8a5a2b'; ctx.lineWidth = Math.max(2, 3 * sx); ctx.stroke();
+      var dotPhase = Math.floor((typeof frameNowSec === 'number' ? frameNowSec : Date.now() / 1000) * 3) % 4;
+      var loadingDots = '';
+      for (var di = 0; di < dotPhase; di++) loadingDots += '.';
+      ctx.textAlign = 'center'; ctx.textBaseline = 'middle';
+      ctx.fillStyle = '#4a280f';
+      ctx.font = 'bold ' + Math.round(52 * sx) + 'px ' + UI_FONT;
+      ctx.fillText('排行榜查询中' + loadingDots, px(523), py(790));
+      ctx.font = 'bold ' + Math.round(26 * sx) + 'px ' + UI_FONT;
+      ctx.fillStyle = 'rgba(90,58,26,.72)';
+      ctx.fillText('正在获取最新战绩，请稍候…', px(523), py(860));
+      ctx.restore();
+      return;
+    }
+    if (cfg.leaderboardLoading) {
+      ctx.textAlign = 'right'; ctx.textBaseline = 'middle';
+      ctx.fillStyle = 'rgba(90,58,26,.6)'; ctx.font = Math.round(22 * sx) + 'px ' + UI_FONT;
+      ctx.fillText('云端更新中…', px(920), py(312));
+    }
+
     var top10 = (cfg.globalLeaderboardView && cfg.globalLeaderboardView.top10) ? cfg.globalLeaderboardView.top10 : ((cfg.leaderboard || []).slice(0, slotCount));
     var beatPercent = cfg.globalLeaderboardView ? Math.max(0, Math.min(100, Math.round(Number(cfg.globalLeaderboardView.beatPercent) || 0))) : 0;
     var myScore = cfg.globalLeaderboardView ? Math.max(0, Math.round(Number(cfg.globalLeaderboardView.myScore) || 0)) : Math.max(0, Math.round(Number(currentProfile && currentProfile.score) || 0));
-    var myRank = cfg.globalLeaderboardView ? Math.max(1, Math.round(Number(cfg.globalLeaderboardView.myRank) || 1)) : 1;
+    // [v242] hasSelf=false：本机没有上榜成绩，整块「我的战绩」改显示尚未上榜
+    var hasSelf = cfg.globalLeaderboardView ? !!cfg.globalLeaderboardView.hasSelf : true;
+    var myRank = cfg.globalLeaderboardView ? Math.max(0, Math.round(Number(cfg.globalLeaderboardView.myRank) || 0)) : (hasSelf ? 1 : 0);
     var totalPlayers = cfg.globalLeaderboardView ? Math.max(1, Math.round(Number(cfg.globalLeaderboardView.totalPlayers) || 1)) : Math.max(1, top10.length);
 
     // 主体内容区：行槽中心按底图实测（第 1 行高亮条约 y 328，行距 ~105）
     var rowCenters = [330, 435, 540, 646, 752, 858, 963, 1067, 1172, 1276];
       if (activeTab === 'total') {
-      // 总榜单：前 200 名，支持下滑滚动。静止时直接画进底图烙印的 10 个槽位；
-      // 一旦滚动，铺奶油画板盖住底图槽位，50 行裁剪滚动绘制。
-      var rows50 = (cfg.globalLeaderboardView && cfg.globalLeaderboardView.top200 && cfg.globalLeaderboardView.top200.length)
-        ? cfg.globalLeaderboardView.top200
+      // [v250] 总榜单：前 100 名，支持下滑滚动。静止时直接画进底图烙印的 10 个槽位；
+      // 一旦滚动，铺奶油画板盖住底图槽位，100 行裁剪滚动绘制。
+      var rows100 = (cfg.globalLeaderboardView && cfg.globalLeaderboardView.top100 && cfg.globalLeaderboardView.top100.length)
+        ? cfg.globalLeaderboardView.top100
         : (top10.length ? top10 : (cfg.leaderboard || []).slice(0, slotCount));
       var listTop = py(272), listBottom = py(1340);
       var rowSpacing = 52.5; // 105 设计px × sy(0.5)
       var extraRows = cfg.leaderboardNotOnList ? 1 : 0; // 未上榜时末尾多一行提示文字
-      var maxScroll = Math.max(0, (rows50.length + extraRows) * rowSpacing - (listBottom - listTop));
+      var maxScroll = Math.max(0, (rows100.length + extraRows) * rowSpacing - (listBottom - listTop));
       var scrollY = clamp(Number(cfg.leaderboardScrollY) || 0, 0, maxScroll);
       function drawTotalRow(entry, cy, showRank, rankNo) {
         var isCurrent = !!entry.isCurrent || (!!entry.playerId && entry.playerId === currentProfile.playerId);
@@ -7954,56 +9052,74 @@ function createRenderer(ctx, canvas) {
         if (showRank) {
           var badgeColor = rankNo === 1 ? '#f6b93b' : (rankNo === 2 ? '#c8cdd4' : (rankNo === 3 ? '#d9a066' : 'rgba(122,84,44,.22)'));
           ctx.fillStyle = badgeColor;
-          ctx.beginPath(); ctx.arc(px(215), cy, 21 * sx, 0, Math.PI * 2); ctx.fill();
+          // [v251] 徽章半径 21→32（1.5倍），配套名次数字放大，避免名次溢出圆圈
+          ctx.beginPath(); ctx.arc(px(215), cy, 32 * sx, 0, Math.PI * 2); ctx.fill();
           ctx.textAlign = 'center'; ctx.textBaseline = 'middle';
           ctx.fillStyle = rankNo <= 3 ? '#ffffff' : '#6b4a26';
-          ctx.font = 'bold ' + Math.round(24 * sx) + 'px ' + UI_NUM;
+          ctx.font = 'bold ' + Math.round(36 * sx) + 'px ' + UI_NUM;
           ctx.fillText(String(rankNo), px(215), cy + 1 * sy);
         }
         drawPlayerAvatar(entry.avatarUrl, entry.nickName, px(326), cy, 30 * sx, isCurrent);
         var displayName = String(entry.nickName || '微信玩家');
         if (displayName.length > 9) displayName = displayName.slice(0, 8) + '…';
+        var nameText = displayName + (isCurrent ? '（我）' : '');
         ctx.textAlign = 'left'; ctx.textBaseline = 'middle'; ctx.fillStyle = '#2d1b0d';
-        ctx.font = 'bold ' + Math.round(25 * sx) + 'px ' + UI_FONT;
-        ctx.fillText(displayName + (isCurrent ? '（我）' : ''), px(390), cy);
-        ctx.textAlign = 'center'; ctx.fillStyle = '#4a210b'; ctx.font = 'bold ' + Math.round(29 * sx) + 'px ' + UI_NUM;
-        ctx.fillText(String(Math.max(0, Number(entry.score) || 0)), px(800), cy + 2 * sy);
+        ctx.font = 'bold ' + Math.round(30 * sx) + 'px ' + UI_FONT;
+        // [v251] 字号放大后动态测宽：名字超宽就逐字截断，绝不压到右侧分数木牌
+        var nameMaxW = (712 - 390) * sx;
+        while (nameText.length > 1 && ctx.measureText(nameText).width > nameMaxW) {
+          var nameCore = nameText.replace(/…$/, '');
+          nameText = nameCore.slice(0, nameCore.length - 1) + '…';
+        }
+        ctx.fillText(nameText, px(390), cy);
+        // [v254] 分数必须整个落在底图木牌里：木牌实测 x=757~893（中心 825），原 px(800) 偏左 25px；
+        //   5 位数在 44px 下比木牌还宽，左端压进凹口。改为对齐木牌中心 + 逐档缩到安全宽度内。
+        var scoreText = String(Math.max(0, Number(entry.score) || 0));
+        var scoreFontPx = 44;
+        ctx.textAlign = 'center'; ctx.fillStyle = '#4a210b';
+        ctx.font = 'bold ' + Math.round(44 * sx) + 'px ' + UI_NUM;
+        var scoreMaxW = 128 * sx;   // 木牌宽 136px，两端描边/凹口留 8px 余量
+        while (scoreFontPx > 28 && ctx.measureText(scoreText).width > scoreMaxW) {
+          scoreFontPx -= 2;
+          ctx.font = 'bold ' + Math.round(scoreFontPx * sx) + 'px ' + UI_NUM;
+        }
+        ctx.fillText(scoreText, px(825), cy + 2 * sy);
       }
       if (scrollY <= 0.5) {
         for (var i = 0; i < slotCount; i++) {
-          var entry = rows50[i];
+          var entry = rows100[i];
           if (!entry) break;
           drawTotalRow(entry, py(rowCenters[i]));
         }
-        if (rows50.length > slotCount && !cfg.leaderboardNotOnList) {
+        if (rows100.length > slotCount && !cfg.leaderboardNotOnList) {
           ctx.textAlign = 'center'; ctx.textBaseline = 'middle';
           ctx.fillStyle = 'rgba(90,58,26,.62)';
-          ctx.font = 'bold ' + Math.round(19 * sx) + 'px ' + UI_FONT;
-          ctx.fillText('↓ 下滑查看前 ' + Math.min(200, rows50.length) + ' 名', px(523), py(1318));
+          ctx.font = 'bold ' + Math.round(29 * sx) + 'px ' + UI_FONT;
+          ctx.fillText('↓ 下滑查看前 ' + Math.min(100, rows100.length) + ' 名', px(523), py(1318));
         }
       } else {
-        // 滚动态：奶油画板盖住底图槽位 + 裁剪滚动绘制 50 行
+        // 滚动态：奶油画板盖住底图槽位 + 裁剪滚动绘制 100 行
         var plateX = px(119), plateW = px(927) - plateX;
         roundRect(ctx, plateX, listTop, plateW, listBottom - listTop, 18 * sx);
         ctx.fillStyle = '#f7e6c4'; ctx.fill();
         ctx.strokeStyle = '#8a5a2b'; ctx.lineWidth = Math.max(2, 3 * sx); ctx.stroke();
         ctx.save();
         ctx.beginPath(); ctx.rect(plateX, listTop, plateW, listBottom - listTop); ctx.clip();
-        for (var r = 0; r < rows50.length; r++) {
+        for (var r = 0; r < rows100.length; r++) {
           var rowCy = listTop + 29 + r * rowSpacing - scrollY; // 首行中心 29 视图px，与静止态 py(330) 对齐
           if (rowCy < listTop - 50 || rowCy > listBottom + 50) continue;
-          drawTotalRow(rows50[r], rowCy, true, r + 1);
+          drawTotalRow(rows100[r], rowCy, true, r + 1);
         }
-        // 未上榜：最后一页（第 50 名之后）显示提示
+        // 未上榜：最后一页（第 100 名之后）显示提示
         if (cfg.leaderboardNotOnList) {
-          var tipCy = listTop + 29 + rows50.length * rowSpacing - scrollY;
+          var tipCy = listTop + 29 + rows100.length * rowSpacing - scrollY;
           if (tipCy > listTop - 50 && tipCy < listBottom + 50) {
             ctx.textAlign = 'center'; ctx.textBaseline = 'middle';
             ctx.fillStyle = '#8a5a2b';
-            ctx.font = 'bold ' + Math.round(30 * sx) + 'px ' + UI_FONT;
+            ctx.font = 'bold ' + Math.round(45 * sx) + 'px ' + UI_FONT;
             ctx.fillText('你还没有上榜噢', px(523), tipCy);
             ctx.fillStyle = 'rgba(122,84,44,.75)';
-            ctx.font = 'bold ' + Math.round(20 * sx) + 'px ' + UI_FONT;
+            ctx.font = 'bold ' + Math.round(30 * sx) + 'px ' + UI_FONT;
             ctx.fillText('再吃几个圈就能上榜啦', px(523), tipCy + 40 * sy);
           }
         }
@@ -8030,36 +9146,61 @@ function createRenderer(ctx, canvas) {
         ctx.closePath(); ctx.fill();
         ctx.strokeStyle = '#a86907'; ctx.lineWidth = 2; ctx.stroke();
         ctx.textAlign = 'center'; ctx.textBaseline = 'middle';
-        ctx.fillStyle = '#7a3a04'; ctx.font = 'bold ' + Math.round(20 * sx) + 'px ' + UI_FONT;
+        ctx.fillStyle = '#7a3a04'; ctx.font = 'bold ' + Math.round(30 * sx) + 'px ' + UI_FONT;
         ctx.fillText('TOP ' + myRank, cx, py(471));
       }
+      // [v242] 未上榜：本机没有有效成绩，不显示 0% / 第 N 名，换成一句实话
+      if (!hasSelf) {
+        ctx.textAlign = 'center'; ctx.textBaseline = 'middle';
+        ctx.fillStyle = '#4a280f';
+        ctx.font = 'bold ' + Math.round(45 * sx) + 'px ' + UI_FONT;
+        ctx.fillText('本机还没有上榜成绩', cx, py(588));
+        ctx.fillStyle = '#8c633e';
+        ctx.font = 'bold ' + Math.round(30 * sx) + 'px ' + UI_FONT;
+        ctx.fillText('先吃一局，成绩就会出现在榜上', cx, py(716));
+        ctx.fillStyle = '#73512f'; ctx.font = 'bold ' + Math.round(33 * sx) + 'px ' + UI_FONT;
+        ctx.fillText('你的总分数', cx, py(952));
+        ctx.fillStyle = '#2d1b0d';
+        ctx.font = 'bold ' + Math.round(72 * sx) + 'px ' + UI_NUM;
+        ctx.fillText('0', cx, py(1022));
+        hotspots.leaderboardList = { x: 0, y: 0, w: 0, h: 0 };
+      } else {
       // 大字「你已击败 XX% 的美食家」
       ctx.textAlign = 'center'; ctx.textBaseline = 'middle';
       ctx.fillStyle = '#4a280f';
-      ctx.font = 'bold ' + Math.round(30 * sx) + 'px ' + UI_FONT;
+      ctx.font = 'bold ' + Math.round(45 * sx) + 'px ' + UI_FONT;
       ctx.fillText('你已击败', cx, py(588));
-      // 百分数：超大号高亮
+      // 百分数：超大号高亮 [v251] 92→138（1.5倍）；[v251b] 百分号改用常规黑体单独绘制（原艺术数字字体的 % 像两个圈，看不懂）
       ctx.fillStyle = '#d72a18';
-      ctx.font = 'bold ' + Math.round(92 * sx) + 'px ' + UI_NUM;
       ctx.strokeStyle = 'rgba(74,40,15,.4)'; ctx.lineWidth = Math.max(2, 3 * sx);
-      ctx.strokeText(beatPercent + '%', cx, py(716));
-      ctx.fillText(beatPercent + '%', cx, py(716));
+      var pctNum = String(beatPercent);
+      ctx.font = 'bold ' + Math.round(138 * sx) + 'px ' + UI_NUM;
+      var pctNumW = ctx.measureText(pctNum).width;
+      ctx.font = 'bold ' + Math.round(96 * sx) + 'px ' + UI_FONT;
+      var pctSignW = ctx.measureText('%').width;
+      var pctStartX = cx - (pctNumW + pctSignW) * 0.5;
+      ctx.textAlign = 'left';
+      ctx.font = 'bold ' + Math.round(138 * sx) + 'px ' + UI_NUM;
+      ctx.strokeText(pctNum, pctStartX, py(716)); ctx.fillText(pctNum, pctStartX, py(716));
+      ctx.font = 'bold ' + Math.round(96 * sx) + 'px ' + UI_FONT;
+      ctx.strokeText('%', pctStartX + pctNumW, py(716)); ctx.fillText('%', pctStartX + pctNumW, py(716));
+      ctx.textAlign = 'center';
       // 「美食家」后缀
       ctx.fillStyle = '#4a280f';
-      ctx.font = 'bold ' + Math.round(34 * sx) + 'px ' + UI_FONT;
+      ctx.font = 'bold ' + Math.round(51 * sx) + 'px ' + UI_FONT;
       ctx.fillText('的美食家', cx, py(830));
       // 当前累计总分行
-      ctx.fillStyle = '#73512f'; ctx.font = 'bold ' + Math.round(22 * sx) + 'px ' + UI_FONT;
+      ctx.fillStyle = '#73512f'; ctx.font = 'bold ' + Math.round(33 * sx) + 'px ' + UI_FONT;
       ctx.fillText('你的总分数', cx, py(952));
       ctx.fillStyle = '#2d1b0d';
-      ctx.font = 'bold ' + Math.round(48 * sx) + 'px ' + UI_NUM;
+      ctx.font = 'bold ' + Math.round(72 * sx) + 'px ' + UI_NUM;
       ctx.fillText(String(myScore), cx, py(1022));
       // 排名副标：基于全部玩家
-      ctx.fillStyle = '#73512f'; ctx.font = 'bold ' + Math.round(19 * sx) + 'px ' + UI_FONT;
+      ctx.fillStyle = '#73512f'; ctx.font = 'bold ' + Math.round(29 * sx) + 'px ' + UI_FONT;
       var rankText = isTop3 ? ('你目前排在第 ' + myRank + ' 名') : ('全部 ' + totalPlayers + ' 位美食家中排在第 ' + myRank + ' 名');
       ctx.fillText(rankText, cx, py(1108));
       // 鼓励文案（按击败率分段）
-      ctx.fillStyle = '#8c633e'; ctx.font = 'bold ' + Math.round(18 * sx) + 'px ' + UI_FONT;
+      ctx.fillStyle = '#8c633e'; ctx.font = 'bold ' + Math.round(27 * sx) + 'px ' + UI_FONT;
       var cheer;
       if (beatPercent >= 90) cheer = '你已超越绝大多数美食家！';
       else if (beatPercent >= 60) cheer = '继续吃，美食家！';
@@ -8068,6 +9209,7 @@ function createRenderer(ctx, canvas) {
       ctx.fillText(cheer, cx, py(1160));
       // 个人榜不启用列表滚动
       hotspots.leaderboardList = { x: 0, y: 0, w: 0, h: 0 };
+      }
     }
 
     // 底部“排行榜每5分钟更新一次”与“返回”按钮均已烙印在底图中；

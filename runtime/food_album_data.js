@@ -26,7 +26,7 @@ var CITIES = [
   },
   {
     name: '广州', en: 'GUANGZHOU', slug: 'guangzhou', theme: 'guangzhou',
-    note: '西关街巷的老广味道',
+    note: '日常但不平常的老广味道',
     foods: ['gz_claypot_rice', 'gz_boat_congee', 'gz_chicken_biscuit', 'gz_beef_offal', 'gz_rice_noodle_roll', 'gz_herbal_tea']
   },
   {
@@ -55,12 +55,12 @@ var CITIES = [
     foods: ['newyork_pizza', 'newyork_hotdog', 'newyork_cheesecake']
   },
   {
-    name: '墨西哥城', en: 'MEXICO CITY', slug: 'mexicocity', theme: 'mexico',
+    name: '墨西哥', en: 'MEXICO', slug: 'mexicocity', theme: 'mexico',
     note: '烈日下的拉美风味',
     foods: ['mexico_taco', 'mexico_churro', 'mexico_tamale']
   },
   {
-    name: '台北夜市', en: 'TAIPEI NIGHT', slug: 'taipeinight', theme: 'taipei_night',
+    name: '台北', en: 'TAIPEI', slug: 'taipeinight', theme: 'taipei_night',
     note: '夜市灯下的台湾小吃',
     foods: ['bubble_tea', 'gua_bao', 'pineapple_cake', 'taipei_stinky_tofu', 'lurou_fan', 'taipei_pig_blood_cake']
   }
@@ -134,7 +134,7 @@ var FOODS = {
   mexico_churro:    { label: '吉拿棒', box: [28,8,76,112], image: 'res_core/foods/mexico_churro.png', desc: ['源自西班牙的油炸面点', '外酥内软裹肉桂糖', '蘸热巧克力最经典'] },
   mexico_tamale:    { label: '墨西哥粽', box: [4,16,112,92], image: 'res_core/foods/mexico_tamale.png', desc: ['玛雅阿兹特克节庆食物', '玉米叶包面与肉馅', '软糯带辣玉米香浓'] },
 
-  // —— 台北夜市 ——
+  // —— 台北 ——
   taipei_stinky_tofu:{ label: '臭豆腐', box: [8,20,100,84], image: 'res_core/foods/taipei_stinky_tofu.png', desc: ['台湾夜市名物', '发酵豆腐下油锅', '外酥内嫩配泡菜'] },
   taipei_pig_blood_cake:{ label: '猪血糕', box: [12,20,104,96], image: 'res_core/foods/taipei_pig_blood_cake.png', desc: ['糯米与猪血混合制作的蒸糕', '外皮撒满香菜和花生粉', '令人难忘的古早味'] }
 };

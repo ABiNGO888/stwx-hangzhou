@@ -3,7 +3,7 @@
 // 本项目不包含充值、商品、珍珠购买或任何内购逻辑。
 module.exports = {
   rewardedVideoAdUnitId: '',
-  devGrantRewardedAd: true,
+  devGrantRewardedAd: false,   // 禁止跳过广告直接发番薯；任何环境都必须看完广告才结算
   dailyFreePlays: 3,
   livesPerPlay: 3,
   recoveryMinutes: 30

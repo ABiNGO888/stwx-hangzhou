@@ -996,28 +996,9 @@ async function adminAuditPotato() {
   return { ok: true, count: docs.length, docs: docs };
 }
 
-async function adminPurgePotato(event) {
-  await ensurePotatoCollection();
-  var threshold = Math.max(10, Math.min(5000, Number(event && event.threshold) || 50));
-  var res = await db.collection(POTATO_COLLECTION).where({ potatoBank: _.gte(threshold) }).limit(100).get();
-  var cleared = [];
-  for (var i = 0; i < (res.data || []).length; i++) {
-    var doc = res.data[i];
-    var oldBank = Math.max(0, doc.potatoBank | 0);
-    var newLog = [{ kind: 'admin_reset', delta: -oldBank, after: 0, at: new Date().toISOString() }]
-      .concat(doc.grantLog || []).slice(0, 50);
-    await db.collection(POTATO_COLLECTION).doc(doc._id).update({
-      data: {
-        potatoBank: 0, totalEarned: 0,
-        loginStreak: 0, lastLoginDay: '', streak7Day: '',
-        tasks: {}, grantLog: newLog, updatedAt: Date.now()
-      }
-    });
-    cleared.push({ id: doc._id, cleared: oldBank });
-  }
-  return { ok: true, threshold: threshold, clearedCount: cleared.length, cleared: cleared };
-}
-
+// [v227 · P0] 原 adminPurgePotato（按阈值批量把 potatoBank 清零）已永久删除。
+//   它依赖代码里硬编码的 ADMIN_KEY，等于留了一个「一条请求清空所有高余额玩家」的开关，
+//   与「版本更新绝不可改动云端番薯数字」直接冲突。只保留只读的 adminAuditPotato。
 // ---------- 入口 ----------
 
 exports.main = async (event, context) => {
@@ -1026,10 +1007,11 @@ exports.main = async (event, context) => {
     var wxContext = cloud.getWXContext();
     var openid = wxContext && wxContext.OPENID ? wxContext.OPENID : '';
     try {
-      if (event.action === 'admin_audit' || event.action === 'admin_purge_potato') {
+      if (event.action === 'admin_audit') {
         if (String(event.key || '') !== ADMIN_KEY) return { ok: false, error: 'BAD_KEY' };
-        return event.action === 'admin_audit' ? await adminAuditPotato() : await adminPurgePotato(event);
+        return await adminAuditPotato();   // [v227 · P0] 只读审计；批量清零通道已删除
       }
+      if (event.action === 'admin_purge_potato') return { ok: false, error: 'PURGE_DISABLED' };
       if (event.action === 'report') return await handleReport(event, openid);
       if (event.action === 'validate_kiosk') {
         if (!openid) return { ok: false, error: 'NO_OPENID' };   // 只允许真实小游戏上下文校验
@@ -1111,13 +1093,12 @@ exports.main = async (event, context) => {
           return { statusCode: 200, headers: jsonHeaders, body: JSON.stringify(c) };
         }
         // 管理通道（密钥保护）：网页侧 AGENT 远程审计/清污番薯台账
-        if (body.action === 'admin_audit' || body.action === 'admin_purge_potato') {
-          if (String(body.key || '') !== ADMIN_KEY) {
-            return { statusCode: 403, headers: jsonHeaders, body: JSON.stringify({ ok: false, error: 'BAD_KEY' }) };
-          }
-          var adminResult = body.action === 'admin_audit' ? await adminAuditPotato() : await adminPurgePotato(body);
-          return { statusCode: 200, headers: jsonHeaders, body: JSON.stringify(adminResult) };
+        if (body.action === 'admin_audit') {
+          if (String(body.key || '') !== ADMIN_KEY) return { ok: false, error: 'BAD_KEY' };
+          var adminResult = await adminAuditPotato();
+          return { statusCode: 200, headers: { 'content-type': 'application/json' }, body: JSON.stringify(adminResult) };
         }
+        if (body.action === 'admin_purge_potato') return { statusCode: 200, headers: { 'content-type': 'application/json' }, body: JSON.stringify({ ok: false, error: 'PURGE_DISABLED' }) };
         // 第四阶段安全边界：validate_kiosk / confirm_start / kiosk_resolve 只允许小游戏端云调用（可信 openid），
         // 严禁从 HTTP 网关伪造确认或解析会话
         if (body.action === 'validate_kiosk' || body.action === 'confirm_start' || body.action === 'kiosk_resolve') {

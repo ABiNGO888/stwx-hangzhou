@@ -4,3 +4,7 @@
 *.pyc
 __pycache__/
 .DS_Store
+# 来自远程 master 的通用排除项（杭州店 3.0 部署）
+*.cache
+*.swp
+Thumbs.db

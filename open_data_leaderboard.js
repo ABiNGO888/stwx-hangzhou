@@ -21,11 +21,18 @@ function ensureUid() {
   }
   return uid;
 }
+// [v239b] 与 game.js 同口径：不用 wx.getDeviceInfo（开发者工具会打印 HarmonyOS 提示
+//   并在注入层深序列化导致爆栈卡 5 秒），改用同步老接口 getSystemInfoSync 且只算一次。
+var devtoolsFlagCache = null;
 function detectDevtools() {
+  if (devtoolsFlagCache !== null) return devtoolsFlagCache;
+  var v = false;
   try {
-    var info = wx.getDeviceInfo ? wx.getDeviceInfo() : (wx.getSystemInfoSync ? wx.getSystemInfoSync() : {});
-    return String((info && info.platform) || '').toLowerCase() === 'devtools';
-  } catch (e) { return false; }
+    var info = wx.getSystemInfoSync ? wx.getSystemInfoSync() : null;
+    v = String((info && info.platform) || '').toLowerCase() === 'devtools';
+  } catch (eDetectDevtools) { v = false; }
+  devtoolsFlagCache = v;
+  return v;
 }
 function makeTestRows() {
   var names = ['阿蜥本尊','珍珠猎人','水都飞侠','沙漠旅人','舌尖高手','弹簧骑士','天空漫游者','夜市冠军'];
@@ -91,12 +98,12 @@ function submitHighestScore(score) {
   if (score > old) {
     try { wx.setStorageSync(bestKey, score); } catch (e2) {}
   }
-  if (!wx.setUserCloudStorage) {
-    post({ type: 'testScore', score: Math.max(score, old), uid: ensureUid() });
+  if (!wx.setUserCloudStorage || detectDevtools()) {
+    safeTickPost({ type: 'testScore', score: Math.max(score, old), uid: ensureUid() });
     return false;
   }
   if (score <= old) {
-    post({ type: 'testScore', score: old, uid: ensureUid() });
+    safeTickPost({ type: 'testScore', score: old, uid: ensureUid() });
     return false;
   }
   wx.setUserCloudStorage({
@@ -105,9 +112,9 @@ function submitHighestScore(score) {
       { key: 'uid', value: ensureUid() },
       { key: 'city', value: city }
     ],
-    success: function() { post({ type: 'refresh' }); },
+    success: function() { safeTickPost({ type: 'refresh' }); },
     fail: function(err) {
-      post({ type: 'testScore', score: score, uid: ensureUid() });
+      safeTickPost({ type: 'testScore', score: score, uid: ensureUid() });
       try { console.warn('[open-data] score submit failed', err && err.errMsg); } catch (ignore) {}
     }
   });
@@ -118,13 +125,15 @@ function setPlayerCity(value) {
   try { wx.setStorageSync(cityKey, city); } catch (e) {}
   var best = 0;
   try { best = Math.max(0, Number(wx.getStorageSync(bestKey)) || 0); } catch (e2) {}
+  var selfMsg = { type: 'setSelf', uid: uid, city: city };
+  if (!wx.setUserCloudStorage || detectDevtools()) { safeTickPost(selfMsg); return; }
   if (wx.setUserCloudStorage) wx.setUserCloudStorage({
     KVDataList: [
       { key: 'score', value: String(best) },
       { key: 'uid', value: ensureUid() },
       { key: 'city', value: city }
     ],
-    success: function() { post({ type: 'setSelf', uid: uid, city: city }); }
+    success: function() { safeTickPost(selfMsg); }
   });
 }
 function setTestMode(enabled, rows) {
@@ -136,6 +145,18 @@ function setTestMode(enabled, rows) {
 function post(message) {
   if (!context || !context.postMessage) return;
   try { context.postMessage(message || {}); } catch (e) {}
+}
+// [v239] 微信 API 回调（success/fail）里一律不要同步 postMessage：
+//   宿主会在回调结束后再套一层 afterCallback→forEach 分发，一旦异常被上报器接走，
+//   开发者工具的 shouldIgnoreError→Array.some 会递归爆栈，主线程停 5 秒左右
+//   （现场 `[jank] 帧间隔 5242ms scene=unlock_gate`，同屏 upd=0ms/draw=1ms）。
+//   延后一个 tick 投递，回调立即返回。
+function safeTickPost(message) {
+  try {
+    setTimeout(function () { try { post(message); } catch (ignoreTickPost) {} }, 0);
+  } catch (ignoreSetTimeout) {
+    try { post(message); } catch (ignoreTickPost2) {}
+  }
 }
 function isAvailable() { return !!(context && context.canvas); }
 function getCanvas() {

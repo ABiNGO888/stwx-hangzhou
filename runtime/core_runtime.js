@@ -5,6 +5,7 @@ var portalEffect = require('./portal_effect');
 var portalEffectConfig = require('./portal_effect_config');
 var lunarTable = require('./lunar_table'); // 预生成农历查表，避小游戏 JSCore 无 Intl chinese calendar
 var foodAlbumData = require('./food_album_data'); // [v115] 24节气图鉴下滑·像素美食相册数据
+var cityAlbumData = require('./city_album_data'); // [v257] 图鉴第2页·城市相册（横版网格+拍立得大相片）+ 节气两句介绍
 
 module.exports = {
   startGame: function (config) {
@@ -29,6 +30,10 @@ module.exports = {
     var loadingAnimationHasStarted = config.loadingAnimationHasStarted === true && loadingAnimationStartMs > 0;
     var skipLoadingPage = config.skipLoadingPage === true;
     var loadingCompleteKey = String(config.loadingCompleteKey || 'super_tongue_axi_v585_warmup_mainpkg_once');
+    // [v233] 一次性写盘守卫：原实现只要 completeFrameShown 为真就会进这段，
+    //   bootReviveResumePending 为真时 setScene 被跳过 → 每一帧都同步写一次 Storage，
+    //   而 *Sync 存储是同步 IPC（真机上 10~30ms/次），正好把 60 帧吃掉。
+    var loadingCompleteSaved = false;
     var preloadedWarmupAsset = config.preloadedWarmupAsset && config.preloadedWarmupAsset.image ? config.preloadedWarmupAsset : null;
     var performanceTier = String(config.performanceTier || (config.lowDevice === true ? 'low' : 'high'));
     if (performanceTier !== 'low' && performanceTier !== 'balanced' && performanceTier !== 'high') performanceTier = 'high';
@@ -70,6 +75,35 @@ module.exports = {
     // 生效范围：皮肤只 classic；番薯从 0 起、每日登录本地 +2；今日次数 = 2；全部**不写盘、不碰云端**。
     // 退出：删掉该键重新编译，立刻回到你的真实数据（真实存档全程没被改写过）。
     var DEV_FRESH_KEY = 'super_tongue_axi_dev_fresh';
+    // —————— [v248] 开发者工具测试号本机成绩一次性归零开关 ——————
+    // 只在 isDevtools 生效：storage 里的值 != token 时，启动时清一次本机 5 个分数键并写入 token，
+    // 之后重启不再清。真机玩家没有这个键、isDevtools=false，行为完全不变。
+    // 想再次归零：Console 执行 wx.removeStorageSync('super_tongue_axi_dev_score_reset') 后重启即可。
+    var DEV_SCORE_RESET_KEY = 'super_tongue_axi_dev_score_reset';
+    var DEV_SCORE_RESET_TOKEN = 'v308';   // 2026-12-14：云端 40884 归零配套，重新触发一次本机清档
+    // —————— [v316] 开发者工具「分数加一笔」测试开关 ——————
+    // 与归零开关同一套形态：storage 里的值 != token 时加一次并写入 token，之后重启不再加。
+    // 要再加一次：把 DEV_SCORE_BOOST_TOKEN 改成新值（或 Console 执行
+    //   wx.removeStorageSync('super_tongue_axi_dev_score_boost') 后重启），改金额改 DEV_SCORE_BOOST_AMOUNT。
+    // 铁律：仅 isDevtools 生效，真机恒不触发；只动本机进度与水位线，绝不写云端。
+    var DEV_SCORE_BOOST_KEY = 'super_tongue_axi_dev_score_boost';
+    var DEV_SCORE_BOOST_TOKEN = 'v316';
+    var DEV_SCORE_BOOST_AMOUNT = 40000;
+    // —————— [v318] 开发者工具「轮次地图预览」开关 ——————
+    // 设成 2/3/4/5… 后，仅开发者工具里把「关卡长度 + 分段镜像编排」按该轮计算，
+    //   不必真打通 12 关就能试 2 倍 / 2.5 倍 / 3 倍长的地图长什么样。
+    // 0 = 关闭（按真实轮次）。只影响地图几何，不动 progress.round、不动解锁门槛、
+    //   不动物理速度/乌鸦/计分 → 预览不会污染成绩与进度。真机恒不生效（isDevtools=false）。
+    // [v321] 地图几何预览档位（仅开发者工具；0 = 关闭，按真实轮次跑）
+    //   2 → ×1.5  正 + 正(半)
+    //   3 → ×2.0  正 + 反
+    //   4 → ×2.5  正 + 反 + 正(半)
+    //   5 → ×3.0  正 + 反 + 正（第6轮起同此）
+    //   只改地图长度/镜像编排，不动计分、解锁、物理速度、乌鸦难度、轮次进度。
+    // [v322] 默认关闭（0 = 走真实轮次）。上次设成 2 的时候，玩家打真实第3轮却看到
+    //   第2轮布局（×1.5、绿线后是正向半段、完全没有镜像段），误判成「镜像逻辑错了」。
+    //   要预览某一档再临时改成 2/3/4/5，验完必须改回 0，否则会掩盖真实轮次的地图。
+    var DEV_ROUND_PREVIEW = 0;
     function devFreshMode() {
       // [2026-11-15 收紧] 只认字符串 '1'，不做 String() 转换 —— 否则 storage 里塞了数字 1
       // 也会被判成沙盒（`String(1) === '1'`），而线上玩家不该有任何形态的命中。
@@ -82,11 +116,19 @@ module.exports = {
     //   保存当前整局（含 hearts 命数），回首页后点 PLAY 直接接着打，不再扣一次游戏机会。
     var PAUSE_RESUME_KEY = 'super_tongue_axi_v151_pause_resume_checkpoint';
     var PAUSE_RESUME_MAX_AGE_MS = 24 * 60 * 60 * 1000;
+    // [v325] 计分板「保存进度→回到首页」续玩令牌：能用保存＝这局还有命，不该回首页再扣次数。
+    //   轻量令牌（下一关序号 + runStats + 黄金技能点），比整局快照稳：不需要提前 loadStage
+    //   （提前加载会把玩家"到达"未玩过的城市，图鉴到达即亮会失真），恢复时才真正进下一关。
+    var TALLY_CONTINUE_KEY = 'super_tongue_axi_v325_tally_continue';
     var DAILY_FREE_PLAYS = Math.max(1, Math.round(Number(monetizationConfig.dailyFreePlays) || 3));
     var LIVES_PER_PLAY = Math.max(1, Math.round(Number(monetizationConfig.livesPerPlay) || 1));
     var DAILY_SHARE_REVIVES = Math.max(0, Math.round(Number(monetizationConfig.dailyShareRevives) || 1));
     // [V5.9.50] 每命番薯复活额度（HUD 三格）：每局重置，用完需看短广告。
     var REVIVE_QUOTA_PER_LIFE = Math.max(1, Math.round(Number(monetizationConfig.reviveQuotaPerLife) || 3));
+    // [v326] 每局主动复活上限（用户 2026-12-14 定案）：死亡弹窗里所有「主动复活」出口
+    //   （短广告/长广告/分享/消耗次数/番薯）合计每局 3 次；用尽后弹窗只留冷却倒计时，
+    //   冷却自动复活成功时计数清零，重新恢复 3 次。
+    var ACTIVE_REVIVES_PER_RUN = 3;
     // —— 黄金番薯奖励数值（可调）——
     var DAILY_LOGIN_REWARD = Math.max(1, Math.round(Number(monetizationConfig.dailyLoginReward) || 1));  // 每日登录基础奖励
     var STREAK7_BONUS = Math.max(0, Math.round(Number(monetizationConfig.streak7Bonus) || 5));            // 连续登录满 7 天额外奖励
@@ -176,7 +218,7 @@ module.exports = {
         //   摆荡中头与锚点方向垂直/相反（向左荡时头朝 270°，锚点在 41°），舌头从身体背面穿出；
         //   折返点还残留上次下落的 180° 朝向 → 用户反馈「方向乱」。回归经典约定：附挂时头朝支点。
         unlock: { type: 'login_days', days: 7 },   // [2026-11-15] 累计登入（可不连续）7 天解锁
-        description: '当舌头在垂直±25°内持续3秒时，不会失效坠落，而是快速收舌并产生强力向上弹射。',
+        description: '连按两下可短暂飞行2秒。舌头在垂直情况 3 秒时，会自动向上弹射。',
         accentA: '#1f2430',
         accentB: '#f4d35e',
         accentC: '#8b94a8'
@@ -186,7 +228,7 @@ module.exports = {
         name: '薯王',
         title: '黄金穿透',
         abilityType: 'golden_phase',
-        unlock: { type: 'golden_potato', cost: 25 },   // [2026-11-15] 薯王改为「消耗 25 颗黄金番薯购买解锁」（原 20）
+        unlock: { type: 'golden_potato', cost: 50 },   // [v326] 2026-12-14 用户定案 25→50（番薯经济加高价值消耗项）
         description: '使用黄金番薯飞行期间可穿过所有障碍物与乌鸦，飞行结束后恢复正常碰撞。被动能力：靠近吸引番薯。',
         accentA: '#ffbe55',
         accentB: '#ff7d3a',
@@ -203,7 +245,10 @@ module.exports = {
         name: '白娘子',
         title: '水漫金山',
         abilityType: 'flood_fountain',
-        unlock: { type: 'venue_grant' },   // [2026-10-31] 需求3「锁定所有皮肤」+ 需求7：白娘子仅杭州现场扫码解锁（venue_grant）
+        // [v326] 2026-12-14 用户定案：新增「30 颗黄金番薯购买」解锁路径。
+        //   现场扫码发放（云端 venue_grant → skinState.owned）保留兼容：已拥有者优先于 unlock 判定，
+        //   扫码到账的玩家不受影响；未到过现场的玩家可花 30 颗购买。
+        unlock: { type: 'golden_potato', cost: 30 },
         description: '每关一次「落地不死」：本该摔死的落地会被脚下升起的大喷泉接住，把她一路喷回空中，上升途中无视一切障碍。',
         accentA: '#eaf6ff',
         accentB: '#8fc9ff',
@@ -217,10 +262,10 @@ module.exports = {
         name: '小青',
         title: '超级贪吃',
         abilityType: 'greedy_tongue',
-        // [2026-11-16 用户确认] 小青解锁口径改为「蛛侠 + 蝠侠 均已解锁 + 现场曾扫码」。
-        //   现场曾扫码以云端回填/本地记录的 venueScanDone 为准（白娘子 venue_grant 只由现场扫码发放，
-        //   也可作为已扫码的旁证，但以显式标记为准）。不再是连续登录 14 天。
-        unlock: { type: 'combo_venue' },
+        // [v326] 2026-12-14 用户定案：新增「30 颗黄金番薯购买」解锁路径。
+        //   原 combo（蛛侠+蝠侠+现场曾扫码）自动解锁保留：满足条件的玩家仍免费解锁（owned 优先）。
+        //   不满足 combo 的玩家可花 30 颗购买。
+        unlock: { type: 'golden_potato', cost: 30 },
         description: '舌头按住不放时，会顺着锚点自动连吃附近的食物，由近到远一个接一个，吃到即收，长按可连续开吃。',
         accentA: '#7ce0a8',
         accentB: '#2f9e63',
@@ -229,7 +274,7 @@ module.exports = {
       }
     ];
     var RECOVERY_MS = Math.max(1, Number(monetizationConfig.recoveryMinutes) || 30) * 60 * 1000;
-    var LEADERBOARD_LIMIT = 200;   // [2026-10-31] 需求10/118：小游戏排行榜扩为前 200 名滚动
+    var LEADERBOARD_LIMIT = 100;   // [v250] 总榜上限 200→100 名（需求10/118 原为前200滚动）
     // 滚动几何与渲染端总榜单一致：行距 105 设计px × sy(0.5) = 52.5 视图px；可视区高 1068 设计px × 0.5 = 534
     var LEADERBOARD_ROW_HEIGHT = 52.5;
     var LEADERBOARD_VIEW_HEIGHT = 534;
@@ -289,11 +334,31 @@ module.exports = {
 
     var nativeDpr = sysInfo.pixelRatio || 1;
     // 540×960 的逻辑画布在手机上已经足够清晰；限制 DPR 可显著减少全屏像素填充与缩放成本。
+    // [v341 云测优化] iOS 高性能模式（渲染走 GPU）下内存限额更严（3G+ 机型安全线 1.2~1.3G）：
+    //   像素艺术风 dpr=1.0 无视觉损失，直接把画布位图/合成内存砍半，为限额留足余量。
     var dprCap = lowDevice ? 1.0 : (balancedDevice ? 1.25 : 1.5);
+    try { if (typeof GameGlobal !== 'undefined' && GameGlobal.isIOSHighPerformanceMode) dprCap = 1.0; } catch (eHpDpr) {}
     var dpr = Math.min(nativeDpr, dprCap);
     var screenW = sysInfo.windowWidth || sysInfo.screenWidth || 375;
     var screenH = sysInfo.windowHeight || sysInfo.screenHeight || 667;
-    var isDevtools = String((sysInfo && sysInfo.platform) || '').toLowerCase() === 'devtools';
+    // [v305c] 开发者工具判定放宽为多信号。新版工具在「设备模拟器」模式下 platform 可能返回
+    //   ios / android / windows / mac，只认 platform==='devtools' 会漏判 —— 漏判的代价是
+    //   所有「IDE 内跳过真云」的保护全部失效：存档照样发真云调用 → 注入层 deepSerialize 爆栈红字
+    //   + 同步阻塞 2.6~4.6 秒卡顿（2026-12-14 11:01 现场就是这个）。
+    //   真机（含 Windows 微信）不会命中下面任何一条，行为完全不变。
+    var isDevtools = (function detectDevtoolsEnv(info) {
+      try {
+        var p = String((info && info.platform) || '').toLowerCase();
+        var b = String((info && info.brand) || '').toLowerCase();
+        var m = String((info && info.model) || '').toLowerCase();
+        if (p === 'devtools' || b === 'devtools' || m === 'devtools') return true;
+        var ua = '';
+        try { if (typeof navigator !== 'undefined' && navigator && navigator.userAgent) ua = String(navigator.userAgent).toLowerCase(); } catch (eUa) {}
+        if (ua.indexOf('wechatdevtools') >= 0) return true;
+        if (ua.indexOf('devtools') >= 0) return true;
+        return false;
+      } catch (eDetect) { return false; }
+    })(sysInfo);
     var fitScale = Math.min(screenW / VIEW_W, screenH / VIEW_H);
     var offX = (screenW - VIEW_W * fitScale) / 2;
     var offY = (screenH - VIEW_H * fitScale) / 2;
@@ -328,6 +393,11 @@ module.exports = {
     };
     var NORMAL_FOOD_POINTS = 25;
     var GOLDEN_SWEET_POTATO_POINTS = 50;
+    // [v211 · 2026-12-12] 关卡内「可吃黄金番薯」的出现机制：从每关必出改为按概率出现。
+    //   [v225] 用户定案：概率固定 25%（每 4 局约有 1 局出现）。
+    //   位置全随机（x 沿地图全长），高度以「中间与中高」为主（y 越小越高，关卡统一高 960）。
+    //   只影响这一颗可吃道具的投放，不改地图数据、不碰任何云端账本/分数/解锁。
+    var GOLDEN_POTATO_SPAWN_RATE = 0.25;
     // [v5.9.22] 出框奖励（贴着屏幕顶部随机给番薯）每局最多发几颗。
     // 该奖励改成真实入账云端后，若不设上限，玩家贴顶就能每 2 秒刷一次 → 番薯通胀。
     var GOLDEN_TOPEDGE_PER_RUN_MAX = 3;
@@ -431,7 +501,21 @@ module.exports = {
     // ===== [v115] 像素美食相册：本地「吃到过」记录 + 灰度缓存 + 食物图片资产 =====
     var FOOD_EATEN_KEY = 'super_tongue_axi_v115_food_eaten';
     var foodEatenSet = null; // 缓存：kind -> true（本地累计，跨局保留）
+    // [v249] 开发者工具测试号图鉴解锁一次性清零：要重新解锁时，重新编译即归零一次。
+    //   只清本机 FOOD_EATEN_KEY，真机 isDevtools=false 恒不触发；云端 gameProgress.foodEaten 备份不碰（铁律）。
+    //   图鉴没有水位线/回填路径，清这一个键即可；再次清零：Console 执行
+    //   wx.removeStorageSync('super_tongue_axi_dev_food_reset') 后重启。
+    var DEV_FOOD_RESET_KEY = 'super_tongue_axi_dev_food_reset';
+    var DEV_FOOD_RESET_TOKEN = 'v249';
     function foodEatenLoad() {
+      try {
+        if (isDevtools && wx.getStorageSync(DEV_FOOD_RESET_KEY) !== DEV_FOOD_RESET_TOKEN) {
+          try { wx.removeStorageSync(FOOD_EATEN_KEY); } catch (eFoodResetDel) {}
+          try { wx.setStorageSync(DEV_FOOD_RESET_KEY, DEV_FOOD_RESET_TOKEN); } catch (eFoodResetMark) {}
+          foodEatenSet = null;
+          try { console.log('[dev-food-reset] 开发者工具测试号图鉴解锁已归零（仅 IDE，真机不受影响，云端未改动）'); } catch (eFoodResetLog) {}
+        }
+      } catch (eFoodReset) {}
       if (foodEatenSet) return foodEatenSet;
       var out = Object.create(null);
       try {
@@ -510,15 +594,158 @@ module.exports = {
       foodGrayCache[key] = out;
       return out;
     }
+    // ===== [v257] 城市相册（图鉴第2页）：背景图按 slug 按需加载 + 按 crop 裁切灰度 =====
+    var cityAlbumAssets = Object.create(null);
+    function cityAssetFor(slug) {
+      slug = String(slug || '');
+      if (!slug) return null;
+      if (cityAlbumAssets[slug]) { startImageAsset(cityAlbumAssets[slug], false); return cityAlbumAssets[slug]; }
+      var c = null, list = (cityAlbumData && cityAlbumData.CITY_CARDS) || [];
+      for (var i = 0; i < list.length; i++) if (list[i].slug === slug) { c = list[i]; break; }
+      var src = (c && c.bg) || ('res_scene/backgrounds/bg_' + slug + '.jpg');
+      // [v297 云测优化] 与关卡背景共用同一资产对象：同路径只解码一份（原先图鉴开一次、关卡再开一次＝双份纹理）。
+      //   注意：释放由关卡生命周期（ensureStageBackgroundAsset）统一管理，图鉴释放函数会跳过共享对象。
+      if (stageBackgroundAssets) {
+        for (var k in stageBackgroundAssets) {
+          if (stageBackgroundAssets[k] && stageBackgroundAssets[k].src === src) {
+            cityAlbumAssets[slug] = stageBackgroundAssets[k];
+            startImageAsset(cityAlbumAssets[slug], false);
+            return cityAlbumAssets[slug];
+          }
+        }
+      }
+      var a = makeOnDemandImageAsset(src);
+      cityAlbumAssets[slug] = a;
+      startImageAsset(a, false);
+      return a;
+    }
+    var cityGrayCache = Object.create(null);
+    function cityGrayFor(slug, crop, maxW) {
+      var img0 = null, sw0 = 0, sh0 = 0;
+      var a0 = cityAssetFor(slug);
+      if (a0 && a0.ready && a0.image) { img0 = a0.image; sw0 = Math.round(Number(img0.width) || 2048) || 2048; sh0 = Math.round(Number(img0.height) || 480) || 480; }
+      // [v281] 缓存 key 加入裁切区：同一城可能同时要「主 crop 灰度」（放大相片用）和「gridCrop 灰度」（网格卡用）。
+      var _gx = Math.max(0, Math.round(Number(crop && crop[0]) || 0));
+      var _gy2 = Math.max(0, Math.round(Number(crop && crop[1]) || 0));
+      var _gw2 = Math.max(1, Math.min(sw0 - _gx, Math.round(Number(crop && crop[2]) || sw0)));
+      var _gh2 = Math.max(1, Math.min(sh0 - _gy2, Math.round(Number(crop && crop[3]) || sh0)));
+      var key = slug + '@' + _gx + ',' + _gy2 + ',' + _gw2 + ',' + _gh2 + '@' + maxW;
+      if (Object.prototype.hasOwnProperty.call(cityGrayCache, key)) return cityGrayCache[key];
+      var a = cityAssetFor(slug);
+      if (!a || !a.ready || !a.image) return null; // 资源未就绪不写缓存，下一帧再试（同节气灰度）
+      var img = a.image;
+      var sw = Math.round(Number(img.width) || 2048) || 2048;
+      var sh = Math.round(Number(img.height) || 480) || 480;
+      var bx = Math.max(0, Math.round(Number(crop && crop[0]) || 0));
+      var by = Math.max(0, Math.round(Number(crop && crop[1]) || 0));
+      var bw = Math.max(1, Math.min(sw - bx, Math.round(Number(crop && crop[2]) || sw)));
+      var bh = Math.max(1, Math.min(sh - by, Math.round(Number(crop && crop[3]) || sh)));
+      maxW = Math.max(64, Math.min(760, Math.round(Number(maxW) || 320)));
+      var w = Math.min(maxW, bw), h = Math.max(1, Math.round(bh * w / bw));
+      var out = null;
+      try {
+        var cv = null;
+        if (typeof wx !== 'undefined' && wx.createOffscreenCanvas) {
+          try { cv = wx.createOffscreenCanvas({ type: '2d', width: w, height: h }); } catch (eC1) { cv = null; }
+        }
+        if (!cv && typeof wx !== 'undefined' && wx.createCanvas) {
+          try { cv = wx.createCanvas(); } catch (eC2) { cv = null; }
+        }
+        if (cv) {
+          cv.width = w; cv.height = h;
+          var cc = cv.getContext('2d');
+          if (cc) {
+            cc.setTransform(1, 0, 0, 1, 0, 0);
+            cc.clearRect(0, 0, w, h);
+            cc.drawImage(img, bx, by, bw, bh, 0, 0, w, h);   // 按 crop 裁特色区再缩放
+            var idc = cc.getImageData(0, 0, w, h);
+            var dc = idc && idc.data;
+            if (dc && dc.length) {
+              for (var pc = 0; pc < dc.length; pc += 4) {
+                var lumc = dcp(dc, pc);
+                var vc = 128 + (lumc - 128) * 1.10;
+                vc = vc < 0 ? 0 : (vc > 255 ? 255 : vc);
+                dc[pc] = dc[pc + 1] = dc[pc + 2] = vc;
+              }
+              cc.putImageData(idc, 0, 0);
+              out = cv;
+            }
+          }
+        }
+      } catch (eGrayCity) { out = null; }
+      cityGrayCache[key] = out;
+      return out;
+    }
+    function dcp(d, p) { return d[p] * 0.299 + d[p + 1] * 0.587 + d[p + 2] * 0.114; }
+    // [v257] 城市解锁：到达该城关卡即彩色（progress.unlockedStage >= stageIdx）。
+    //   第2轮起全开（unlockedStage 已顶到最后一关），自然全部彩色；真机/工具同一判定，不写任何云数据。
+    // [v314] 「到达即点亮」：新增 progress.visitedCities（进过关就记一笔），不再只看分数水位。
+    //   现场（2026-12-14 12:20 用户反馈）：存档里 currentStage=13（人在墨西哥城），
+    //   但 unlockedStage 还停在 5（上海）—— 编辑器跳关 / 穿越门都能把玩家送进后面的城，
+    //   而分数门槛没跟上，结果「明明到了那个城市，相册卡片还是黑白」。
+    function cityVisitKey(cityId) { return String(cityId || ''); }
+    function cityIdForStageIndex(idx) {
+      var lv = STAGES[clampStageIndex(idx)];
+      return lv ? String(lv.cityId || lv.slug || '') : '';
+    }
+    function markCityVisited(idx) {
+      try {
+        var cid = cityIdForStageIndex(idx);
+        if (!cid) return false;
+        if (!progress || typeof progress !== 'object') return false;
+        if (!progress.visitedCities || typeof progress.visitedCities !== 'object') progress.visitedCities = {};
+        if (progress.visitedCities[cid]) return false;
+        progress.visitedCities[cid] = 1;
+        saveProgress();
+        return true;
+      } catch (eMarkCity) { return false; }
+    }
+    // 老存档补齐：能玩到的最远关卡 = max(当前所在, 分数解锁水位)。线性关卡正常路径必然逐个经过，
+    //   所以这一段全部补成「已到达」，避免升级后老玩家图鉴突然一片黑白。
+    function backfillVisitedCities(p) {
+      try {
+        if (!p || typeof p !== 'object') return false;
+        if (!p.visitedCities || typeof p.visitedCities !== 'object') p.visitedCities = {};
+        var top = Math.max(clampStageIndex(p.currentStage), clampStageIndex(p.unlockedStage));
+        var changed = false;
+        for (var i = MAIN_STAGE_START; i <= top && i < STAGES.length; i++) {
+          var lv = STAGES[i];
+          if (!lv || lv.isTutorial) continue;
+          var cid = String(lv.cityId || lv.slug || '');
+          if (!cid) continue;
+          if (!p.visitedCities[cid]) { p.visitedCities[cid] = 1; changed = true; }
+        }
+        return changed;
+      } catch (eBackfillCity) { return false; }
+    }
+    function cityUnlocked(stageIdxOrCityId) {
+      // [v311] 既接受索引也接受 cityId 字符串：相册改用 cityId 后，插入关卡不会错位。
+      var idx = typeof stageIdxOrCityId === 'string' ? stageIndexForCityId(stageIdxOrCityId) : stageIdxOrCityId;
+      if (idx < 0) return false;
+      // [v314] 进过这一关 → 直接点亮（与分数门槛无关）
+      try {
+        var visitedId = cityIdForStageIndex(idx);
+        if (visitedId && progress && progress.visitedCities && progress.visitedCities[visitedId]) return true;
+      } catch (eVisitCheck) {}
+      var highest = Math.max(MIN_UNLOCKED_STAGE, Number(progress && progress.unlockedStage) || MIN_UNLOCKED_STAGE);
+      return highest >= (Number(idx) || 0);
+    }
     // 食物图片资产表：按需加载，按 kind 索引（与 FOOD_LIBRARY 共用路径）。
     var foodAlbumAssets = Object.create(null);
     function foodAssetFor(kind) {
       kind = String(kind || '');
       if (!kind) return null;
-      if (foodAlbumAssets[kind]) return foodAlbumAssets[kind];
+      if (foodAlbumAssets[kind]) { startImageAsset(foodAlbumAssets[kind], false); return foodAlbumAssets[kind]; }
       var lib = FOOD_LIBRARY[kind];
       var info = (foodAlbumData && foodAlbumData.FOODS && foodAlbumData.FOODS[kind]) || null;
       var src = (info && info.image) || (lib && lib.image) || ('res_core/foods/' + kind + '.png');
+      // [v297 云测优化] 与关卡食物美术共用同一资产对象（同路径只解码一份，原先双份纹理）；
+      //   释放由关卡生命周期管理，图鉴释放函数会跳过与 foodArtAssets 共享的对象。
+      if (foodArtAssets[kind] && foodArtAssets[kind].src === src) {
+        foodAlbumAssets[kind] = foodArtAssets[kind];
+        startImageAsset(foodAlbumAssets[kind], false);
+        return foodAlbumAssets[kind];
+      }
       var a = makeOnDemandImageAsset(src);
       foodAlbumAssets[kind] = a;
       startImageAsset(a, false);
@@ -546,21 +773,23 @@ module.exports = {
       return foodPatternAsset;
     }
     var FRUIT_FOOD_KINDS = ['fruit_apple', 'fruit_orange', 'fruit_watermelon', 'fruit_grapes'];
+    // —————— [v311] 键＝cityId（稳定标识），不再是 L1..L12 位置名 ——————
+    //   插入新关卡时这里无需重排；新增城市只加一个键。漏配会被 auditStageResourceCoverage 报出来。
     var STAGE_FOOD_POOLS = {
-      L1: ['bubble_tea', 'cake', 'fruit', 'bubble_tea', 'red_braised_pork', 'cake', 'fruit'],
-      L2: ['red_braised_pork', 'roast_chicken', 'tofu_pudding', 'bubble_tea', 'cake', 'fruit'],
-      L3: ['scallion_oil_noodles', 'shengjian_bao', 'old_shanghai_scallion_pancake', 'red_braised_pork', 'bubble_tea', 'cake', 'fruit'],
+      forest: ['bubble_tea', 'cake', 'fruit', 'bubble_tea', 'red_braised_pork', 'cake', 'fruit'],
+      rural: ['red_braised_pork', 'roast_chicken', 'tofu_pudding', 'bubble_tea', 'cake', 'fruit'],
+      shanghai: ['scallion_oil_noodles', 'shengjian_bao', 'old_shanghai_scallion_pancake', 'red_braised_pork', 'bubble_tea', 'cake', 'fruit'],
       // 杭州（2026-10-11）：四样专属美食轮换（定胜糕/龙井虾仁/苏式绿豆汤/西湖醋鱼），雄黄酒走彩蛋投放。
-      L4: ['dingsheng_gao','longjing_xiaren','sushi_lvdoutang','xihu_cuyu','dingsheng_gao','longjing_xiaren','sushi_lvdoutang','xihu_cuyu','dingsheng_gao','longjing_xiaren','sushi_lvdoutang','xihu_cuyu','dingsheng_gao','longjing_xiaren','sushi_lvdoutang','xihu_cuyu','bubble_tea','bubble_tea','dongpo_pork','dongpo_pork'],
+      hangzhou: ['dingsheng_gao','longjing_xiaren','sushi_lvdoutang','xihu_cuyu','dingsheng_gao','longjing_xiaren','sushi_lvdoutang','xihu_cuyu','dingsheng_gao','longjing_xiaren','sushi_lvdoutang','xihu_cuyu','dingsheng_gao','longjing_xiaren','sushi_lvdoutang','xihu_cuyu','bubble_tea','bubble_tea','dongpo_pork','dongpo_pork'],
       // 2026-12-07 广州关插在杭州后、香港前，其后关卡整体顺延一位。
-      L5: ['gz_rice_noodle_roll', 'gz_herbal_tea', 'gz_claypot_rice', 'gz_boat_congee', 'gz_chicken_biscuit', 'gz_beef_offal'],
-      L6: ['char_siu_bao', 'roast_goose', 'hk_yuanyang_milk_tea'],
-      L7: ['shawarma', 'samosa', 'kebab'],
-      L8: ['tokyo_sushi', 'tokyo_takoyaki', 'tokyo_taiyaki'],
-      L9: ['paris_croissant', 'paris_macaron', 'paris_crepe'],
-      L10: ['newyork_pizza', 'newyork_hotdog', 'newyork_cheesecake'],
-      L11: ['mexico_taco', 'mexico_churro', 'mexico_tamale'],
-      L12: ['gua_bao', 'pineapple_cake', 'taipei_stinky_tofu', 'lurou_fan', 'taipei_pig_blood_cake']
+      guangzhou: ['gz_rice_noodle_roll', 'gz_herbal_tea', 'gz_claypot_rice', 'gz_boat_congee', 'gz_chicken_biscuit', 'gz_beef_offal'],
+      hongkong: ['char_siu_bao', 'roast_goose', 'hk_yuanyang_milk_tea'],
+      dubai: ['shawarma', 'samosa', 'kebab'],
+      tokyo: ['tokyo_sushi', 'tokyo_takoyaki', 'tokyo_taiyaki'],
+      paris: ['paris_croissant', 'paris_macaron', 'paris_crepe'],
+      newyork: ['newyork_pizza', 'newyork_hotdog', 'newyork_cheesecake'],
+      mexicocity: ['mexico_taco', 'mexico_churro', 'mexico_tamale'],
+      taipei_night: ['gua_bao', 'pineapple_cake', 'taipei_stinky_tofu', 'lurou_fan', 'taipei_pig_blood_cake']
     };
     // 2026-10-12：编辑器「新增食物」按城市主题随机抽 6 选 1，避免总是奶茶。
     var CITY_THEMED_FOODS = {
@@ -574,7 +803,7 @@ module.exports = {
       var cityId = (level && level.cityId) || '';
       var pool = CITY_THEMED_FOODS[cityId];
       if (!pool || !pool.length) {
-        var src = (level && level.name && STAGE_FOOD_POOLS[level.name]) || [];
+        var src = (level && ((level.cityId && STAGE_FOOD_POOLS[level.cityId]) || (level.name && STAGE_FOOD_POOLS[level.name]))) || [];
         var seen = Object.create(null); pool = [];
         src.forEach(function (k) {
           if (k !== 'fruit' && k !== 'bubble_tea' && !seen[k]) { seen[k] = 1; pool.push(k); }
@@ -723,6 +952,49 @@ module.exports = {
     }
     function makeOnDemandImageAsset(src) {
       return { image: null, ready: false, failed: false, started: false, queuedForPackage: '', readyListeners: [], src: src || '' };
+    }
+    // [v297 云测优化 2026-12-13] 通用资产释放：把已解码的图片引用置空交还 GC（真机纹理内存随之释放）。
+    //   背景：云测报告（CBgAAoXp1TswZaK5ED9aWySo）内存峰值 947~1495MB、Graphics 纹理 300~420MB——
+    //   全工程解码后纹理总量 ~302MB 且只进不出；内存高压 → 系统/GC 频繁回收 → 卡顿率集中在安卓中低端机。
+    //   释放后 started=false，startImageAsset 可按需重载（reload 语义与首次加载完全一致）。
+    function releaseImageAsset(asset) {
+      if (!asset || !asset.started || !asset.image) return false;
+      try { if (typeof asset.image.destroy === 'function') asset.image.destroy(); } catch (eRlDestroy) {}
+      asset.image = null;
+      asset.ready = false;
+      asset.failed = false;
+      asset.started = false;
+      return true;
+    }
+    // [v300 云测官方建议落地] wx.triggerGC：加快回收 JS 中已无引用的 Canvas/Image，把释放掉的
+    //   实际纹理存储尽快归还系统（官方优化建议「其他」条目）。v297 的 releaseImageAsset 只是
+    //   断开引用，真机上纹理何时真正释放取决于 GC 时机——这里补一刀主动触发。
+    //   300ms 去抖合并（图鉴关闭 + 进新关可能同一拍连续触发）；显存释放略微让出主线程，
+    //   统一延后一拍执行，避免与过关/图鉴动画挤在同一帧。
+    var _gcTriggerTimer = 0;
+    function triggerGCSoon() {
+      if (_gcTriggerTimer) return;
+      _gcTriggerTimer = setTimeout(function () {
+        _gcTriggerTimer = 0;
+        try {
+          if (typeof wx !== 'undefined' && wx.triggerGC) {
+            // [v320] 开发者工具里不再调 triggerGC。
+            //   依据（2026-12-14 13:01 截图）：三次红字里有两次紧跟在 `[内存] triggerGC 已触发` 之后，
+            //   而红字栈底恒为 `Object._1 ← Array.forEach ← afterCallback`——正是 wx 异步回调的分发入口。
+            //   triggerGC 是「主动归还纹理显存」的真机优化，IDE 走自己的渲染器、没有任何收益；
+            //   它在 IDE 内部会进那套分发通道，一旦内部抛错就变成 errorReport 自我递归（红字 + 5 秒卡顿）。
+            //   同步抛出本来就被这层 try/catch 接住，但异步分发里的抛出接不住，所以只能整段跳过。
+            //   判定必须用多信号版 isDevtools（v305c）：设备模拟器模式下 platform 可能返回 ios/mac，
+            //   只用 isDevtoolsRuntime() 会漏判，那样这条保护等于没装。
+            if ((typeof isDevtools !== 'undefined' && isDevtools) || isDevtoolsRuntime()) {
+              try { console.log('[内存] triggerGC 跳过（开发者工具不调：真机优化，IDE 内会进回调分发通道）'); } catch (eGCSkipLog) {}
+              return;
+            }
+            wx.triggerGC();
+            try { console.log('[内存] triggerGC 已触发（释放资产后加速归还纹理）'); } catch (eGCLog) {}
+          }
+        } catch (eGC) {}
+      }, 300);
     }
     function startDeferredImageBatch(batchSize, delayMs) {
       batchSize = Math.max(1, Math.round(Number(batchSize) || 2));
@@ -1154,25 +1426,36 @@ module.exports = {
     var portraitPath = characterUiConfig && characterUiConfig.portrait && characterUiConfig.portrait.image;
     var characterPortrait = portraitPath === homePoster.src ? homePoster : makeImageAsset(portraitPath || 'res_ui/ui/home_poster.jpg');
     var stageBackgroundAssets = {
-      L1: makeOnDemandImageAsset('res_scene/backgrounds/bg_forest.jpg'),
-      L2: makeOnDemandImageAsset('res_scene/backgrounds/bg_rural.jpg'),
-      L3: makeOnDemandImageAsset('res_scene/backgrounds/bg_city.jpg'),
-      // 2026-10-01：插入杭州关（L4），其后关卡整体顺延一位，台北夜市变 L11。
-      L4: makeOnDemandImageAsset('res_scene/backgrounds/bg_hangzhou.jpg'),
+      forest: makeOnDemandImageAsset('res_scene/backgrounds/bg_forest.jpg'),
+      rural: makeOnDemandImageAsset('res_scene/backgrounds/bg_rural.jpg'),
+      shanghai: makeOnDemandImageAsset('res_scene/backgrounds/bg_city.jpg'),
+      // 2026-10-01：插入杭州关（L4），其后关卡整体顺延一位，台北变 L11。
+      hangzhou: makeOnDemandImageAsset('res_scene/backgrounds/bg_hangzhou.jpg'),
       // 2026-12-07 广州关插在杭州后、香港前，其后关卡背景整体顺延一位。
-      L5: makeOnDemandImageAsset('res_scene/backgrounds/bg_guangzhou.jpg'),
-      L6: makeOnDemandImageAsset('res_scene/backgrounds/bg_hongkong.jpg'),
-      L7: makeOnDemandImageAsset('res_scene/backgrounds/bg_dubai.jpg'),
-      L8: makeOnDemandImageAsset('res_scene/backgrounds/bg_tokyo.jpg'),
-      L9: makeOnDemandImageAsset('res_scene/backgrounds/bg_paris.jpg'),
-      L10: makeOnDemandImageAsset('res_scene/backgrounds/bg_newyork.jpg'),
-      L11: makeOnDemandImageAsset('res_scene/backgrounds/bg_mexicocity.jpg'),
-      L12: makeOnDemandImageAsset('res_scene/backgrounds/bg_taipei_night.jpg')
+      guangzhou: makeOnDemandImageAsset('res_scene/backgrounds/bg_guangzhou.jpg'),
+      hongkong: makeOnDemandImageAsset('res_scene/backgrounds/bg_hongkong.jpg'),
+      dubai: makeOnDemandImageAsset('res_scene/backgrounds/bg_dubai.jpg'),
+      tokyo: makeOnDemandImageAsset('res_scene/backgrounds/bg_tokyo.jpg'),
+      paris: makeOnDemandImageAsset('res_scene/backgrounds/bg_paris.jpg'),
+      newyork: makeOnDemandImageAsset('res_scene/backgrounds/bg_newyork.jpg'),
+      mexicocity: makeOnDemandImageAsset('res_scene/backgrounds/bg_mexicocity.jpg'),
+      taipei_night: makeOnDemandImageAsset('res_scene/backgrounds/bg_taipei_night.jpg')
     };
     function ensureStageBackgroundAsset(levelData) {
-      var key = String(levelData && levelData.name || '');
+      // [v311] 按 cityId 取（稳定）；name 只作老数据兜底。
+      //   活口：新关卡只要在 level_pack 填了 backgroundImage，即使没登记到表里也能正常显示。
+      var key = String((levelData && (levelData.cityId || levelData.name)) || '');
       var asset = stageBackgroundAssets[key];
+      if (!asset && levelData && levelData.backgroundImage) {
+        asset = makeOnDemandImageAsset(String(levelData.backgroundImage));
+        if (key) stageBackgroundAssets[key] = asset;
+      }
       if (asset) startImageAsset(asset, false);
+      // [v297 云测优化] 进新关时释放其余关背景：每张解码后 4~8MB，AI 全关探索/玩家多关连玩
+      //   若不释放会逐关累积（12 张 ≈ 50MB+）；换回该关时 startImageAsset 按需重载。
+      Object.keys(stageBackgroundAssets).forEach(function (_sk) {
+        if (_sk !== key) { try { if (releaseImageAsset(stageBackgroundAssets[_sk])) triggerGCSoon(); } catch (eRlBg) {} }
+      });
       return asset || null;
     }
     Object.keys(FOOD_LIBRARY).forEach(function (key) { foodArtAssets[key] = makeOnDemandImageAsset(FOOD_LIBRARY[key].image || ''); });
@@ -1266,10 +1549,43 @@ module.exports = {
       delete audioState.innerLastUsed[oldName];
     }
 
+    // [v240] 「画面正在动」的现场：绝不在这里新建 InnerAudioContext。
+    //   现场：解锁门出彩带时 [jank] 帧间隔 4689ms scene=unlock_gate，同屏 upd=0ms draw=1ms，
+    //   红字栈是 t.deepSerialize → Array.map → JSON.stringify 递归爆栈。含义：开发者工具的
+    //   注入层会对**新建出来的音频对象**做深度序列化（音频对象自带自引用），递归到爆栈，
+    //   主线程随即停住几秒。庆祝音效每次都要新建（voice_woohoo / finish_confetti / voice_clear），
+    //   于是「一出彩带就卡」。改为：这些场景里已有实例才播，没有就退回 WebAudio 合成音。
+    function isCelebrationTransitionScene() {
+      return scene === 'score_tally' || scene === 'finish_slowmo' ||
+             scene === 'unlock_gate' || scene === 'next_level';
+    }
+
+    // [v240] 庆祝音效预热：在静止画面（首页/开局）把 InnerAudioContext 建好，
+    //   这样庆祝与转场现场只做「播放」，不再新建对象 —— 新建正是注入层爆栈与卡顿的来源。
+    //   开发者工具内跳过：那里一律走 WebAudio 解码缓存，不需要也不允许建音频对象。
+    var celebrationAudioWarmed = false;
+    function warmCelebrationAudio() {
+      if (celebrationAudioWarmed) return;
+      celebrationAudioWarmed = true;
+      if (isDevtools) return;
+      if (typeof wx === 'undefined' || !wx.createInnerAudioContext) return;
+      var names = ['finish_confetti', 'finish_applause', 'voice_wuhoo', 'voice_clear'];
+      var idx = 0;
+      function step() {
+        if (idx >= names.length) return;
+        if (isCelebrationTransitionScene()) { try { setTimeout(step, 300); } catch (eWait) {} return; }
+        var nm = names[idx++];
+        try { getInnerAudio(nm, false); } catch (eWarm) {}
+        try { setTimeout(step, 160); } catch (eNext) {}
+      }
+      try { setTimeout(step, 400); } catch (eStart) {}
+    }
+
     function getInnerAudio(name, loop) {
       if (typeof wx === 'undefined' || !wx.createInnerAudioContext) return null;
       if (!audioManifest || !audioManifest.sfx || !audioManifest.sfx[name]) return null;
       if (audioState.inner[name]) { audioState.innerLastUsed[name] = nowMs(); return audioState.inner[name]; }
+      if (isCelebrationTransitionScene()) return null;   // [v240] 庆祝/转场现场不新建音频对象
       releaseOldInnerAudio(name);
       try {
         var inner = wx.createInnerAudioContext();
@@ -1402,6 +1718,21 @@ module.exports = {
       volume = volume === undefined ? 1 : volume;
       rate = rate || 1;
       ensureAudio();
+      // [v240] 优先走「已解码好的 WebAudio 缓存」：这条路径不新建任何 wx 对象，
+      //   因此不会被开发者工具注入层做深度序列化，也不会有 InnerAudioContext 的创建开销。
+      //   buffers 缺失（个别机型解码失败）时仍按老顺序回落到 InnerAudio → 合成音。
+      if (audioState.webCtx && audioState.master && audioState.buffers[name]) {
+        try {
+          var srcBuf = audioState.webCtx.createBufferSource();
+          srcBuf.buffer = audioState.buffers[name];
+          srcBuf.playbackRate.value = rate;
+          var gainBuf = audioState.webCtx.createGain();
+          gainBuf.gain.value = clamp(volume, 0, 1);
+          srcBuf.connect(gainBuf).connect(audioState.master);
+          srcBuf.start();
+          return true;
+        } catch (eBuf) {}
+      }
       if (playInnerAudio(name, volume, rate)) return true;
       if (!audioState.webCtx || !audioState.master || !audioState.buffers[name]) return false;
       try {
@@ -1736,6 +2067,7 @@ module.exports = {
       if (direct) return direct;
       var stageMap = bgmManifest.stageTracks || bgmManifest.levelTracks || {};
       var keys = [];
+      if (levelObj.cityId) keys.push(String(levelObj.cityId));   // [v311] 优先稳定标识
       if (levelObj.name) keys.push(String(levelObj.name));
       if (isFinite(Number(index))) keys.push(String(Math.round(Number(index))));
       var formalMatch = /^L(\d+)$/.exec(String(levelObj.name || ''));
@@ -1989,6 +2321,30 @@ module.exports = {
       playTone('triangle', 1046.50, 1174.66, 0.42, 0.060, 0.48);
     }
 
+    // [v334] 皮肤解锁庆祝音效（用户 2026-12-14 提供的 skin_unlock.mp3 优先，
+    //   缓冲缺失时回落 v333 纯合成「嘚嘚嘚嘚」上行琶音；不引用任何其它事件音）。
+    function playSkinUnlockSound() {
+      if (playBuffer('skin_unlock', 0.9, 1)) return;
+      var notes = [523.25, 587.33, 659.25, 783.99, 880.00, 1046.50, 1174.66, 1318.51];
+      for (var i = 0; i < notes.length; i++) {
+        playTone('square', notes[i], notes[i] * 1.002, 0.072, 0.046, i * 0.072);   // 嘚！
+        if (i >= 4) playTone('triangle', notes[i] * 2, notes[i] * 2.004, 0.066, 0.020, i * 0.072);   // 后半段叠高八度闪音
+      }
+      var chordAt = notes.length * 0.072;
+      playTone('triangle', 1046.50, 1052.00, 0.30, 0.052, chordAt);   // 收尾亮和弦（大三和弦展开）
+      playTone('triangle', 1318.51, 1326.00, 0.30, 0.040, chordAt);
+      playTone('sine', 1567.98, 1574.00, 0.34, 0.036, chordAt);
+    }
+    // [v334] 获得番薯奖励音效（用户 2026-12-14 提供的 reward_potato.mp3 优先，缺资源回落吃食音）。
+    //   挂点：所有「番薯到账」展示时机——earnGoldenPotato / grantGoldenPotato（非静默）、
+    //   claim_login / credit_task 云端确认 granted>0。入账类调用传 silent=true 时不响（避免刷屏连响）。
+    function playPotatoRewardSound() {
+      if (playBuffer('reward_potato', 0.85, 1)) return;
+      playTone('triangle', 700, 1050, 0.08, 0.052);
+      playTone('triangle', 860, 1320, 0.10, 0.052, 0.05);
+      playTone('sine', 1046.50, 1052, 0.18, 0.044, 0.10);
+    }
+
     function playPortalEntrySound() {
       // 门吸入角色时的短促上升音与空间冲击。
       playNoise(0.34, 0.065, 180, 0);
@@ -2144,8 +2500,11 @@ module.exports = {
       if (physicalDeviceCache !== null) return physicalDeviceCache;
       if (typeof wx === 'undefined') return false;
       physicalDeviceCache = true;
+      // [v239b] 优先用同步老接口 getSystemInfoSync：wx.getDeviceInfo 在开发者工具里
+      //   会打印「HarmonyOS 平台兼容」接口提示，并触发注入层深序列化（爆栈卡数秒）。
+      //   平台信息整局不变，这里只算一次，两条路径给出的 platform 语义相同。
       try {
-        var info = wx.getDeviceInfo ? wx.getDeviceInfo() : (wx.getSystemInfoSync ? wx.getSystemInfoSync() : null);
+        var info = wx.getSystemInfoSync ? wx.getSystemInfoSync() : (wx.getDeviceInfo ? wx.getDeviceInfo() : null);
         if (info && String(info.platform || '').toLowerCase() === 'devtools') physicalDeviceCache = false;
       } catch (e) {}
       return physicalDeviceCache;
@@ -2173,7 +2532,189 @@ module.exports = {
         console.warn('[caught] ' + key + ' #' + (n + 1) + where + ' → ' + msg);
       } catch (ignoreReport) {}
     }
+    // —————— [v310] 云调用「调用点级」兜底 ——————
+    // 为什么不用 hardenWxCloudCallbacks 兜住全部：开发者工具 / 部分基础库把 wx.cloud.callFunction
+    //   定义成只读属性，赋值静默失败（v305c 注释已预警、v309 实测确认）。一旦装不上，
+    //   整个运行期 40+ 处云回调全裸奔 —— 任何一处 success 抛错都会冲进 IDE 的 errorReport，
+    //   再被 shouldIgnoreError 递归吃成 RangeError（红字 + 主线程被占 2~4 秒）。
+    // 所以改成「每个调用点自己兜」：17 处 wx.cloud.callFunction 统一改走 safeCloudCall。
+    // 与 harden 是两层独立保护，任一层生效都不会再有红字。
+    function safeCloudCall(opts) {
+      var o = opts;
+      var tag = 'cloud.call';
+      try {
+        if (o && typeof o === "object") {
+          tag = 'cloud.' + String(o.name || '?') + '.' + String((o.data && o.data.action) || '?');
+          var wrapKey = function (k) {
+            var fn = o[k];
+            if (typeof fn !== 'function') return;
+            o[k] = function () {
+              try { return fn.apply(this, arguments); }
+              catch (eCb) { reportCaughtError(tag + '.' + k, eCb); }
+            };
+          };
+          wrapKey('success'); wrapKey('fail'); wrapKey('complete');
+        }
+      } catch (eWrapOpts) {}
+      try {
+        if (typeof wx === 'undefined' || !wx.cloud || typeof wx.cloud.callFunction !== 'function') return null;
+        return wx.cloud.callFunction(o);
+      } catch (eCallSync) {
+        reportCaughtError(tag + '.sync', eCallSync);
+        // 同步抛错也要让调用方继续走：给一个空 thenable，避免 ret.then / ret.catch 崩。
+        var noop = { then: function () { return noop; }, catch: function () { return noop; } };
+        try { if (o && typeof o.fail === 'function') o.fail({ errMsg: 'callFunction threw' }); } catch (eFailSync) {}
+        return noop;
+      }
+    }
 
+    // —————— [v306] 微信回调全域兜底：断掉「wx 回调抛错 → IDE errorReport 爆栈红字」 ——————
+    // 现场（2026-12-14 11:06 截图，暂停面板「保存 → 回首页」走完之后）：
+    //   [reporter] error: Maximum call stack size exceeded
+    //   at shouldIgnoreError(ide:///extensions/inject/documentstart/index.js)
+    //   ← console.error ← e.computed ← errorReport ← afterCallback
+    //   → [jank] 画面帧 5313ms scene=menu，同屏 [perf] fps=12 upd=0ms draw=1ms。
+    //   upd/draw 都≈0 = 一帧代码都没花时间，卡的是 IDE 注入层，不是玩法本身。
+    // 这串栈只有一句含义：某个 wx 异步 API 的回调里抛了异常，微信把它交给 errorReport，
+    //   而开发者工具的上报器自己在 shouldIgnoreError 里递归爆栈 → 真实错误被吞、主线程被占住数秒。
+    // v5.9.26 只兜了 wx.cloud.callFunction 一处，其余 30+ 个回调仍是裸奔，所以这条红字一直复发。
+    // 这里做全域兜底：①回调式 wx API 的 success/fail/complete；②wx.onXxx 事件回调；
+    //   ③create*Ad / createInnerAudioContext 返回对象上的 onXxx。
+    // 异常统一降级成单字符串 [caught] cb:wx:<接口名>（console.warn 通道，不进 errorReport）。
+    // 真机只多一层 try/catch，行为不变；开发者工具里从此不再有这条爆栈红字。
+    var WX_CB_API_NAMES = [
+      'authorize', 'checkIsAddedToMyMiniProgram', 'chooseMessageFile', 'getSetting',
+      'getUserInfo', 'getUserProfile', 'openSetting', 'saveImageToPhotosAlbum',
+      'setClipboardData', 'setUserCloudStorage', 'shareAppMessage', 'shareFileMessage',
+      'showModal', 'showShareImageMenu', 'showShareMenu', 'showToast',
+      'vibrateShort', 'vibrateLong', 'canvasToTempFilePath', 'loadSubpackage', 'login'
+    ];
+    var WX_EVENT_API_NAMES = [
+      'onShow', 'onHide', 'onError', 'onUnhandledRejection', 'onShareAppMessage',
+      'onShareTimeline', 'onAudioInterruptionBegin', 'onAudioInterruptionEnd',
+      'onNeedPrivacyAuthorization', 'onMemoryWarning', 'onWindowResize'
+    ];
+    var WX_FACTORY_API_NAMES = [
+      'createRewardedVideoAd', 'createInterstitialAd', 'createBannerAd', 'createCustomAd',
+      'createGridAd', 'createInnerAudioContext', 'createUserInfoButton', 'getFileSystemManager'
+    ];
+    var wxSurfaceLogDone = false;
+    // [v315] 存在性探测类同步方法：抛错就是它们的返回值（accessSync 不可访问即抛、statSync 不存在即抛），
+    //   属于「正常查询」而不是「异常」。这些不走上报，否则每次探目录都会刷一条 [caught]。
+    //   仍然保留 Sync 的 rethrow 语义，调用方行为不变。
+    var WX_QUIET_OBJ_METHODS = { accessSync: 1, statSync: 1 };
+    function wrapWxHandler(tag, fn) {
+      if (typeof fn !== 'function' || fn.__sxWrapped) return fn;
+      var wrapped = function () {
+        try { return fn.apply(this, arguments); }
+        catch (e) { reportCaughtError('cb:wx:' + tag, e); }
+      };
+      wrapped.__sxWrapped = true;
+      return wrapped;
+    }
+    function wrapWxOptions(tag, opts) {
+      if (!opts || typeof opts !== 'object') return opts;
+      try {
+        if (typeof opts.success === 'function') opts.success = wrapWxHandler(tag + '.ok', opts.success);
+        if (typeof opts.fail === 'function') opts.fail = wrapWxHandler(tag + '.fail', opts.fail);
+        if (typeof opts.complete === 'function') opts.complete = wrapWxHandler(tag + '.done', opts.complete);
+      } catch (eWrapOpts) {}
+      return opts;
+    }
+    function replaceWxMethod(name, makeWrapper) {
+      try {
+        var orig = wx[name];
+        if (typeof orig !== 'function' || orig.__sxWrapped) return false;
+        var wrapped = makeWrapper(orig, name);
+        wrapped.__sxWrapped = true;
+        try { wx[name] = wrapped; } catch (eAssign) {}
+        if (wx[name] !== wrapped) {
+          try {
+            Object.defineProperty(wx, name, { configurable: true, enumerable: true, writable: true, value: wrapped });
+          } catch (eDefine) {}
+        }
+        return wx[name] === wrapped;
+      } catch (eReplace) { return false; }
+    }
+    function hardenWxSurface() {
+      if (typeof wx === 'undefined') return;
+      var i, name, okCount = 0;
+      for (i = 0; i < WX_CB_API_NAMES.length; i++) {
+        name = WX_CB_API_NAMES[i];
+        if (replaceWxMethod(name, function (orig, nm) {
+          return function (opts) {
+            try { wrapWxOptions(nm, opts); } catch (eOpts) {}
+            try { return orig.apply(this, arguments); }
+            catch (eSync) { reportCaughtError('cb:wx:' + nm + '.call', eSync); }
+          };
+        })) okCount += 1;
+      }
+      for (i = 0; i < WX_EVENT_API_NAMES.length; i++) {
+        name = WX_EVENT_API_NAMES[i];
+        if (replaceWxMethod(name, function (orig, nm) {
+          return function (handler) {
+            return orig.call(this, wrapWxHandler(nm, handler));
+          };
+        })) okCount += 1;
+      }
+      for (i = 0; i < WX_FACTORY_API_NAMES.length; i++) {
+        name = WX_FACTORY_API_NAMES[i];
+        if (replaceWxMethod(name, function (orig, nm) {
+          return function () {
+            var obj = orig.apply(this, arguments);
+            try {
+              if (obj && typeof obj === 'object') {
+                for (var k in obj) {
+                  if (typeof obj[k] !== 'function' || obj[k].__sxWrapped) continue;
+                  (function (key, target) {
+                    var m0 = target[key];
+                    var isEvent = /^on[A-Z]/.test(key);
+                    try {
+                      target[key] = function (a) {
+                        var args = Array.prototype.slice.call(arguments);
+                        try {
+                          if (isEvent) args[0] = wrapWxHandler(nm + '.' + key, a);
+                          else wrapWxOptions(nm + '.' + key, a);
+                        } catch (eArgWrap) {}
+                        try { return m0.apply(target, args); }
+                        catch (eObjCall) {
+                          if (!WX_QUIET_OBJ_METHODS[key]) reportCaughtError('cb:wx:' + nm + '.' + key, eObjCall);
+                          // [v315] 同步方法必须把异常抛回去。之前这里一律吞掉，等于
+                          //   readFileSync 失败时返回 undefined → String(undefined) = "undefined" → JSON.parse 报假错；
+                          //   statSync / accessSync 恒为 undefined → 存在性判断全部失真。
+                          //   吞异常只对异步回调（success/fail/complete、onXxx）成立，同步 API 必须保持原语义。
+                          if (/Sync$/.test(String(key))) throw eObjCall;
+                        }
+                      };
+                      target[key].__sxWrapped = true;
+                    } catch (eObjWrap) {}
+                  })(k, obj);
+                }
+              }
+            } catch (eFactoryWrap) {}
+            return obj;
+          };
+        })) okCount += 1;
+      }
+      // 兜底：把剩下所有 wx.onXxx 事件注册（含开发者工具专用的 onKeyDown/onMouseDown/onWheel 等）
+      //   一并包起来 —— 任何事件回调里抛错都走同一条红字爆栈通道，不限于上面列出的名字。
+      try {
+        var allKeys = Object.keys(wx);
+        for (i = 0; i < allKeys.length; i++) {
+          name = allKeys[i];
+          if (!/^on[A-Z]/.test(name)) continue;
+          if (replaceWxMethod(name, function (orig, nm) {
+            return function (handler) {
+              return orig.call(this, wrapWxHandler(nm, handler));
+            };
+          })) okCount += 1;
+        }
+      } catch (eGenericEvent) {}
+      if (!wxSurfaceLogDone && okCount > 0) {
+        wxSurfaceLogDone = true;
+        try { console.log('[guard] wx 回调兜底已装 ' + okCount + ' 个接口（success/fail/complete + onXxx + 广告/音频对象）'); } catch (eSurfaceLog) {}
+      }
+    }
     // —————— [v5.9.26] 微信 API 回调兜底：挡住「IDE 注入层爆栈」的红字与卡顿 ——————
     // 现场栈：afterCallback → errorReport → ide:///extensions/inject/... → Array.map → 爆栈。
     // 含义：某个 wx 异步 API 的 success/fail 里抛了异常，开发者工具接管上报时自己崩了，
@@ -2189,24 +2730,65 @@ module.exports = {
     // 一次性给 wx.cloud.callFunction 套上回调保护（全工程 20+ 处云调用统一生效）。
     // 注意：个别基础库对 wx.cloud 属性只读，赋值会静默失败 —— 失败就保持原样，不影响功能。
     var wxCloudHardenState = '';
+    // [v309] 云回调兜底安装结果只打一次：能装上/装不上都留证据，免得再靠猜。
+    var wxCloudHardenLogged = false;
+    var wxCloudHardenFailLogged = false;
     function hardenWxCloudCallbacks() {
-      if (wxCloudHardenState) return;
-      wxCloudHardenState = 'tried';
+      // [v305c] 不再用 'tried' 一次性锁死：启动瞬间 wx.cloud 可能还没就绪，
+      //   一旦锁死整个运行期都装不上，所有回调保护与 IDE 旁路随之全废。只在真正包上后才置 'ok'。
+      if (wxCloudHardenState === 'ok') return;
       try {
         if (typeof wx === 'undefined' || !wx.cloud || typeof wx.cloud.callFunction !== 'function') return;
         var cloud = wx.cloud;
         var orig = cloud.callFunction;
+        if (orig && orig.__hxHardened) { wxCloudHardenState = 'ok'; return; }
         var cloudProbeLogged = 0;
-        cloud.callFunction = function (opts) {
+        var hardenedCall = function (opts) {
+          var fname = (opts && opts.name) ? String(opts.name) : '';
+          var fact = (opts && opts.data && opts.data.action) ? String(opts.data.action) : '';
           if (opts && typeof opts === 'object') {
             if (typeof opts.success === 'function') opts.success = safeCallback('cloud.ok', opts.success);
             if (typeof opts.fail === 'function') opts.fail = safeCallback('cloud.fail', opts.fail);
             if (typeof opts.complete === 'function') opts.complete = safeCallback('cloud.complete', opts.complete);
           }
+          // [v241] 开发者工具里 save_progress 一律旁路，绝不发真云调用。
+          //   现场证据：[jank] 帧间隔 2610ms scene=paused、4638ms scene=menu，同屏 upd=0ms draw=1ms，
+          //   两条都紧邻 [存档] ... fields=progress,settings,skin,jieqiOwned,foodEaten,playerProfile,pauseResume，
+          //   随后注入层 t.deepSerialize 深序列化爆栈（reporter error: Maximum call stack size exceeded）。
+          //   IDE 里 callFunction 是同步阻塞 1~2.6 秒、回调还常被吞（于是 8 秒看门狗打 slow-queued），
+          //   而本地那份在发云之前已同步落盘（saveProgress/saveSettings/saveSkinState/savePlayerProfile），
+          //   云端备份在 IDE 内没有验证价值。真机不受影响，仍走真云。
+          // [v305c] IDE 内统一拦截：存档 / 榜单提交一律不真发云（这里是全部 20+ 调用点的唯一出口）。
+          //   榜单提交返回 ok:false，好让待提交包继续留在本地，真机启动时 flush 补交，成绩不丢。
+          var isSaveBypass = (fname === 'account' && fact === 'save_progress');
+          var isBoardBypass = (fname === 'leaderboard' && fact === 'submit');
+          if (isDevtools && (isSaveBypass || isBoardBypass)) {
+            var fakeRes = { result: isSaveBypass ? { ok: true, devtoolsBypass: true } : { ok: false, devtoolsBypass: true } };
+            setTimeout(function () {
+              try { console.log('[云] devtools 跳过 ' + fname + '/' + fact + '（本地已落盘，真机才真发）'); } catch (eBypassLog) {}
+              try { if (opts && typeof opts.success === 'function') opts.success(fakeRes); } catch (eBypassOk) {}
+              try { if (opts && typeof opts.complete === 'function') opts.complete(fakeRes); } catch (eBypassDone) {}
+            }, 60);
+            return Promise.resolve(fakeRes);
+          }
+
           // [v5.9.28] 云调用耗时探针：开发者工具里 callFunction 是同步阻塞的，
           // 单次就是 1 秒级。谁再把它塞进对局热路径，这里会立刻打出来。
           var probeStart = Date.now();
-          var out = orig.apply(cloud, arguments);
+          var out;
+          try {
+            out = orig.apply(cloud, arguments);
+          } catch (eCloudSync) {
+            // [v305c] 同步抛错在这里就地降级：绝不放回调用方，更不让它冲进 IDE 的 errorReport
+            //   （那条通道就是红字 RangeError 的来源）。
+            reportCaughtError('cloud.sync:' + fname + '/' + fact, eCloudSync);
+            var syncFail = { errMsg: 'cloud:fail sync-throw' };
+            setTimeout(function () {
+              try { if (opts && typeof opts.fail === 'function') opts.fail(syncFail); } catch (eSyncFail) {}
+              try { if (opts && typeof opts.complete === 'function') opts.complete(syncFail); } catch (eSyncDone) {}
+            }, 0);
+            return Promise.resolve(syncFail);
+          }
           var probeCost = Date.now() - probeStart;
           if (probeCost >= 120 && cloudProbeLogged < 20) {
             cloudProbeLogged += 1;
@@ -2217,13 +2799,33 @@ module.exports = {
           }
           return out;
         };
-        if (cloud.callFunction !== orig) wxCloudHardenState = 'ok';
+        hardenedCall.__hxHardened = true;
+        // [v309] 个别基础库把 wx.cloud.callFunction 定义成只读，直接赋值会静默失败
+        //   （v305c 注释里就预警过这一点）。失败则 defineProperty 强写，再不行就明确记录。
+        try { cloud.callFunction = hardenedCall; } catch (eAssignCloud) {}
+        if (cloud.callFunction !== hardenedCall) {
+          try {
+            Object.defineProperty(cloud, 'callFunction', {
+              value: hardenedCall, writable: true, configurable: true, enumerable: true
+            });
+          } catch (eDefineCloud) {}
+        }
+        if (cloud.callFunction === hardenedCall) {
+          wxCloudHardenState = 'ok';
+          if (!wxCloudHardenLogged) {
+            wxCloudHardenLogged = true;
+            try { console.log('[guard] cloud.callFunction 回调兜底已装（success/fail/complete 全包 + IDE 存档/榜单旁路）'); } catch (eCloudLog) {}
+          }
+        } else if (!wxCloudHardenFailLogged) {
+          wxCloudHardenFailLogged = true;
+          try { console.log('[guard] cloud.callFunction 不可替换（基础库只读）→ 改由各调用点自兜，功能不受影响'); } catch (eCloudFailLog) {}
+        }
       } catch (e) {}
     }
 
     // —————— [v5.9.27] 同步存储耗时探针 ——————
     // 开发者工具里每个 *Sync 存储调用 = 一次同步 IPC + 落文件，写入体越大越慢；
-    // 排行榜一次写 200 条（含头像 URL）就是几十 KB，最容易出现「卡 1 秒」。
+    // 排行榜一次写 100 条（含头像 URL）就是几十 KB，最容易出现「卡 1 秒」。
     // 只测耗时，超过 30ms 打一行 [jank]，最多 20 行，全是单字符串。
     var storageProbeLogged = 0;
     var storageProbeInstalled = false;
@@ -2262,6 +2864,16 @@ module.exports = {
       } catch (e) {}
     }
     installStorageProbe();
+    // [v305b] 云回调加固必须在启动时无条件装上。旧版只在「云台账初始化 / 榜单云初始化」两个分支里调，
+    //   而开发者工具（纯净沙盒 devFreshMode）两条分支都提前 return，于是 callFunction 一次都没被包过：
+    //   任何回包异常都会直接冲进 IDE 的 errorReport → 注入层 t.deepSerialize 递归爆栈（红字 + 卡 4.5 秒）。
+    try { hardenWxCloudCallbacks(); } catch (eHardenBoot) {}
+    // [v306] 微信回调全域兜底（幂等，可重复调用补装后出现的接口）。
+    try { hardenWxSurface(); } catch (eSurfaceBoot) {}
+    // [v305c] 环境自检：一行打出判定依据，万一 IDE 内还看到真云调用，这行能立刻定位原因。
+    try {
+      console.log('[env] platform=' + String((sysInfo && sysInfo.platform) || '?') + ' brand=' + String((sysInfo && sysInfo.brand) || '?') + ' model=' + String((sysInfo && sysInfo.model) || '?') + ' isDevtools=' + isDevtools);
+    } catch (eEnvLog) {}
 
     function triggerHaptic(kind, force) {
       kind = kind || 'light';
@@ -2326,10 +2938,44 @@ module.exports = {
       ? levelPack.stages.map(function (s) { return clone(s); })
       : [clone(levelPack.defaultLevel || {})];
 
+    // —————— [v311] cityId → 关卡索引（稳定映射，与位置解耦） ——————
+    //   城市相册、背景图、食物池、BGM 都靠它定位；插入/调整关卡顺序后无需改任何数据。
+    var CITY_STAGE_INDEX = {};
+    for (var _csi = 0; _csi < STAGES.length; _csi++) {
+      var _cid = STAGES[_csi] && STAGES[_csi].cityId;
+      if (_cid) CITY_STAGE_INDEX[String(_cid)] = _csi;
+    }
+    function stageIndexForCityId(cityId) {
+      var k = String(cityId || '');
+      return Object.prototype.hasOwnProperty.call(CITY_STAGE_INDEX, k) ? CITY_STAGE_INDEX[k] : -1;
+    }
+
     // 根目录最新版关卡包内容发生变化时，自动移除旧的本地地图覆盖，确保替换后立即读取新地图。
+    // —————— [v311] 关卡包指纹只算「地图几何」 ——————
+    // 原先对整份 STAGES 做 hash：改一个城市名（台北夜市→台北）就会让指纹变化，
+    //   syncLevelPackStorage 随即清掉 LEVEL_OVERRIDES_KEY —— 编辑器里调好的地图全丢。
+    // 现在排除纯展示字段：改名/换背景图/换主题不再清地图；改宽度/终点/锚点/道具仍会清（保护机制保留）。
+    var LEVEL_SIGNATURE_DISPLAY_KEYS = {
+      title: 1, titleEn: 1, name: 1, intro: 1, cityId: 1, tutorialKind: 1,
+      theme: 1, backgroundImage: 1, backgroundFit: 1, bgm: 1, version: 1, generatedBy: 1
+    };
     function computeLevelPackSignature(stages) {
       var text = '';
-      try { text = JSON.stringify(stages || []); } catch (e) { text = String((stages && stages.length) || 0); }
+      try {
+        var _list = stages || [];
+        var _slim = [];
+        for (var _i = 0; _i < _list.length; _i++) {
+          var _src = _list[_i] || {};
+          var _one = {};
+          for (var _k in _src) {
+            if (!Object.prototype.hasOwnProperty.call(_src, _k)) continue;
+            if (LEVEL_SIGNATURE_DISPLAY_KEYS[_k]) continue;
+            _one[_k] = _src[_k];
+          }
+          _slim.push(_one);
+        }
+        text = JSON.stringify(_slim);
+      } catch (e) { text = String((stages && stages.length) || 0); }
       var hash = 2166136261;
       for (var i = 0; i < text.length; i++) {
         hash ^= text.charCodeAt(i);
@@ -2368,6 +3014,9 @@ module.exports = {
     var PORTAL_ENTRY_SECONDS = Math.max(0.45, Number(unlockConfig && unlockConfig.portalEntrySeconds) || 0.72);
     var PORTAL_TRAVEL_SECONDS = Math.max(1.2, Number(unlockConfig && unlockConfig.portalTravelSeconds) || 2.0);
     var PORTAL_WHITE_SECONDS = Math.max(0.55, Number(unlockConfig && unlockConfig.portalWhiteSeconds) || 1.0);
+    // [v317] 换轮白幕要读四行字（标题两行 + 说明两行），1 秒根本读不完 → 单独给一个更长的停留时间。
+    //   只影响「第12关打完进下一轮」这一次过场，普通关与关之间的穿越仍用 PORTAL_WHITE_SECONDS。
+    var ROUND_ADVANCE_WHITE_SECONDS = 2.8;
     var PORTAL_TRANSITION_TOTAL_SECONDS = PORTAL_TRAVEL_SECONDS + PORTAL_WHITE_SECONDS;
     var PORTAL_FRAME_COUNT = Math.max(2, portalSpriteConfig.frameCount || 8);
     var PORTAL_FRAME_WIDTH_RATIOS = [0.38, 0.43, 0.51, 0.60, 0.70, 0.79, 0.89, 1.0];
@@ -2378,7 +3027,65 @@ module.exports = {
     function currentRoundNumber() { return Math.max(1, Math.round(Number(progress && progress.round) || 1)); }
     function roundLengthMultiplierFor(roundNo) {
       roundNo = Math.max(1, Math.round(Number(roundNo) || 1));
-      return 1 + (roundNo - 1) * 0.5;
+      // [v318] 用户定案（2026-12-14 重设）：地图长度倍率 3 倍封顶 ——
+      //   第1轮1.0 / 第2轮1.5 / 第3轮2.0 / 第4轮2.5 / 第5轮起3.0。
+      //   相比 v256 的 2.5 封顶：多了「第5轮 3.0」这一档，第6轮以后不再增长（避免地图无限拉长卡顿）。
+      return Math.min(3, 1 + (roundNo - 1) * 0.5);
+    }
+    // —————— [v318] 分段镜像编排（正—反—正—反…）——————
+    // 用户定案：地图被拉长时，追加的每一段「复制原关卡」并交替做水平镜像 ——
+    //   第2段反向（由关末往关首走）、第3段再正向，形成「正·反·正」的节奏；
+    //   3 倍长度正好是 正·反·正 三段，2 倍是 正·反 两段。
+    // 末段不足一整段时（如 1.5 倍的半段、2.5 倍的半段）保持正向直铺：
+    //   半段镜像会让玩家一进尾段就撞上原关末的道具，观感像 bug。
+    // [v321] 用户定案的轮次地图表（1 段 = 原关卡长度 1.0）：
+    //   第1轮 ×1.0  正
+    //   第2轮 ×1.5  正 + 正(半)        ← 只多一半，不镜像（v323 起段间不画任何绿线/标注）
+    //   第3轮 ×2.0  正 + 反            ← 反向段由后往前镜像摆放
+    //   第4轮 ×2.5  正 + 反 + 正(半)   ← 第三段仍正向，只补半程
+    //   第5轮 ×3.0  正 + 反 + 正       ← 第六轮及以后与第五轮完全相同
+    // 镜像只作用于「关卡物件（食物/墙体/弹簧/弹跳球/锚点/风区）」的摆放位置，背景始终同一张、不翻转。
+    function roundSegmentPlansFor(roundNo) {
+      roundNo = Math.max(1, Math.round(Number(roundNo) || 1));
+      var extra = Math.max(0, roundLengthMultiplierFor(roundNo) - 1);
+      var plans = [], consumed = 0, guard = 0;
+      while (extra - consumed > 0.001 && guard++ < 16) {
+        var ratio = Math.min(1, extra - consumed);
+        var segmentNo = plans.length + 2;   // 第1段永远是原关卡本身
+        plans.push({
+          segmentNo: segmentNo,
+          lengthRatio: ratio,
+          // 偶数段镜像（第2段反、第4段反…），但「不足整段的末段」保持正向：
+          // 半段一旦镜像，玩家一进尾段就正对原关卡末尾的道具，观感像 bug。
+          mirrored: segmentNo % 2 === 0 && ratio >= 0.999
+        });
+        consumed += ratio;
+      }
+      return plans;
+    }
+    // 白幕说明用：'正 · 反 · 正(半)'（没有镜像段时返回空串 → 那行不画）
+    function roundMirrorPatternLabelFor(roundNo) {
+      var plans = roundSegmentPlansFor(roundNo);
+      if (!plans.length) return '';
+      var parts = ['正'], hasMirror = false;
+      for (var i = 0; i < plans.length; i++) {
+        var mirrored = !!plans[i].mirrored;
+        // 半程段标出来：第2轮/第4轮的末段只有 50%，写成「正」会被读成整段
+        parts.push(mirrored ? '反' : (plans[i].lengthRatio < 0.999 ? '正(半)' : '正'));
+        if (mirrored) hasMirror = true;
+      }
+      return hasMirror ? parts.join(' · ') : '';
+    }
+    function currentRoundMirrorPatternLabel() { return roundMirrorPatternLabelFor(currentRoundNumber()); }
+    // [v318] 预览开关：只影响「关卡长度与镜像编排」，计分/解锁/难度倍率仍走真实轮次。
+    function devRoundPreviewNumber() {
+      if (!isDevtools) return 0;
+      var preview = Math.round(Number(DEV_ROUND_PREVIEW) || 0);
+      return preview > 1 ? preview : 0;
+    }
+    function effectiveLayoutRoundNumber() {
+      var preview = devRoundPreviewNumber();
+      return preview > 0 ? preview : currentRoundNumber();
     }
     function currentRoundLengthMultiplier() { return roundLengthMultiplierFor(currentRoundNumber()); }
     function roundPhysicsSpeedMultiplierFor(roundNo) {
@@ -2391,16 +3098,14 @@ module.exports = {
     }
     function crowFlightSpeedMultiplierFor(roundNo) {
       roundNo = Math.max(1, Math.round(Number(roundNo) || 1));
-      // 首轮第10关与第2轮维持基础速度；第3轮起每轮再增加 10%。
+      // 首轮末关与第2轮维持基础速度；第3轮起每轮再增加 10%。
       return roundNo <= 2 ? 1 : 1 + Math.max(0, roundNo - 2) * 0.10;
     }
     function roundScoreMultiplierFor(roundNo) {
-      roundNo = Math.max(1, Math.round(Number(roundNo) || 1));
-      // 第1轮 1.00、第2轮 0.95、第3轮 0.90、第4轮 0.85、第5轮 0.80、第6轮 0.75、第7轮 0.70；
-      // 第7轮起到 7 折（0.70）封顶，第8轮及以后固定按 7 折计分，不再继续递减。
-      // 该折扣仅作用于「其他得分」（飞行/吐舌/高度/难度/时间等分），
-      // 食物得分与乌鸦/放屁扣分一律不打折。
-      return Math.max(0.70, 1 - Math.max(0, roundNo - 1) * 0.05);
+      // [v256] 用户定案：取消轮次分数折扣——难度已由地图长度/速度/乌鸦承担，
+      //   再对部分分数暗中打折只会让玩家困惑「同样的食物不同轮分数不同」。
+      //   恒返回 1，保留函数与 applyRoundScoreBonus 调用点，食物/扣分口径不变。
+      return 1;
     }
     function currentRoundScoreMultiplier() { return roundScoreMultiplierFor(currentRoundNumber()); }
     function applyRoundScoreBonus(points) {
@@ -2408,14 +3113,16 @@ module.exports = {
       return Math.max(0, Math.round(base * currentRoundScoreMultiplier()));
     }
 
-    function appendRoundPointItems(targetArray, sourceArray, sourceStart, sourceLength, destStart, roundNo, segmentNo, key) {
+    function appendRoundPointItems(targetArray, sourceArray, sourceStart, sourceLength, destStart, roundNo, segmentNo, key, mirrored) {
       var sourceEnd = sourceStart + sourceLength;
       for (var i = 0; i < sourceArray.length; i++) {
         var original = sourceArray[i];
         var ox = Number(original && original.x);
         if (!isFinite(ox) || ox < sourceStart || ox >= sourceEnd) continue;
         var copy = clone(original);
-        copy.x = Math.round(destStart + (ox - sourceStart));
+        var local = ox - sourceStart;
+        // [v318] 镜像段：段内坐标整体翻转（0 ↔ sourceLength），走起来就是「由后往前」。
+        copy.x = Math.round(destStart + (mirrored ? (sourceLength - local) : local));
         copy.id = String(copy.id || key || 'item') + '_r' + roundNo + '_s' + segmentNo + '_' + i;
         copy.roundGenerated = true;
         if (Object.prototype.hasOwnProperty.call(copy, 'collected')) copy.collected = false;
@@ -2426,7 +3133,7 @@ module.exports = {
       }
     }
 
-    function appendRoundRectItems(targetArray, sourceArray, sourceStart, sourceLength, destStart, roundNo, segmentNo, key) {
+    function appendRoundRectItems(targetArray, sourceArray, sourceStart, sourceLength, destStart, roundNo, segmentNo, key, mirrored) {
       var sourceEnd = sourceStart + sourceLength;
       for (var i = 0; i < sourceArray.length; i++) {
         var original = sourceArray[i];
@@ -2437,8 +3144,14 @@ module.exports = {
         var overlapEnd = Math.min(sourceEnd, ox + ow);
         if (overlapEnd <= overlapStart) continue;
         var copy = clone(original);
-        copy.x = Math.round(destStart + (overlapStart - sourceStart));
-        copy.w = Math.max(1, Math.round(overlapEnd - overlapStart));
+        var localStart = overlapStart - sourceStart;
+        var localEnd = overlapEnd - sourceStart;
+        // [v318] 镜像段：矩形按段内镜像摆放（左↔右），跨段的墙按裁剪后区间翻转，宽度不变。
+        var placedStart = mirrored ? (destStart + (sourceLength - localEnd)) : (destStart + localStart);
+        copy.x = Math.round(placedStart);
+        copy.w = Math.max(1, Math.round(localEnd - localStart));
+        // 水平镜像时，带横向风力的风区必须反向，否则「反向那段」的风会把人吹回原方向。
+        if (mirrored && Object.prototype.hasOwnProperty.call(copy, 'forceX')) copy.forceX = -Number(copy.forceX || 0) || 0;
         copy.id = String(copy.id || key || 'rect') + '_r' + roundNo + '_s' + segmentNo + '_' + i;
         copy.roundGenerated = true;
         if (Object.prototype.hasOwnProperty.call(copy, 'used')) copy.used = false;
@@ -2506,8 +3219,10 @@ module.exports = {
 
     function applyRoundStageRules(targetLevel) {
       if (!targetLevel || targetLevel.isTutorial) return targetLevel;
-      var roundNo = currentRoundNumber();
-      var lengthMultiplier = currentRoundLengthMultiplier();
+      // [v318] 地图几何按「预览轮次」计算（仅 IDE）；计分/解锁/难度仍走真实轮次 currentRoundNumber()。
+      var roundNo = effectiveLayoutRoundNumber();
+      var lengthMultiplier = roundLengthMultiplierFor(roundNo);
+      var segmentPlans = roundSegmentPlansFor(roundNo);
 
       var startX = Math.max(0, Number(targetLevel.start && targetLevel.start.x) || 0);
       var originalFinishX = Math.max(startX + 400, Number(targetLevel.finish && targetLevel.finish.x) || Number(targetLevel.width) - 160);
@@ -2536,25 +3251,58 @@ module.exports = {
       };
       var remaining = Math.max(0, newFinishX - originalFinishX);
       var sourceStart = Math.max(0, startX - 120);
-      var segmentNo = 1;
-      while (remaining > 0.5) {
-        var segmentLength = Math.min(baseDistance, remaining);
-        var destStart = originalFinishX + (segmentNo - 1) * baseDistance;
-        appendRoundPointItems(targetLevel.anchors, base.anchors, sourceStart, segmentLength, destStart, roundNo, segmentNo, 'anchor');
-        appendRoundPointItems(targetLevel.foods, base.foods, sourceStart, segmentLength, destStart, roundNo, segmentNo, 'food');
-        appendRoundPointItems(targetLevel.bumpers, base.bumpers, sourceStart, segmentLength, destStart, roundNo, segmentNo, 'bumper');
-        appendRoundRectItems(targetLevel.walls, base.walls, sourceStart, segmentLength, destStart, roundNo, segmentNo, 'wall');
-        appendRoundRectItems(targetLevel.windZones, base.windZones, sourceStart, segmentLength, destStart, roundNo, segmentNo, 'wind');
+      // [v318] 追加段按「正—反—正—反」交替复制（plans 由 roundSegmentPlansFor 统一下发）：
+      //   dest 偏移用 (segmentNo - 2) 因为第1段就是原关卡本身、不复制。
+      for (var pi = 0; pi < segmentPlans.length; pi++) {
+        var plan = segmentPlans[pi];
+        var segmentLength = Math.min(baseDistance, baseDistance * plan.lengthRatio, remaining);
+        if (segmentLength <= 0.5) break;
+        var destStart = originalFinishX + (plan.segmentNo - 2) * baseDistance;
+        var mirror = !!plan.mirrored;
+        appendRoundPointItems(targetLevel.anchors, base.anchors, sourceStart, segmentLength, destStart, roundNo, plan.segmentNo, 'anchor', mirror);
+        appendRoundPointItems(targetLevel.foods, base.foods, sourceStart, segmentLength, destStart, roundNo, plan.segmentNo, 'food', mirror);
+        appendRoundPointItems(targetLevel.bumpers, base.bumpers, sourceStart, segmentLength, destStart, roundNo, plan.segmentNo, 'bumper', mirror);
+        appendRoundRectItems(targetLevel.walls, base.walls, sourceStart, segmentLength, destStart, roundNo, plan.segmentNo, 'wall', mirror);
+        appendRoundRectItems(targetLevel.windZones, base.windZones, sourceStart, segmentLength, destStart, roundNo, plan.segmentNo, 'wind', mirror);
         remaining -= segmentLength;
-        segmentNo += 1;
       }
       return applyRoundMetadata(targetLevel, roundNo, lengthMultiplier, startX, originalFinishX, baseDistance, originalWidth, tailMargin);
     }
     // 每一轮都重复使用同一套解锁曲线。排行榜与永久累计总分不清零，
     // 但关卡解锁只读取“本轮累计分数”：永久累计总分 - 本轮起始总分。
+    // —————— [v311] 关卡资源自检：以后加第 13/14 关（含插到中间）漏配立刻报 ——————
+    //   以后新增关卡只需：① level_pack.json 的 stages 里插一条（带 cityId/title/backgroundImage/几何）
+    //   ② 若要用专属食物，在 STAGE_FOOD_POOLS 加一个 cityId 键 ③ 若要用开场隶书贴图，
+    //   在 STAGE_INTRO_TITLE_SLUGS 加 title→slug。漏了哪件，启动时这里直接列出来。
+    function auditStageResourceCoverage() {
+      var problems = [];
+      for (var _ai = MAIN_STAGE_START; _ai < STAGES.length; _ai++) {
+        var _as = STAGES[_ai] || {};
+        var _ano = _ai - MAIN_STAGE_START + 1;
+        var _aid = String(_as.cityId || "");
+        var _alabel = "第" + _ano + "关「" + String(_as.title || _as.name || "") + "」";
+        if (!_aid) { problems.push(_alabel + " 缺 cityId"); continue; }
+        if (!stageBackgroundAssets[_aid] && !_as.backgroundImage) problems.push(_alabel + " 缺背景图");
+        if (!STAGE_FOOD_POOLS[_aid]) problems.push(_alabel + " 缺食物池");
+      }
+      try {
+        if (problems.length) console.warn("[关卡自检] " + problems.length + " 项待补 → " + problems.join("；"));
+        else console.log("[关卡自检] " + FORMAL_STAGE_COUNT + " 个正式关资源齐全（cityId/背景/食物池）");
+      } catch (eAudit) {}
+    }
+    auditStageResourceCoverage();
+
     function unlockScoreForStage(index) {
       var no = formalStageNumber(index);
-      return no <= ALWAYS_UNLOCKED_FORMAL_COUNT ? 0 : Math.max(0, Math.round(Number(unlockScoreTable[no]) || 0));
+      if (no <= ALWAYS_UNLOCKED_FORMAL_COUNT) return 0;
+      var fixed = unlockScoreTable[no];
+      if (typeof fixed === 'number' && fixed > 0) return Math.max(0, Math.round(fixed));
+      // [v256] 未显式配置的关卡（第11关起）按等差递增自动外推，只认「位置序号」，
+      //   与城市名/关卡实体无关：第4关 5000，其后每关的级差再加 1000（3000/4000/5000…）。
+      //   令 k = no - 4，则门槛 = 5000 + 2500*k + 500*k*k（第11关47000/第12关57000）。
+      //   将来无论打乱城市顺序还是新增关卡，门槛都跟着位置自动算，不用改配置。
+      var k = Math.max(0, no - (ALWAYS_UNLOCKED_FORMAL_COUNT + 1));
+      return Math.max(0, Math.round(5000 + 2500 * k + 500 * k * k));
     }
     function roundUnlockBaseScoreFor(source) {
       source = source && typeof source === 'object' ? source : {};
@@ -2572,9 +3320,10 @@ module.exports = {
       return {
         stageIndex: clampStageIndex(index),
         formalNumber: no,
-        // 2026-10-01：level_pack 已写入 title，这里只作兜底（杭州 = 第 4 关）。
-        title: String(lv.title || (no === 1 ? '森林' : (no === 2 ? '农村' : (no === 3 ? '上海' : (no === 4 ? '杭州' : ('第' + no + '关')))))),
-        titleEn: String(lv.titleEn || (no === 1 ? 'FOREST' : (no === 2 ? 'COUNTRYSIDE' : (no === 3 ? 'SHANGHAI' : (no === 4 ? 'HANGZHOU' : ''))))),
+        // [v256] 城市名以关卡包 title 为唯一来源，兜底只用中性「第N关」，
+        //   不再按关次硬编码城市名——打乱城市顺序或改关名都不会错位。
+        title: String(lv.title || ('第' + no + '关')),
+        titleEn: String(lv.titleEn || ''),
         threshold: unlockScoreForStage(index)
       };
     }
@@ -2730,8 +3479,12 @@ module.exports = {
       score = Math.max(0, Math.round(Number(score) || 0));
       for (var i = MIN_UNLOCKED_STAGE + 1; i < STAGES.length; i++) {
         var need = unlockScoreForStage(i);
-        if (need > 0 && score >= need) highest = i;
-        else break;
+        // [v245/v256] need<=0 的关卡（前3关等）视为无条件开放并继续，不再 break，
+        //   保证「显示已解锁」与「实际能进」一致。第11关起门槛由等差公式自动外推
+        //   （47000/57000/…），因此 need>0 的关卡仍按本轮累计分正常逐级解锁。
+        if (need <= 0) { highest = i; continue; }
+        if (score >= need) { highest = i; continue; }
+        break;
       }
       return clampStageIndex(highest);
     }
@@ -2768,6 +3521,22 @@ module.exports = {
     function getStageTemplate(i) { return normalizeLevel(clone(STAGES[clampStageIndex(i)] || STAGES[0] || {})); }
 
     function loadProgress() {
+      // [v248] 开发者工具测试号本机成绩「一次性」归零开关。
+      //   背景：测试号本机打出的虚高分数（本次 60624）不在云端，是客户端插进榜单第 1 行的本机分，
+      //   存在 progress + score_hwm 两处；score_hwm 每次启动会抬回，只清 progress 无效。
+      //   铁律：仅开发者工具生效（isDevtools），真机恒不触发；只清本机键，绝不碰云端任何玩家数据。
+      //   触发：storage 里 DEV_SCORE_RESET_KEY !== DEV_SCORE_RESET_TOKEN 时清一次并写入 token，
+      //   之后重启不再清，玩家可正常从 0 重新测试。要再次清零，把 token 改成新值重新编译即可。
+      try {
+        if (isDevtools && wx.getStorageSync(DEV_SCORE_RESET_KEY) !== DEV_SCORE_RESET_TOKEN) {
+          var devResetKeys = [PROGRESS_KEY, SCORE_HWM_KEY, LEADERBOARD_KEY, PENDING_LEADERBOARD_KEY, PAUSE_RESUME_KEY];
+          for (var di = 0; di < devResetKeys.length; di++) {
+            try { wx.removeStorageSync(devResetKeys[di]); } catch (eDevResetDel) {}
+          }
+          try { wx.setStorageSync(DEV_SCORE_RESET_KEY, DEV_SCORE_RESET_TOKEN); } catch (eDevResetMark) {}
+          try { console.log('[dev-score-reset] 开发者工具测试号本机成绩已归零（仅 IDE，真机不受影响，云端未改动）'); } catch (eDevResetLog) {}
+        }
+      } catch (eDevReset) {}
       var fb = {
         totalScore: 0, bestScore: 0, runs: 0, totalFood: 0,
         currentStage: 0, unlockedStage: MIN_UNLOCKED_STAGE, pendingPortalStage: -1,
@@ -2776,7 +3545,8 @@ module.exports = {
         firstThreeCleared: 0,
         round: 1, pendingRoundTarget: 0,
         roundUnlockBaseScore: 0, roundUnlockRound: 1,
-        unlockSystemVersion: 0
+        unlockSystemVersion: 0,
+        visitedCities: {}
       };
       var out = fb;
       var stored = null;
@@ -2808,9 +3578,11 @@ module.exports = {
         Math.max(1, Math.round(Number(out.roundUnlockRound) || 1)) === out.round;
       var needsProgressResave = !(stored && isFinite(Number(stored.firstThreeCleared)));
       var recoveredPendingRound = false;
+      // [v227 · P0] 分数只增不减：读到空 / 读到被写小的旧档，也一律抬回历史最高水位，绝不降级。
+      try { if (raiseScoreToHighWater(out)) needsProgressResave = true; } catch (eHwmRaise) {}
 
       if (out.pendingRoundTarget > out.round) {
-        // 第10关已经完成但应用在穿越过场中退出：下次启动仍兑现下一轮，
+        // 末关已经完成但应用在穿越过场中退出：下次启动仍兑现下一轮，
         // 并从该时刻的永久累计总分重新计算新一轮解锁进度。
         out.round = out.pendingRoundTarget;
         out.currentStage = MAIN_STAGE_START;
@@ -2863,17 +3635,114 @@ module.exports = {
         out.lastCelebratedUnlockStage = clampStageIndex(STAGES.length - 1);
         out.firstThreeCleared = FIRST_SEQUENCE_FORMAL_COUNT;
       }
+      // [v314] 老存档补齐「已到达城市」：图鉴城市相册的彩色判定改用 visitedCities。
+      if (!out.visitedCities || typeof out.visitedCities !== 'object') { out.visitedCities = {}; needsProgressResave = true; }
+      try { if (backfillVisitedCities(out)) needsProgressResave = true; } catch (eCityBackfill) {}
+      // [v316] 开发者工具「分数加一笔」：放在 unlock 判定之后执行，才能用同一条官方门槛函数反推解锁关号。
+      //   为什么不改云端：leaderboard_players 的 score 走 _.max 只增不减，本机水位抬上去以后，
+      //   真机跑一次自然把云端顶到同一分；直写云库既有风险也没必要。
+      try {
+        var devBoostAmount = Math.round(Number(DEV_SCORE_BOOST_AMOUNT) || 0);
+        if (isDevtools && devBoostAmount !== 0 && wx.getStorageSync(DEV_SCORE_BOOST_KEY) !== DEV_SCORE_BOOST_TOKEN) {
+          out.totalScore = Math.max(0, Math.round(Number(out.totalScore) || 0)) + devBoostAmount;
+          // 分数到哪就该解锁到哪：复用 highestStageAllowedByScore，不另写第二套规则。
+          try {
+            var boostedUnlockStage = highestStageAllowedByScore(roundUnlockScoreFor(out), out.round);
+            if (boostedUnlockStage > out.unlockedStage) {
+              out.unlockedStage = boostedUnlockStage;
+              // 一次抬好几关不该连弹解锁庆祝：把「已庆祝水位」同步提到同一格。
+              out.lastCelebratedUnlockStage = boostedUnlockStage;
+            }
+          } catch (eBoostUnlock) {}
+          // 水位线立刻同步，否则下次启动 raiseScoreToHighWater 会把进度拉回旧值。
+          try { saveScoreHighWater(out.totalScore, out.bestScore); } catch (eBoostHwm) {}
+          try { wx.setStorageSync(DEV_SCORE_BOOST_KEY, DEV_SCORE_BOOST_TOKEN); } catch (eBoostMark) {}
+          needsProgressResave = true;
+          try {
+            console.log('[dev-score-boost] totalScore +' + devBoostAmount + ' → ' + out.totalScore +
+              '，unlockedStage=' + out.unlockedStage + '（仅 IDE，真机不受影响，云端未改动）');
+          } catch (eBoostLog) {}
+        }
+      } catch (eDevScoreBoost) {}
       if (needsProgressResave) {
         try { wx.setStorageSync(PROGRESS_KEY, out); } catch (ignoreProgressMigrationSave) {}
       }
       return out;
     }
+    // —————— [v227 · P0] 分数只增不减：独立「历史最高水位」 ——————
+    // 事故背景（用户 2026-12-12 18:56 定为 P0）：版本更新后永久累计分数被清零绝对不可接受，
+    //   线上已有大量玩家在玩，成绩必须保持。旧实现里永久累计只存在于 progress 这一个对象里，
+    //   一旦被任何来源写小（storage 读到空、暂停续玩档回退、旧档迁移分支），分数就永久变低且无从恢复。
+    // 现在加一条与 progress 完全独立的水位线，逻辑是「只增不减」：
+    //   ① 每次落盘都把 totalScore / bestScore 的历史最大值记到独立 key；
+    //   ② 每次启动加载 progress 后先与水位线取大 —— 任何路径都不可能把分数拉低；
+    //   ③ 云端排行榜拉到自己那条时，若云端分更高（本地被清过），反向补回本地与水位线。
+    var SCORE_HWM_KEY = 'super_tongue_axi_v50_score_hwm';
+    function loadScoreHighWater() {
+      try {
+        var v = wx.getStorageSync(SCORE_HWM_KEY);
+        if (!v || typeof v !== 'object') return { totalScore: 0, bestScore: 0 };
+        return {
+          totalScore: Math.max(0, Math.round(Number(v.totalScore) || 0)),
+          bestScore: Math.max(0, Math.round(Number(v.bestScore) || 0))
+        };
+      } catch (eHwmRead) { return { totalScore: 0, bestScore: 0 }; }
+    }
+    function saveScoreHighWater(total, best) {
+      try {
+        var curHwm = loadScoreHighWater();
+        var nextHwm = {
+          totalScore: Math.max(curHwm.totalScore, Math.max(0, Math.round(Number(total) || 0))),
+          bestScore: Math.max(curHwm.bestScore, Math.max(0, Math.round(Number(best) || 0))),
+          at: Date.now()
+        };
+        wx.setStorageSync(SCORE_HWM_KEY, nextHwm);
+        return nextHwm;
+      } catch (eHwmWrite) { return null; }
+    }
+    // 把 target（通常是 progress）抬到不低于水位线；返回是否发生抬升（需要回写）。
+    function raiseScoreToHighWater(target) {
+      if (!target || typeof target !== 'object') return false;
+      var hwm = loadScoreHighWater();
+      var changed = false;
+      if (hwm.totalScore > Math.max(0, Math.round(Number(target.totalScore) || 0))) { target.totalScore = hwm.totalScore; changed = true; }
+      if (hwm.bestScore > Math.max(0, Math.round(Number(target.bestScore) || 0))) { target.bestScore = hwm.bestScore; changed = true; }
+      return changed;
+    }
     // [v5.9.27] 写盘去重：关卡/进度在过关链路上会被连续 save 多次，内容没变就别写。
     var lastProgressSnap = null;
+    // [v235] 合并落盘：过关/结算那一瞬间，一帧里会连着改好几次进度（解锁刷新、榜单同步、最终关存档），
+    //   每次 saveProgress 都是一次同步 setStorageSync。开发者工具里单次就是几十~几百 ms 的同步 IPC，
+    //   叠 3~4 次正好就是玩家说的「过关卡一秒」。现在统一改成一个待写状态 + 一个 160ms 后的合并落盘，
+    //   切后台 / 回首页这种必须确定性的时机再 flushMergedPersist() 立刻写。
+    var mergedPersistTimer = null;   // 合并写盘定时器（progress + leaderboard 共用）
+    var mergedPersistDepth = 0;      // >0 = 正处于「只排队、不立即写」的窗口
+    function flushMergedPersist() {
+      if (mergedPersistDepth > 0) { scheduleMergedPersist(160); return; }   // 封锁期不许写，继续排队
+      if (mergedPersistTimer !== null) { try { clearTimeout(mergedPersistTimer); } catch (eMpT) {} mergedPersistTimer = null; }
+      try { saveProgress(); } catch (eMergedProgress) {}
+      try { saveLeaderboard(); } catch (eMergedLeaderboard) {}
+    }
+    function scheduleMergedPersist(delayMs) {
+      if (mergedPersistTimer !== null) return;
+      var wait = Math.max(0, Math.round(Number(delayMs) || 0));
+      try { mergedPersistTimer = setTimeout(function () { mergedPersistTimer = null; flushMergedPersist(); }, wait); }
+      catch (eMergedSetTimer) { mergedPersistTimer = null; }
+    }
+    function withMergedPersist(fn) {
+      mergedPersistDepth += 1;
+      try { return fn(); } finally {
+        mergedPersistDepth = Math.max(0, mergedPersistDepth - 1);
+        if (!mergedPersistDepth) scheduleMergedPersist(160);
+      }
+    }
     function saveProgress() {
+      // [v227 · P0] 先抬水位线再判去重：即使这次 progress 与上次快照相同，也保证最高分被记住。
+      try { saveScoreHighWater(progress.totalScore, progress.bestScore); } catch (eHwmSave) {}
       var snap = null;
       try { snap = JSON.stringify(progress); } catch (e0) { snap = null; }
       if (snap !== null && snap === lastProgressSnap) return;
+      if (mergedPersistDepth > 0) { scheduleMergedPersist(160); return; }   // [v235] 封锁期：排队合并写，别连做同步落盘
       try { wx.setStorageSync(PROGRESS_KEY, progress); lastProgressSnap = snap; } catch(e) {}
     }
     function markFirstSequenceStageCleared(index) {
@@ -3022,6 +3891,9 @@ module.exports = {
       else if (economyState.recoveredPlay > 0) economyState.recoveredPlay = 0;
       else return false;
       saveEconomyState();
+      // [v325] 真扣了次数＝玩家主动开了新局，计分板续玩令牌就地作废（与暂停续玩档
+      //   「真开新局才丢弃」同口径）。清失败不影响扣次数本身。
+      try { clearTallyContinueToken(); } catch (eClrTok) {}
       // 用完之后立即起冷却钟（免费次数与广告次数都消耗光了才起，有额度时不起）。
       startRecoveryIfNeeded();
       return true;
@@ -3041,6 +3913,10 @@ module.exports = {
         // [v5.9.28] 云端已知余额：最近一次与云端对话时云端的权威数字。
         // 对局中不再打云端，靠它 + 本地余额算净值，结算时一次补平。
         cloudBank: -1,
+        // [v224] 未确认流水净额：显示余额 = cloudBank + pendNet（见 giftRecalcBank）。
+        //   记账模型重写后，玩家「看完广告/付款解锁」当场记账，云端只在后台幂等确认，
+        //   再也不用「等回包 + 比较余额涨没涨」这种会永远判不到账的写法。
+        pendNet: 0,
         // 连续登录：streak 为当前连续天数，lastLoginDay 为最近领过的日期，streak7Day 记录最近一次发过 7 天大奖的日期
         loginStreak: 0, lastLoginDay: '', streak7Day: '',
         // [2026-11-15] 累计登入天数（**可不连续**）：皮肤解锁条件用。
@@ -3073,6 +3949,7 @@ module.exports = {
         potatoBank: Math.max(0, Math.round(Number(value.potatoBank) || 0)),
         totalEarned: Math.max(0, Math.round(Number(value.totalEarned) || 0)),
         cloudBank: isFinite(Number(value.cloudBank)) ? Math.round(Number(value.cloudBank)) : -1,
+        pendNet: Math.round(Number(value.pendNet) || 0),
         loginStreak: streakSafe,
         lastLoginDay: String(value.lastLoginDay || ''),
         streak7Day: String(value.streak7Day || ''),
@@ -3195,6 +4072,7 @@ module.exports = {
       for (var i = 0; i < list.length; i++) if (giftOpKey(list[i]) === key) return;
       list.push(op);
       scheduleGiftOpsStorage();   // 合并写盘：不在热路径同步写 Storage
+      try { giftOpsScheduleRetry(); } catch (eQueueRetry) {}   // [v224] 有待补流水就自己定时重放
     }
     // [v5.9.25] 从待补队列移除已确认落库的条目（按 opKey 精确匹配）。
     // 用途：预写队列（先入队再请求）在收到服务端成功回包后出队，
@@ -3210,21 +4088,143 @@ module.exports = {
       scheduleGiftOpsStorage();
     }
     // 用服务端回包覆盖本地镜像（唯一存取：数字永远以云端为准）
+    // [v224] 云端账本回填：只记「云端确认值」，显示余额一律由 cloudBank + pendNet 算出。
+    //   这样任何一次后台确认都不会让数字跳一下（确认前 +1 已算进 pendNet，确认后从 pendNet 扣掉、
+    //   同时 cloudBank 涨 1，净显示不变），也彻底消灭了「本地镜像偏高导致判不到账」这一类问题。
     function applyCloudLedger(p, opts) {
       if (!p || typeof p !== 'object') return false;
       var bank = Number(p.potatoBank);
       if (!isFinite(bank)) return false;
-      giftState.potatoBank = Math.max(0, Math.round(bank));
-      giftState.cloudBank = giftState.potatoBank;   // [v5.9.28] 记住云端已知值
+      giftState.cloudBank = Math.max(0, Math.round(bank));
+      try { giftRecalcBank(); } catch (eRecalc) { giftState.potatoBank = giftState.cloudBank; }
       if (isFinite(Number(p.totalEarned))) giftState.totalEarned = Math.max(0, Math.round(Number(p.totalEarned)));
       saveGiftState();
       refreshMenuStatusPopupBank();
       if (p.code === 'insufficient' && !(opts && opts.silent)) {
-        showToastMessage('黄金番薯不足：云端库存 ' + giftState.potatoBank);
+        showToastMessage('黄金番薯不足：还有 ' + giftState.potatoBank + ' 颗');
       }
       return p.ok === true;
     }
+
+    // —————— [v224] 流水记账（唯一允许改余额的口径）——————
+    // 显示余额 = 云端确认值(cloudBank) + 未确认流水净额(pendNet)。
+    //   · 看完广告：pendNet += 1 并立刻给玩家看（本地入账），云端后台幂等确认后再从 pendNet 扣掉；
+    //   · 买解锁：pendNet -= 10 并立刻点亮，云端确认扣款后同样从 pendNet 扣回来（云端值同步变低）。
+    //   · 任何时刻数字都自洽，不需要「猜这颗到没到」，也就没有「处理中」这种等待态。
+    function giftRecalcBank() {
+      var g = refreshGiftState();
+      var pend = Math.round(Number(g.pendNet) || 0);
+      var cloud = Math.round(Number(g.cloudBank));
+      // 还没跟云端同步过（cloudBank=-1）：把「显示余额 - 未确认净额」当作云端等效值，避免把 pendNet 算两遍
+      if (!isFinite(cloud) || cloud < 0) cloud = Math.max(0, Math.round(Number(g.potatoBank) || 0) - pend);
+      g.potatoBank = Math.max(0, cloud + pend);
+      return g.potatoBank;
+    }
+    // 乐观记账：玩家已经完成动作（看完广告 / 点了确认），立刻入账，不等云端。
+    function giftOptimisticApply(delta) {
+      var g = refreshGiftState();
+      var d = Math.round(Number(delta) || 0);
+      if (!d) return g.potatoBank;
+      g.pendNet = Math.round(Number(g.pendNet) || 0) + d;
+      g.potatoBank = Math.max(0, Math.round(Number(g.potatoBank) || 0) + d);
+      if (d > 0) g.totalEarned = Math.max(0, Math.round(Number(g.totalEarned) || 0) + d);
+      saveGiftState();
+      refreshMenuStatusPopupBank();
+      return g.potatoBank;
+    }
+    // 云端确认一笔未确认流水：云端值接管 cloudBank，同时把这笔的增量从 pendNet 扣掉。
+    //   幂等：这笔若已不在队列里（被别的路径先确认过），就不再动 pendNet，避免重复扣。
+    function giftConfirmPendingOp(op, p) {
+      var g = refreshGiftState();
+      var d = Math.round(Number(op && op.delta) || 0);
+      var key = op ? giftOpKey(op) : '';
+      var still = false;
+      try {
+        var list = loadGiftOps();
+        for (var i = 0; i < list.length; i++) { if (giftOpKey(list[i]) === key) { still = true; break; } }
+      } catch (eList) { still = false; }
+      if (d && still) g.pendNet = Math.round(Number(g.pendNet) || 0) - d;
+      var raw = p && Number(p.potatoBank);
+      if (isFinite(raw)) g.cloudBank = Math.max(0, Math.round(raw));
+      if (p && isFinite(Number(p.totalEarned))) g.totalEarned = Math.max(0, Math.round(Number(p.totalEarned)));
+      try { giftRecalcBank(); } catch (eRecalc2) {}
+      saveGiftState();
+      refreshMenuStatusPopupBank();
+      if (key) { try { removeGiftOps([key]); } catch (eDeqConf) {} }
+      return g.potatoBank;
+    }
+    // 有待补流水时每 15s 自己重放一次（幂等）：不依赖任何界面状态，也不阻塞玩家。
+    var giftOpsRetryTimer = null;
+    function giftOpsScheduleRetry() {
+      if (giftOpsRetryTimer !== null) return;
+      try {
+        if (typeof setTimeout !== 'function') return;
+        giftOpsRetryTimer = setTimeout(function () {
+          giftOpsRetryTimer = null;
+          var more = function () {
+            try { if (loadGiftOps().length) giftOpsScheduleRetry(); } catch (eMore) {}
+          };
+          try { flushGiftOps(more); } catch (eRetryFlush) { more(); }
+        }, 15000);
+      } catch (eSchRetry) {}
+    }
     // 重放待补队列：逐条串行，成功后出队；整条链失败则保留剩余条目等下次机会。
+    // ===== [v233] 账本流水「一次请求处理多条」=====
+    // 现场证据：[jank] 帧间隔 5309ms scene=score_tally，同屏 [perf] fps=20 upd=0ms draw=0ms
+    //   —— 逻辑与绘制都是 0ms，说明不是游戏算得慢，而是主线程被同步通道占住了。
+    // 根因：结算时 flushGiftOps 逐条串行发，开发者工具里每条 callFunction 同步阻塞 1~2.6 秒，
+    //   一局攒 3 条流水就是 5.3 秒卡顿（真机虽是异步，也会多唤醒两次后台通道）。
+    // 处置：能批量的账本流水合并成一次 batch_ops 请求；服务端不认识就本会话回落逐条，绝不丢账。
+    var LEDGER_BATCH_ACTIONS = {
+      claim_login: 1, credit_task: 1, spend: 1, grant_skin: 1, unlock_skin: 1,
+      jieqi_unlock: 1, grant_ad: 1, grant_jieqi_ad: 1, report_bank: 1
+    };
+    var giftBatchUnsupported = false;
+    function isBatchableLedgerOp(op) {
+      return !!(op && op.action && Object.prototype.hasOwnProperty.call(LEDGER_BATCH_ACTIONS, String(op.action)));
+    }
+    function buildLedgerPayload(op) {
+      var payload = { action: op.action };
+      if (op.taskId) payload.taskId = String(op.taskId);
+      if (op.spendId) { payload.spendId = String(op.spendId); payload.count = Math.max(1, Math.round(Number(op.count) || 1)); }
+      if (op.grantId) payload.grantId = String(op.grantId);
+      if (op.term) { payload.term = Math.max(1, Math.round(Number(op.term) || 0)); payload.mode = String(op.mode || 'buy'); }
+      return payload;
+    }
+    // 单条确认：出队 + 云端确认值回填（批量与逐条两条路径共用，口径完全一致）
+    function confirmOneLedgerOp(op, row) {
+      try {
+        if (op && isFinite(Number(op.delta)) && Math.round(Number(op.delta)) !== 0) giftConfirmPendingOp(op, row);
+        else applyCloudLedger(row, { silent: true });
+      } catch (eConfirm) { try { applyCloudLedger(row, { silent: true }); } catch (eConfirm2) {} }
+      try { removeGiftOps([giftOpKey(op)]); } catch (eDeq) {}
+      if (row && row.ok === true && Number(row.granted) > 0 && op && op.action !== 'grant_ad') {
+        dailyLoginPopup.pending = true; dailyLoginPopup.active = false;
+      }
+    }
+    // 逐条串行（旧路径 / 服务端不认识批量时的回落路径）：先成功先出队，失败保留剩余队列
+    function flushGiftOpsSequential(list, done, doneKeys) {
+      var idx = 0;
+      var step = function () {
+        if (idx >= list.length) { giftOpsFlushing = false; removeGiftOps(doneKeys); done(); return; }
+        var op = list[idx++];
+        var onOk = function (res) {
+          var p = res && res.result ? res.result : res;
+          try {
+            if (op && isFinite(Number(op.delta)) && Math.round(Number(op.delta)) !== 0) giftConfirmPendingOp(op, p);
+            else applyCloudLedger(p, { silent: true });
+          } catch (ePendOk) { applyCloudLedger(p, { silent: true }); }
+          doneKeys.push(giftOpKey(op));
+          removeGiftOps([giftOpKey(op)]);
+          if (p && p.ok === true && Number(p.granted) > 0 && op.action !== 'grant_ad') { dailyLoginPopup.pending = true; dailyLoginPopup.active = false; }
+          step();
+        };
+        var onFail = function () { giftOpsFlushing = false; removeGiftOps(doneKeys); done(); };
+        try { safeCloudCall({ name: 'account', data: buildLedgerPayload(op), success: onOk, fail: onFail }); }
+        catch (e) { onFail(); }
+      };
+      step();
+    }
     function flushGiftOps(cb) {
       var done = function () { if (typeof cb === 'function') { try { cb(); } catch (e) {} } };
       // 纯净沙盒：绝不重放待补队列（启动链 initGiftFromCloud→claimDailyLogin 之后会调到这里，
@@ -3236,37 +4236,48 @@ module.exports = {
       giftOpsFlushing = true;
       // 云调用无回调（网络挂起）时别把队列永久锁死：8 秒后自动解锁，下次再补。
       try { if (typeof setTimeout === 'function') setTimeout(function () { giftOpsFlushing = false; }, 8000); } catch (e) {}
-      var idx = 0;
       var doneKeys = [];
-      var step = function () {
-        // [v5.9.25] 收尾只移除已确认落库的条目：原实现 saveGiftOps([]) 会把补交期间新产生的
-        // 获得/消耗一并清掉（玩家刚捡的金番薯就此丢失）。
-        if (idx >= list.length) { giftOpsFlushing = false; removeGiftOps(doneKeys); done(); return; }
-        var op = list[idx++];
-        var payload = { action: op.action };
-        if (op.taskId) payload.taskId = String(op.taskId);
-        if (op.spendId) { payload.spendId = String(op.spendId); payload.count = Math.max(1, Math.round(Number(op.count) || 1)); }
-        if (op.grantId) payload.grantId = String(op.grantId);
-        var onOk = function (res) {
-          var p = res && res.result ? res.result : res;
-          applyCloudLedger(p, { silent: true });
-          doneKeys.push(giftOpKey(op));
-          removeGiftOps([giftOpKey(op)]);
-          // 仅登录/任务补发才弹「每日福利」弹窗；广告补次重放不弹，否则会误触发每日登录弹窗
-          if (p && p.ok === true && Number(p.granted) > 0 && op.action !== 'grant_ad') { dailyLoginPopup.pending = true; dailyLoginPopup.active = false; }
-          step();
-        };
-        var onFail = function () {
-          // 网络仍不可用：已成功的出队，其余原样保留，下次再补，绝不本地记账。
-          giftOpsFlushing = false;
-          removeGiftOps(doneKeys);
-          done();
+      var batchable = [];
+      for (var bi = 0; bi < list.length; bi++) if (isBatchableLedgerOp(list[bi])) batchable.push(list[bi]);
+      if (!giftBatchUnsupported && batchable.length > 1) {
+        var opsPayload = [];
+        for (var pi = 0; pi < batchable.length; pi++) opsPayload.push(buildLedgerPayload(batchable[pi]));
+        var fallback = function () {
+          try { flushGiftOpsSequential(list, done, doneKeys); }
+          catch (eFallback) { giftOpsFlushing = false; removeGiftOps(doneKeys); done(); }
         };
         try {
-          wx.cloud.callFunction({ name: 'account', data: payload, success: onOk, fail: onFail });
-        } catch (e) { onFail(); }
-      };
-      step();
+          safeCloudCall({
+            name: 'account',
+            data: { action: 'batch_ops', ops: opsPayload },
+            success: function (res) {
+              var rr = res && res.result ? res.result : null;
+              if (!rr || rr.batch !== true || !Array.isArray(rr.results)) {
+                // 服务端还是旧版（不认识 batch_ops）：本会话不再尝试，直接回落逐条
+                try { if (rr && String(rr.errMsg || '').indexOf('unknown action') === 0) giftBatchUnsupported = true; } catch (eUnk) {}
+                fallback();
+                return;
+              }
+              for (var i = 0; i < batchable.length; i++) {
+                var opB = batchable[i];
+                confirmOneLedgerOp(opB, rr.results[i] || {});
+                doneKeys.push(giftOpKey(opB));
+              }
+              giftOpsFlushing = false;
+              removeGiftOps(doneKeys);
+              done();
+            },
+            fail: function () {
+              // 网络失败：保留队列，下次再补（与逐条路径完全一致）
+              giftOpsFlushing = false;
+              removeGiftOps(doneKeys);
+              done();
+            }
+          });
+          return;
+        } catch (eBatchCall) { giftBatchUnsupported = true; }
+      }
+      flushGiftOpsSequential(list, done, doneKeys);
     }
     function grantGoldenPotato(count, label, silent) {
       count = Math.max(1, Math.round(Number(count) || 1));
@@ -3283,20 +4294,10 @@ module.exports = {
       saveGiftState();
       syncGiftToCloud();
       triggerHaptic('light');
-      if (!silent) showToastMessage((label ? label + '：' : '') + '黄金番薯 +' + count + '（库存 ' + giftState.potatoBank + '）');
+      if (!silent) { playPotatoRewardSound(); showToastMessage((label ? label + '：' : '') + '黄金番薯 +' + count + '（库存 ' + giftState.potatoBank + '）'); }
       return giftState.potatoBank;
     }
-    function spendGoldenPotato(count) {
-      count = Math.max(1, Math.round(Number(count) || 1));
-      refreshGiftState();
-      if (giftState.potatoBank < count) return false;
-      // [v5.9.28] 对局中不再碰云端。每次 wx.cloud.callFunction 在开发者工具里都是一次
-      // 秒级同步阻塞（现场实测 [jank] update 1285ms scene=playing 就是它），
-      // 玩家体感「一有状况就卡」。现在只改本地镜像，净值在「每局结算」一次补平。
-      giftState.potatoBank = Math.max(0, Math.round(Number(giftState.potatoBank) || 0) - count);
-      saveGiftState();
-      return true;
-    }
+    // [v225] 旧版 spendGoldenPotato（只改本地镜像）已并入下方「流水口径」版本，不再重复定义。
     // —————— [v5.9.21] 「口袋番薯」成为唯一货币：显示 / 消耗 / 发放三处口径统一 ——————
     // 背景：旧逻辑里对局内 HUD 显示的是 goldenSkillState.points（每局硬发 1 次），
     // 而玩家口袋里的 potatoBank（如 124 颗）只用于复活与解锁皮肤，两者完全脱钩，
@@ -3312,118 +4313,61 @@ module.exports = {
       if (giftCloudEnabled()) return Math.max(0, Math.round(goldenPotatoBank())) + localBonus;
       return localBonus;                                   // 无云端兜底：仅本地次数
     }
-    // 广告/分享看片奖励：真实入账 +1 颗口袋番薯（乐观 +1，回包以服务端为准；离线入队重放）
-    // [v5.9.22] 统一「番薯入账」唯一出口：任何来源（广告/分享/局内拾取/出框）的 +1 都走这里。
-    // 规则：本地先乐观 +1（玩家立刻看到）→ 异步调 account.grant_ad 写云端台账（grantId 幂等）
-    // → 回包用云端权威值覆盖本地；调用失败/离线时入待补队列，下次联网自动重放。
+    // [v225] 番薯收支统一「流水口径」（唯一允许改余额的写法）：
+    //   任何 +1 / -N 都先入待补队列（grantId/spendId 幂等 + 落盘）→ 乐观入账 pendNet；
+    //   显示余额永远 = cloudBank（云端确认值） + pendNet（未确认流水净额），
+    //   所以中途任何一次云端回填都不会抹掉刚吃到的那颗（旧写法直接改 potatoBank，回填即被重算吞掉）。
+    //   沙盒 / 离线构建只走本地账本，不入队、不写云。
+    function potatoCloudReady() {
+      return !!(giftCloudEnabled() && !devFreshMode() && typeof wx !== "undefined" && wx.cloud && wx.cloud.callFunction);
+    }
+    function potatoOpId(prefix) {
+      return prefix + Date.now().toString(36) + Math.floor(Math.random() * 1e6).toString(36);
+    }
     function earnGoldenPotato(label, silent) {
       refreshGiftState();
-      giftState.potatoBank = Math.max(0, Math.round(Number(giftState.potatoBank) || 0)) + 1;
-      giftState.totalEarned = Math.max(0, Math.round(Number(giftState.totalEarned) || 0)) + 1;
-      saveGiftState();
-      // [v5.9.28] 与消耗对称：局内拾取/复活奖励都只记本地，结算时按净值一次同步，
-      // 绝不在对局热路径上发云调用（那是「一有状况就卡」的直接原因）。
-      if (!silent) showToastMessage((label ? label + '：' : '') + '黄金番薯 +1（库存 ' + giftState.potatoBank + '）');
+      var bankNext = Math.max(0, Math.round(Number(giftState.potatoBank) || 0)) + 1;
+      var earnedNext = Math.max(0, Math.round(Number(giftState.totalEarned) || 0)) + 1;
+      if (!potatoCloudReady()) {
+        giftState.potatoBank = bankNext;
+        giftState.totalEarned = earnedNext;
+        saveGiftState();
+        if (!silent) { playPotatoRewardSound(); showToastMessage((label ? label + "：" : "") + "黄金番薯 +1（库存 " + giftState.potatoBank + "）"); }
+        return giftState.potatoBank;
+      }
+      // 先落盘再改显示：极端中断时最差只是数字没跳，云端这颗不会丢。
+      try { queueGiftOp({ action: "grant_ad", grantId: potatoOpId("pg"), delta: 1 }); } catch (eQ) {}
+      try { giftOptimisticApply(1); }
+      catch (eOpt) { giftState.potatoBank = bankNext; giftState.totalEarned = earnedNext; saveGiftState(); }
+      if (!silent) { playPotatoRewardSound(); showToastMessage((label ? label + "：" : "") + "黄金番薯 +1（库存 " + giftState.potatoBank + "）"); }
       return giftState.potatoBank;
     }
-    // —————— [v5.9.28] 番薯云同步：只在「每局结算」发生一次 ——————
-    // 用户口径（已两次强调）：对局中不要同步，一局结束同步一次就够。
-    // 旧实现每次获得/消耗都发 wx.cloud.callFunction，而开发者工具里单次云调用是秒级同步阻塞
-    // （现场 [jank] update 1285ms scene=playing），结算时还要连发 4~5 次
-    // （[jank] update 5247ms scene=finish_slowmo）。玩家体感就是「一有状况就卡」。
-    // 现在：
-    //   ① 对局中：只改本地镜像，云端一次都不碰；
-    //   ② 结算时：用「本地余额 − 云端已知余额」的净值一次补平
-    //        本地少 → 一次 spend(count)；本地多 → 逐颗 grant_ad（≤5，服务端每日上限兜底）
-    //   ③ 首次（cloudBank 未知）先 get 一次拿权威值，之后不再反复问；
-    //   ④ ★红线不变：客户端绝不设置余额，只提交带幂等 ID 的增量操作。
-    function syncPotatoBankAtRunEnd(stageLabel, doneCb, waitLeft) {
-      var finish = function () { if (typeof doneCb === 'function') { try { doneCb(); } catch (e) {} } };
-      // 结算算净值前，必须等会改余额的请求（claim_login / credit_task）都回包，
-      // 否则拿旧的 cloudBank 去算 net 会多补一笔（重复发番薯）。
-      if (cloudLedgerInflight > 0) {
-        var waited = (typeof waitLeft === 'number') ? waitLeft : 0;
-        if (waited >= 6) {
-          try { console.log('[gift] 结算同步：还有 ' + cloudLedgerInflight + ' 个请求未回包，本局跳过（下一局自动补平）'); } catch (eWait) {}
-          finish();
-          return;
-        }
-        try {
-          setTimeout(function () { syncPotatoBankAtRunEnd(stageLabel, doneCb, waited + 1); }, 500);
-        } catch (eWait2) {}
-        return;
+    function spendGoldenPotato(count) {
+      count = Math.max(1, Math.round(Number(count) || 1));
+      refreshGiftState();
+      if (giftState.potatoBank < count) return false;
+      if (!potatoCloudReady()) {
+        giftState.potatoBank = Math.max(0, Math.round(Number(giftState.potatoBank) || 0) - count);
+        saveGiftState();
+        return true;
       }
+      // [v225] 扣费同样走流水：乐观扣（pendNet -count）+ 入队；云端确认后只校准 cloudBank。
+      //   对局热路径不主动发请求（15s 自驱重放 / 结算 flush 补交），绝不阻塞弹射。
+      try { queueGiftOp({ action: "spend", spendId: potatoOpId("ps"), count: count, delta: -count }); } catch (eQS) {}
+      try { giftOptimisticApply(-count); }
+      catch (eOptS) { giftState.potatoBank = Math.max(0, Math.round(Number(giftState.potatoBank) || 0) - count); saveGiftState(); }
+      return true;
+    }
+    // —————— [v225] 结算同步：只把流水队列补交干净 ——————
+    // 旧版用「本地 − 云端净值」补交（本地多→逐颗 grant_ad 最多 5 颗；本地少→一次 spend），
+    // 缺点：靠猜、每局封顶 5 颗、还和广告共用每日上限，超出即真丢。
+    // 现在全部收支都已入队（幂等 + 落盘），结算只需 flushGiftOps，账自然对齐。
+    function syncPotatoBankAtRunEnd(stageLabel, doneCb) {
+      var finish = function () { if (typeof doneCb === "function") { try { doneCb(); } catch (e) {} } };
       if (!giftCloudEnabled() || !giftCloudReady) { finish(); return; }
-      // 纯净沙盒：结算不做番薯净值对账（否则会按本地沙盒余额往外发 grant_ad / spend）。
       if (devFreshMode()) { finish(); return; }
-      if (typeof wx === 'undefined' || !wx.cloud || !wx.cloud.callFunction) { finish(); return; }
-
-      var known = Math.round(Number(giftState.cloudBank));
-      if (!isFinite(known) || known < 0) {
-        // 还不知道云端当前值：问一次（每台设备/每次重装只发生一次）
-        try {
-          wx.cloud.callFunction({
-            name: 'account',
-            data: { action: 'get' },
-            success: function (res) {
-              var p = res && res.result ? res.result : res;
-              if (p && p.ok === true) applyCloudLedger(p, { silent: true });
-              finish();
-            },
-            fail: finish
-          });
-        } catch (e) { finish(); }
-        return;
-      }
-
-      var local = Math.max(0, Math.round(Number(giftState.potatoBank) || 0));
-      var net = local - known;
-      if (!net) {
-        try { console.log('[gift] 结算同步：本地 ' + local + ' / 云端 ' + known + '（一致，无需补交）'); } catch (e0) {}
-        finish();
-        return;
-      }
-
-      if (net < 0) {
-        // 本地少了 = 本局消耗没落库：一次 spend 把差额扣掉（spendId 幂等）
-        var need = Math.min(20, -net);
-        var spendId = 'rs' + Date.now().toString(36) + Math.floor(Math.random() * 1e6).toString(36);
-        try {
-          wx.cloud.callFunction({
-            name: 'account',
-            data: { action: 'spend', count: need, spendId: spendId },
-            success: function (res) {
-              var p = res && res.result ? res.result : res;
-              applyCloudLedger(p, { silent: true });
-              try { console.log('[gift] 结算同步：本地 ' + local + ' / 云端 ' + known + ' → 补扣 ' + need + '，云端 ' + (p && p.potatoBank)); } catch (e1) {}
-              finish();
-            },
-            fail: finish
-          });
-        } catch (e2) { finish(); }
-        return;
-      }
-
-      // 本地多了 = 本局获得没落库：逐颗 grant_ad 补发（grantId 幂等 + 服务端每日上限）
-      var grants = Math.min(5, net);
-      var left = grants;
-      var settleOne = function () { left -= 1; if (left <= 0) finish(); };
-      for (var gi = 0; gi < grants; gi++) {
-        var grantId = 'rg' + Date.now().toString(36) + gi + Math.floor(Math.random() * 1e6).toString(36);
-        try {
-          wx.cloud.callFunction({
-            name: 'account',
-            data: { action: 'grant_ad', grantId: grantId },
-            success: function (res) {
-              var p = res && res.result ? res.result : res;
-              applyCloudLedger(p, { silent: true });
-              try { console.log('[gift] 结算同步：本地 ' + local + ' / 云端 ' + known + ' → 补发获得 ' + grants + ' 颗，云端 ' + (p && p.potatoBank)); } catch (e3) {}
-              settleOne();
-            },
-            fail: settleOne
-          });
-        } catch (e4) { settleOne(); }
-      }
+      if (typeof wx === "undefined" || !wx.cloud || !wx.cloud.callFunction) { finish(); return; }
+      try { flushGiftOps(finish); } catch (eFlushEnd) { finish(); }
     }
     // —————— [v5.9.29] 静默云端队列：过关瞬间一次云调用都不发 ——————
     // 用户最终口径：「过关时不要马上传云端；记分板结算滚动完时同步云端」。
@@ -3446,8 +4390,13 @@ module.exports = {
       //   ① 待办留在内存队列里，场景一切换（setScene 末尾会踢一次）立刻 flush；
       //   ② wx.onHide 会把待补队列落盘（super_tongue_axi_v70_gift_ops），
       //      即使玩家在计分板直接强杀，下次启动也会按幂等 ID 补交，不会丢。
-      if (scene === 'next_level' || scene === 'menu' || scene === 'leaderboard' ||
-          scene === 'unlock_gate' || scene === 'game_over') return true;
+      // [v240] unlock_gate / next_level 一并剔除：这两处都是「画面正在动」的现场。
+      //   现场证据：解锁门出彩带时 [jank] 帧间隔 4689ms scene=unlock_gate，同屏
+      //   [perf] fps=10 upd=0ms draw=1ms —— 逻辑与绘制都是 0ms，主线程被同步云调用占死。
+      //   开发者工具里 wx.cloud.callFunction 单次同步阻塞 1~2.6 秒，一次过关要发两条
+      //   （gift 批量入账 + 番薯净值对账），叠起来正好把彩带冻住 4 秒以上。
+      //   现在只在真正的静止画面（首页 / 榜单 / 结算）发；队列照旧落盘，切后台也不会丢。
+      if (scene === 'menu' || scene === 'leaderboard' || scene === 'game_over') return true;
       return false;
     }
     function enqueueSilentCloud(item, delay) {
@@ -3563,7 +4512,7 @@ module.exports = {
       if (giftCloudEnabled() && typeof wx !== 'undefined' && wx.cloud && wx.cloud.callFunction) {
         beginCloudLedger();
         try {
-          wx.cloud.callFunction({
+          safeCloudCall({
             name: 'account',
             data: { action: 'claim_login' },
             complete: endCloudLedger,
@@ -3581,6 +4530,7 @@ module.exports = {
                 saveGiftState();
                 clearPendingGiftSync();
                 if (Number(p.granted) > 0) {
+                  playPotatoRewardSound();   // [v334] 登录奖励到账音
                   dailyLoginPopup.pending = true;
                   dailyLoginPopup.active = false;
                 }
@@ -3617,13 +4567,13 @@ module.exports = {
       done2();
       return true;
     }
-    // 每日任务：完成即发（每天每个任务限 1 次，各 +1 黄金番薯，次日自动重置）
+    // 每日任务：完成即发（每天每个任务限 1 次，次日自动重置）
+    // [v225] 用户 2026-12-12 定案：完成 1 局游戏 / 通关 1 个关卡 两项删除，不再发番薯。
     var DAILY_TASKS = [
-      { id: 'play_run', label: '完成 1 局游戏', reward: 1 },
-      { id: 'clear_level', label: '通关 1 个关卡', reward: 1 },
       { id: 'share', label: '分享给好友 1 次', reward: 1 },
-      // [2026-12-08 游戏圈推荐] 完成推荐 → +10 颗（金额以服务端白名单为准，此处 reward 仅本地展示/沙盒兜底）
-      { id: 'game_recommend', label: '推荐游戏给朋友', reward: 10 }
+      // [2026-12-08 游戏圈推荐] 完成推荐 → 原服务端定价 10 颗；[v326] 用户 2026-12-14 定案降到 5 颗
+      //   （10 颗≈2.5 次复活，远超登录奖励 +2，占比失衡）。金额以服务端白名单为准，此处仅本地展示/沙盒兜底。
+      { id: 'game_recommend', label: '推荐游戏给朋友', reward: 5 }
     ];
     // [v5.9.29] 任务领取的「云调用」单独抽出来：过关时只入队，真正发请求交给静默队列。
     // 调用方：① creditDailyTask（deferred=false，主菜单/分享等非过场时机）；
@@ -3634,7 +4584,7 @@ module.exports = {
       if (!giftCloudEnabled() || typeof wx === 'undefined' || !wx.cloud || !wx.cloud.callFunction) { finish(); return; }
       beginCloudLedger();
       try {
-        wx.cloud.callFunction({
+        safeCloudCall({
           name: 'account',
           data: { action: 'credit_task', taskId: taskId },
           complete: function () { endCloudLedger(); finish(); },
@@ -3649,6 +4599,7 @@ module.exports = {
               saveGiftState();
               clearPendingGiftSync();
               if (Number(p.granted) > 0) {
+                playPotatoRewardSound();   // [v334] 任务奖励到账音
                 // 2026-10-10：过关任务改结算飘字（用户指定文案，两行），其余任务保留 Toast。
                 if (taskId === 'play_run') activatePlayRewardBanner();
                 else showToastMessage('任务完成 · ' + (def && def.label || taskId) + '：黄金番薯 +' + p.granted + '（库存 ' + giftState.potatoBank + '）');
@@ -3829,11 +4780,7 @@ module.exports = {
     function isPotatoSkinActive() { return activeSkinId() === 'potato'; }
     function isBainiangziSkinActive() { return activeSkinId() === 'bainiangzi'; }
     function isXiaoqingSkinActive() { return activeSkinId() === 'xiaoqing'; }
-    // 2026-10-08：蛇娘（白娘子 / 小青）共用一套「脚下白云」放屁特效，其余皮肤保持原黄绿气体。
-    function isSnakeMaidSkinActive() {
-      var id = activeSkinId();
-      return id === 'bainiangzi' || id === 'xiaoqing';
-    }
+    // [v324] 蛇娘「脚下白云」特效已整体删除（用户实测云雾会涌到头部），isSnakeMaidSkinActive 随之移除。
     // 2026-10-05：移除「蛇娘首鸦掉头」行为，乌鸦恢复正常（不再为白娘子/小青让路）。
     function isPotatoPhaseActive() {
       return isPotatoSkinActive() && player && (Number(player.fartBoostTimer) || 0) > 0;
@@ -3866,9 +4813,9 @@ module.exports = {
       }
     }
     // 2026-10-10 蝠侠能力「滑翔」：**只有「连击滑翔」一种触发方式**（旧的「飞出画面上缘→下降回中部自动起跳」已删除）。
-    // 触发：连击(连续按两下)，第1下按住结束时没挂到锚点 → 武装；连击窗口内按住第2下 → 滑翔 2.5s。
-    // 结束：滑翔中松开按钮 → 立刻恢复正常；或 2.5s 到点自动恢复正常。
-    var batComboGlide = { armed: false, armedAt: 0, active: false, timer: 0, duration: 2.5 };
+    // 触发：连击(连续按两下)，第1下按住结束时没挂到锚点 → 武装；连击窗口内按住第2下 → 滑翔 2s。
+    // 结束：滑翔中松开按钮 → 立刻恢复正常；或 2s 到点自动恢复正常。
+    var batComboGlide = { armed: false, armedAt: 0, active: false, timer: 0, duration: 2 };
     var BAT_COMBO_GLIDE_WINDOW = 0.6; // 连击窗口(秒)：第1下松手后，第2下须在此窗口内按下才算连击
     function isBatGlideActive() {
       return isBatSkinActive() && scene === 'playing' && !isSnakeFormActive()
@@ -3887,7 +4834,7 @@ module.exports = {
       if (!isBatSkinActive() || scene !== 'playing' || isSnakeFormActive()) {
         player.gliding = 0; player.glideArmed = 0; batComboGlide.active = false; return;
       }
-      // 连击滑翔：2.5s 计时，到点自动恢复正常（清滑翔态，物理交回正常）。
+      // 连击滑翔：2s 计时，到点自动恢复正常（清滑翔态，物理交回正常）。
       if (batComboGlide.active) {
         batComboGlide.timer += dt;
         if (batComboGlide.timer >= batComboGlide.duration) { finishBatComboGlide(); return; }
@@ -3919,7 +4866,7 @@ module.exports = {
     }
 
     // —— 蝠侠·连击滑翔（2026-10-10）——
-    // 触发：连击(连续按两下)。第1下按住结束时若没挂到锚点 → 武装；连击窗口内按住第2下 → 启动 2.5s 滑翔。
+    // 触发：连击(连续按两下)。第1下按住结束时若没挂到锚点 → 武装；连击窗口内按住第2下 → 启动 2s 滑翔。
     // 表现：用过关时的飞行图片（蝠侠 victory/空中滑翔同用 drawGlideFrame 展翼图），往前飞+5°微微下降，到点自动恢复正常。
     // 结束：滑翔中松开按钮 → 立刻 finishBatComboGlide()（见 handleRelease）。
     function armBatComboGlide() {
@@ -4161,6 +5108,9 @@ module.exports = {
         equipped: equipped,
         actionLabel: actionLabel,
         actionMode: actionMode,
+        // [v327] 番薯购买型皮肤：锁定卡底部按钮改显「未解锁」，点击走确认弹窗
+        buyCost: (!owned && actionMode === 'buy')
+          ? Math.max(1, Math.round(Number((def.unlock || {}).cost) || 1)) : 0,
         evtLocked: lockedEvt,
         progressText: lockedEvt ? (SKIN_EVENT_LOCKED_TIP.replace('\n', ' · ')) : req.progressText,
         // [2026-11-15] 点击卡片/穿戴按钮时弹出的「获得条件」说明（多行文本，\n 分段）。
@@ -4210,9 +5160,71 @@ module.exports = {
       skinWheelDragging = false;
       skinWheelDragArmed = false;
       skinWheelPendingTap = '';
+      closeSkinBuyConfirm();   // [v327] 面板关闭时一并收起购买确认弹窗，避免残影
+      stopSkinCelebrate();     // [v328] 过场未播完就关面板 → 直接收尾，避免残影
+    }
+    // —————— [v327] 番薯购买确认弹窗 ——————
+    //   用户 2026-12-14 反馈：点「查看条件」直接就扣番薯解锁了，不对。
+    //   新口径：锁定番薯皮肤底部按钮显示「未解锁」，点击弹「消耗 X 颗黄金番薯解锁？」，
+    //   只有按「是」才真正扣费解锁；「否」或点空白处只收起弹窗。
+    var skinBuyConfirm = { active: false, skinId: '', name: '', cost: 0 };
+    function openSkinBuyConfirm(def) {
+      var unlock = (def && def.unlock) || {};
+      skinBuyConfirm.active = true;
+      skinBuyConfirm.skinId = String((def && def.id) || '');
+      skinBuyConfirm.name = String((def && def.name) || skinBuyConfirm.skinId);
+      skinBuyConfirm.cost = Math.max(1, Math.round(Number(unlock.cost) || 1));
+      triggerHaptic('light');
+      playUiClickSound();
+    }
+    function closeSkinBuyConfirm() { skinBuyConfirm.active = false; skinBuyConfirm.skinId = ''; }
+    // [v328] 购买庆祝过场（用户 2026-12-14）：购买成功后停在皮肤页——
+    //   立绘金色光晕发亮 → 按钮亮起「已解锁」→ 过渡成「✓ 已穿戴」，dur 秒后自动收尾。
+    var skinCelebrate = { active: false, skinId: '', t: 0, dur: 2.0 };
+    function startSkinCelebrate(skinId) {
+      skinCelebrate.active = true;
+      skinCelebrate.skinId = String(skinId || '');
+      skinCelebrate.t = 0;
+      playSkinUnlockSound();   // [v332] 解锁庆祝音效：升级琶音 + 彩带，与发光过场同步起播
+    }
+    function stopSkinCelebrate() {
+      skinCelebrate.active = false;
+      skinCelebrate.skinId = '';
+      skinCelebrate.t = 0;
+    }
+    function executeSkinBuyAfterConfirm() {
+      var def = getSkinDef(skinBuyConfirm.skinId);
+      closeSkinBuyConfirm();
+      if (!def) return false;
+      var unlock = def.unlock || {};
+      var cost = Math.max(1, Math.round(Number(unlock.cost) || 1));
+      if (!spendGoldenPotato(cost)) {
+        showToastMessage('黄金番薯不足');
+        triggerHaptic('light');
+        return false;
+      }
+      markSkinUnlocked(def.id);
+      equipSkin(def.id);
+      grantSkinToCloud(def.id);   // [2026-10-31] 记录到云端台账（扣费已由 spendGoldenPotato→account.spend 完成）
+      // [2026-11-15] 25 颗是大额扣除：本地已扣、云端未扣时若玩家直接退出，下次拉云端会把番薯补回来
+      // （等于白拿）。买完立刻把净值补进静默队列（菜单场景允许，串行 1 秒间隔，不阻塞本次点击）。
+      try { enqueueSilentCloud({ kind: 'bank', stage: 'skin_buy' }, 500); } catch (ignoreSkinBuySync) {}
+      triggerHaptic('medium');
+      // [v332] 确认反馈音由 startSkinCelebrate → playSkinUnlockSound 的升级琶音承担，
+      //   不再叠 playUiClickSound（避免 click 与琶音起始撞在一起）。
+      activateSkinSwitchBanner(def.name + '登场');
+      // [v328] 用户 2026-12-14：购买成功不再「收面板+进选关」，停在皮肤页播放解锁过场
+      //   （立绘发光 → 按钮未解锁→已解锁→✓已穿戴），过场结束后玩家自行关闭/穿戴。
+      startSkinCelebrate(def.id);
+      return true;
     }
     // 每帧把连续滚动位置缓动推向吸附目标；帧率无关阻尼，手感是「快速滑到位 + 轻微收尾」。
     function updateSkinWheel(dt) {
+      // [v328] 庆祝过场计时（帧率无关）：播完自动收尾，按钮回落到常规「✓ 已穿戴」样式。
+      if (skinCelebrate.active) {
+        skinCelebrate.t = Math.min(skinCelebrate.dur, skinCelebrate.t + Math.max(0, Number(dt) || 0));
+        if (skinCelebrate.t >= skinCelebrate.dur) stopSkinCelebrate();
+      }
       if (!skinPanelOpen) return;
       if (skinWheelDragging) { skinPanelIndex = skinWheelIndexFromScroll(skinWheelScroll); return; }
       var diff = skinWheelTargetScroll - skinWheelScroll;
@@ -4310,8 +5322,11 @@ module.exports = {
       // 改为统一交给 triggerSkinCardAction，按 card.actionMode 走 equip / unlock / buy 三条分支。
       var ok = triggerSkinCardAction(def.id);
       if (!ok) return false;
+      // [v334] 番薯购买成功：triggerSkinCardAction 内部已启动庆祝过场并停留在皮肤页，
+      //   这里不再收面板/跳选关（v328 只改了 buy 分支内部，外层这两行漏改导致买完跳选关）。
+      if (skinCelebrate.active && skinCelebrate.skinId === def.id) return true;
       // 2026-09-30 用户要求：「按穿戴后就直接确认成已穿戴后进入游戏」。
-      // 穿戴成功（含刚解锁/刚购买）→ 立刻收起皮肤面板并直接进游戏，不再要求玩家再点一次 PLAY。
+      // 穿戴成功（已拥有皮肤点「穿戴」）→ 收起皮肤面板并进入确认去向。
       closeSkinPanel();
       enterGameAfterSkinConfirm(def);
       return true;
@@ -4339,7 +5354,7 @@ module.exports = {
       // 纯净测试模式：测试过程中点「解锁/购买」不写云端台账，避免把测试动作记成真实解锁记录。
       if (devFreshMode()) return;
       try {
-        wx.cloud.callFunction({
+        safeCloudCall({
           name: 'account',
           data: { action: 'grant_skin', skinId: String(skinId) },
           fail: function() {}
@@ -4410,7 +5425,10 @@ module.exports = {
       skinUnlockTip.until = nowMs() + SKIN_UNLOCK_TIP_SECONDS * 1000;
     }
     // 未获得的皮肤：切到它 / 点它时自动弹条件说明（已获得的不弹，避免每次滑动都打扰）。
+    // [v335] 用户反馈：从「未获得」切回「已获得」皮肤时，上一张的条件浮层要挂到自然到期（最长 3.6s）才消失。
+    //   修法：每次切卡先把旧浮层立刻清掉（until=0 → 渲染端 remain<=0 当帧不再绘制），再决定要不要弹新卡的条件。
     function maybeShowSkinUnlockTip(def) {
+      skinUnlockTip.until = 0;
       if (!def || ownSkin(def.id)) return false;
       showSkinUnlockTip(def);
       return true;
@@ -4501,23 +5519,9 @@ module.exports = {
         return true;
       }
       if (card.actionMode === 'buy') {
-        var unlock = def.unlock || {};
-        var cost = Math.max(1, Math.round(Number(unlock.cost) || 1));
-        if (!spendGoldenPotato(cost)) {
-          showToastMessage('黄金番薯不足');
-          triggerHaptic('light');
-          return false;
-        }
-        markSkinUnlocked(def.id);
-        equipSkin(def.id);
-        grantSkinToCloud(def.id);   // [2026-10-31] 记录到云端台账（扣费已由 spendGoldenPotato→account.spend 完成）
-        // [2026-11-15] 25 颗是大额扣除：本地已扣、云端未扣时若玩家直接退出，下次拉云端会把番薯补回来
-        // （等于白拿）。买完立刻把净值补进静默队列（菜单场景允许，串行 1 秒间隔，不阻塞本次点击）。
-        try { enqueueSilentCloud({ kind: 'bank', stage: 'skin_buy' }, 500); } catch (ignoreSkinBuySync) {}
-        triggerHaptic('medium');
-        playUiClickSound();
-        activateSkinSwitchBanner(def.name + '登场');
-        return true;
+        // [v327] 用户定案：番薯购买必须先弹确认（消耗 X 颗解锁？是/否），不允许点了就扣。
+        openSkinBuyConfirm(def);
+        return false;
       }
       triggerHaptic('light');
       // [2026-11-15] 未获得 → 弹「获得条件」说明浮层（替代原来的原生 toast：
@@ -4619,13 +5623,9 @@ module.exports = {
       savePendingGiftSync();
     }
     function initGiftFromCloud(done) {
-      // 2026-10-09 零操作清污护栏：历史测试残留污染值（60→61 颗）一直躺在云端台账里，
-      // 手动 __resetPotatoLedger() 始终没执行。改为启动同步时自动检测自动清，
-      // 护栏：①阈值 50（正常测试每日 +2、黄金番薯皮肤花 30，不会误伤真实库存）
-      //      ②2026-10-12 00:00（北京时间）后自动失效，未来不会误清
-      //      ③每次启动最多尝试一次。
-      var potatoPurgeAttempted = false;
-      var POTATO_PURGE_EXPIRE_TS = Date.UTC(2026, 9, 11, 16, 0, 0); // = 北京时间 2026-10-12 00:00
+      // [v227 · P0] 历史「启动自动清零高余额台账」的护栏已整段删除（连同阈值、失效时间、尝试标记）。
+      //   原因：用户 2026-12-12 18:57 明确「版本更新绝不可改动云端番薯数字，归零尤其不行」。
+      //   现在云端余额只能由 account 云函数的增量接口变动，客户端没有任何清零/覆盖路径。
       function fire() { if (typeof done === 'function') { try { done(); } catch (e) {} } }
       if (!giftCloudEnabled()) { fire(); return; }
       // 纯净沙盒：绝不拉云端（否则「番薯 0 颗」会被云端台账余额当场覆盖）。
@@ -4637,7 +5637,7 @@ module.exports = {
       refreshGiftState();
       clearPendingGiftSync(); // v2：旧的待推送余额作废，防止污染值回灌云端
       try {
-        wx.cloud.callFunction({
+        safeCloudCall({
           name: 'account',
           data: { action: 'get' },
           success: function(res) {
@@ -4669,33 +5669,26 @@ module.exports = {
                 }
                 try { autoGrantComboVenueSkin(); } catch (ignoreComboAfterCloud) {}
               }
-              refreshMenuStatusPopupBank();
-              // —— 零操作清污（2026-10-09）：见 initGiftFromCloud 头部护栏注释 ——
-              if (!potatoPurgeAttempted && Date.now() < POTATO_PURGE_EXPIRE_TS && giftState.potatoBank >= 50) {
-                potatoPurgeAttempted = true;
-                try {
-                  console.warn('[gift] 检测到疑似污染库存（' + giftState.potatoBank + ' 颗 ≥ 50），自动调用云端 reset 清零…');
-                  wx.cloud.callFunction({
-                    name: 'account',
-                    data: { action: 'reset' },
-                    success: function (r2) {
-                      var p2 = r2 && r2.result ? r2.result : r2;
-                      if (p2 && p2.ok === true) {
-                        console.warn('[gift] 自动清零完成（清掉 ' + (p2.cleared || 0) + ' 颗），重新拉取权威库存…');
-                        initGiftFromCloud(done); // 重拉后再继续每日登录奖励链
-                        return;
-                      }
-                      console.warn('[gift] 自动清零未生效（account 云函数可能是旧版，请重新上传部署 cloudfunctions/account）：' + ' ' + (p2));
-                      fire();
-                    },
-                    fail: function (e2) {
-                      console.warn('[gift] 自动清零调用失败：' + ' ' + (e2 && e2.errMsg ? e2.errMsg : e2));
-                      fire();
-                    }
-                  });
-                  return; // 清污进行中，等回调决定重拉或继续
-                } catch (e3) { /* 同步异常则落到下方 fire() 正常继续 */ }
+              // [v330] 美食相册「吃过」记录回填：foodEaten 此前只有上传没有恢复（唯一写入点
+              //   buildProgressSnapshotForCloud.grab('foodEaten')，云端 gameProgress.foodEaten 有备份但没人读），
+              //   清缓存/换设备后相册全部变回黑白。云端为准做并集合并（只增不减，与皮肤/节气同一模式），
+              //   沙盒模式不回填。foodEatenLoad() 返回的就是缓存对象，补键即生效，再持久化一次。
+              if (payload.foodEaten && typeof payload.foodEaten === 'object' && !Array.isArray(payload.foodEaten) && !devFreshMode()) {
+                var feSet = foodEatenLoad();
+                var feAdded = 0;
+                var feKeys = Object.keys(payload.foodEaten);
+                for (var feI = 0; feI < feKeys.length; feI++) {
+                  var feK = String(feKeys[feI] || '');
+                  if (feK && payload.foodEaten[feK] && !feSet[feK]) { feSet[feK] = true; feAdded++; }
+                }
+                if (feAdded > 0) {
+                  try { wx.setStorageSync(FOOD_EATEN_KEY, feSet); } catch (eFeRestore) {}
+                  try { console.log('[food-album] 云端回填美食相册点亮记录 +' + feAdded); } catch (eFeLog) {}
+                }
               }
+              refreshMenuStatusPopupBank();
+              // [v227 · P0] 原「余额 ≥ 50 就自动请求云端清零」这段逻辑已永久删除：任何版本更新都不得改动玩家番薯。
+              //   它只在 2026-10-12 前的污染期有效，留着就是一颗随时可能误伤真实玩家的炸弹。
             } else {
               // 2026-10-05 诊断增强：云端 get 成功返回却不是 ok:true —— 极可能是「account」云函数
               // 部署的是旧版（仍读 player_accounts、无 ok 字段），或返回结构不符。此时本地污染值
@@ -4723,6 +5716,11 @@ module.exports = {
     var lastGiftResyncAt = 0;    var giftResyncInFlight = false;
     function resyncGiftFromCloudThrottled(minGapMs) {
       if (!giftCloudEnabled() || !giftReady || giftResyncInFlight) return;
+      // [v254] 回前台/看完广告归来经常正落在 scene=playing：这里若直接发云端 get，
+      //   开发者工具 callFunction 同步阻塞会把「进入关卡」那一拍冻住（现场 334ms / 655ms，
+      //   同屏 upd=0ms draw=1ms）。按手册 5.8 第 9 条，云端校正只在静止画面做；
+      //   动态场景直接放弃本次校正，等回到 menu / leaderboard / game_over 再触发。
+      if (!silentCloudAllowedNow()) return;
       // [v5.9.29] 静默队列里还有没发出去的账（本局番薯收支）时先别拉云端：
       // 此刻 get 会用云端值覆盖本地镜像，把「本地已扣、云端未扣」的差额抹平，
       // 等于玩家白用一颗番薯。等队列跑完，下次进首页再校正。
@@ -4764,27 +5762,8 @@ module.exports = {
           try { console.log('[gift] 番薯台账状态' + ' ' + (out)); } catch (e) {}
           return out;
         };
-        _g.__resetPotatoLedger = function (cb) {
-          if (!giftCloudEnabled()) { console.warn('[gift] 云端未启用，无法重置（检查 cloud_config 的 CLOUD_ENV）'); if (cb) cb(false, 'no-cloud'); return; }
-          if (!(typeof wx !== 'undefined' && wx.cloud && wx.cloud.callFunction)) { console.warn('[gift] wx.cloud.callFunction 不可用'); if (cb) cb(false, 'no-call'); return; }
-          console.warn('[gift] 正在请求云端清零当前玩家番薯台账…');
-          wx.cloud.callFunction({
-            name: 'account',
-            data: { action: 'reset' },
-            success: function (res) {
-              var p = res && res.result ? res.result : res;
-              if (p && p.ok === true) {
-                console.warn('[gift] 云端已清零' + (p.cleared ? ('（清掉 ' + p.cleared + ' 颗）') : '') + '，正在重新拉取…');
-                initGiftFromCloud(function () { console.warn('[gift] 重新拉取完成，当前库存 ' + Math.max(0, Math.round(Number(goldenPotatoBank()) || 0))); if (cb) cb(true, p); });
-              } else {
-                var _resetMsg = '';
-                try { _resetMsg = JSON.stringify(p); } catch (eJ) { _resetMsg = String(p && p.errMsg ? p.errMsg : p); }
-                console.warn('[gift] 云端清零失败：' + _resetMsg); if (cb) cb(false, p);
-              }
-            },
-            fail: function (e) { console.warn('[gift] 云端清零调用失败：' + (e && e.errMsg ? e.errMsg : String(e))); if (cb) cb(false, e); }
-          });
-        };
+        // [v227 · P0] 原 __resetPotatoLedger（Console 一键把云端番薯清零）已删除：
+        //   生产环境不允许存在任何清零玩家台账的入口，版本更新更不得触碰云端数字。
       }
     } catch (e) {}
     // —— 开发者诊断工具：查看云端权威台账 + 最近 50 条流水（每颗番薯的来源都可追溯）——
@@ -4795,7 +5774,7 @@ module.exports = {
       if (_g2) {
         _g2.__auditPotatoLedger = function (cb) {
           if (!giftCloudEnabled()) { console.warn('[gift] 云端未启用（检查 game.js 的 CLOUD_ENV）'); if (cb) cb(false, 'no-cloud'); return; }
-          wx.cloud.callFunction({
+          safeCloudCall({
             name: 'account',
             data: { action: 'audit' },
             success: function (res) {
@@ -4808,7 +5787,7 @@ module.exports = {
                   console.warn('  #' + (log.length - i) + ' ' + JSON.stringify(log[i]));
                 }
                 if (!log.length) console.warn('  （无流水记录）');
-                console.warn('[gift] 若要清零：Console 执行 __resetPotatoLedger()');
+                console.warn('[gift] 台账只读：v227 起已删除一切清零入口，云端番薯只能靠正常收支变动。');
               } else {
                 console.warn('[gift] audit 返回异常（很可能 account 云函数是旧版，需重新上传部署 cloudfunctions/account）：ok=' +
                   (p && p.ok) + ' errMsg=' + ((p && p.errMsg) || '-') + ' code=' + ((p && p.code) || '-'));
@@ -4827,7 +5806,7 @@ module.exports = {
         _g2.__bankCheck = function (cb) {
           if (!giftCloudEnabled()) { console.warn('[gift] 云端未启用（检查 game.js 的 CLOUD_ENV）'); if (cb) cb(false, 'no-cloud'); return; }
           var localBank = Math.max(0, Math.round(Number(giftState.potatoBank) || 0));
-          wx.cloud.callFunction({
+          safeCloudCall({
             name: 'account',
             data: { action: 'audit' },
             success: function (res) {
@@ -4921,10 +5900,23 @@ module.exports = {
     //   之后每次点广告都走「广告正在准备中」直接 false —— 表现为「广告再也弹不出来」。
     var pendingRewardedTimer = null;
     var pendingRewardedCallback = null;  // [v125] 修复 v111 看门犬漏声明：未声明时严格模式下读它会抛 ReferenceError，导致点广告/分享/放弃复活整条链崩溃。
+    // [v226] 「看完广告必到账」兜底：微信激励视频总共只有 onClose 一个终态回调（isEnded 判断是否看完），
+    //   真机上它偶发不触发，玩家看完后停在广告结束页迟迟不点关闭时也不会触发 → pending 一直挂着，番薯就是不到账。
+    //   这里记录「真正开始展示的时刻」与「是否经历过前后台切换」，回到小游戏时由 onShow 兜底结算：
+    //   onClose 优先（正常情况它先到），400ms 内没来且已展示够久 = 视为完整看完，当场到账，不再有任何「领奖」按钮。
+    var pendingRewardedShownAt = 0;      // >0 表示广告已真正展示（不是加载失败）
+    var pendingRewardedHideSeen = false;  // 展示期间是否进过后台（微信广告是全屏原生页，必然会）
+    var pendingRewardedWatchdogExtended = false;
+    var adResumeSettleTimer = null;
+    var AD_ENDED_MIN_MS = 6000;          // 展示够 6 秒即视为看完（最短广告档 6~15 秒），提前关闭的一律不到账
     var AD_PENDING_TIMEOUT_MS = 60000;
     function clearAdPending() {
       if (pendingRewardedTimer) { try { clearTimeout(pendingRewardedTimer); } catch (e) {} pendingRewardedTimer = null; }
+      if (adResumeSettleTimer) { try { clearTimeout(adResumeSettleTimer); } catch (eR) {} adResumeSettleTimer = null; }
       pendingRewardedCallback = null;
+      pendingRewardedShownAt = 0;
+      pendingRewardedHideSeen = false;
+      pendingRewardedWatchdogExtended = false;
     }
     // —— 插屏广告（补充变现位）——
     var interstitialAd = null;
@@ -4981,6 +5973,24 @@ module.exports = {
         }
       }
     }
+    // [v226] 回到小游戏时给广告收口：这是「看完广告必到账」的兜底闸门。
+    //   时序：广告关闭 → 微信先派 onClose → 再 onShow。若 onClose 正常到达，这里直接跳过；
+    //   若 onClose 丢失（真机有过）或玩家在结束页停留很久才回来，则 400ms 后按「已展示时长」判定，
+    //   够久即算完整看完 → 走与 onClose 完全相同的 completeRewardedAd(true)，业务侧照常 +1 到账。
+    //   防刷：只有玩家自己点了广告（pending 存在）才可能结算；中途关闭时展示时长不足 6 秒，一律判未完成。
+    function rewardedAdSettleOnResume() {
+      if (!pendingRewardedCallback) return;
+      if (!pendingRewardedShownAt) return;   // 还没真正开播（加载失败/拒绝展示）→ 交给原逻辑处理
+      if (adResumeSettleTimer) { try { clearTimeout(adResumeSettleTimer); } catch (eClearResume) {} }
+      adResumeSettleTimer = setTimeout(function () {
+        adResumeSettleTimer = null;
+        if (!pendingRewardedCallback) return;   // onClose 已经抢先给出结论，绝不重复结算
+        var shownMs = Date.now() - pendingRewardedShownAt;
+        var ended = shownMs >= AD_ENDED_MIN_MS;
+        adDiagLog({ phase: ended ? 'resume:ended' : 'resume:early', shownMs: shownMs, hideSeen: pendingRewardedHideSeen });
+        completeRewardedAd(ended, ended ? '' : '提前关闭');
+      }, 400);
+    }
     // [V5.9.50] 解析广告位 ID：kind='short' 短广告位(后台15秒档) / 'long' 长广告位(后台30秒档) / 其余默认位。
     // 短/长位未填时自动回退到默认 rewardedVideoAdUnitId（时长暂不区分，后台建好两个广告位再填 ID）。
     function resolveRewardedAdUnitId(kind) {
@@ -5003,6 +6013,10 @@ module.exports = {
     function getRewardedAdByKind(kind) {
       var adUnitId = resolveRewardedAdUnitId(kind);
       if (!adUnitId || typeof wx === 'undefined' || !wx.createRewardedVideoAd) return null;
+      // [v247] 开发者工具也要真实播放广告：默认 'off' 就创建真实实例，播微信官方测试广告。
+      //   仅 fail 排障模式不创建；onClose/onError 回调已逐段 try/catch 兜底。
+      var simNow = adSimMode();
+      if (simNow === 'fail') return null;
       if (rewardedAdById[adUnitId]) return rewardedAdById[adUnitId];
       try {
         var ad = wx.createRewardedVideoAd({ adUnitId: adUnitId, multiton: true });
@@ -5037,13 +6051,39 @@ module.exports = {
       } catch(e) { return null; }
     }
     function initRewardedVideoAd() {
+      // [v247] 开发者工具也预创建真实激励视频实例（用户要求 IDE 内也能看广告、看完才发）。
+      // getRewardedAdByKind 内已按 adSimMode 短路 fail；创建失败会返回 null，不影响启动。
       rewardedVideoAd = getRewardedAdByKind('default');
       // 预加载短/长两个位（若 ID 与默认相同会复用同一实例，不会重复注册监听）。
       getRewardedAdByKind('short');
       getRewardedAdByKind('long');
     }
+    // [v247] 铁律：没播完广告绝不发番薯；但开发者工具也要能真实看广告、看完才发。
+    //   · 真机 & 开发者工具默认 'off'：一律走真实 createRewardedVideoAd → show → onClose，
+    //     只有 onClose(isEnded=true) 或真实展示时长兜底才发奖；开发者工具播微信官方测试广告。
+    //   · 'fail' 排障：不发奖也不播；'force' 与 off 等效（兼容旧排障写法）。
+    //   · 'ok' 模拟看完已彻底删除，devGrantRewardedAd 后门已封死，任何环境不得跳过广告直发。
+    function adSimMode() {
+      try {
+        if (typeof GameGlobal !== 'undefined' && GameGlobal.__sxAdSim != null) {
+          var v = String(GameGlobal.__sxAdSim);
+          if (v === 'fail' || v === 'force') return v;
+        }
+      } catch (eSimRead) {}
+      return 'off';
+    }
     function showRewardedAd(reason, done, kind) {
       done = typeof done === 'function' ? done : function(){};
+      // [v247] 开发者工具也走真实广告：默认 'off' 直接到 getRewardedAdByKind 创建并播放，
+      //   只有模拟失败 'fail' 才短路。发奖完全交给 onClose(isEnded) / 真实展示时长兜底，
+      //   没看完绝不发奖。fail 分支必须排在 getRewardedAdByKind 之前。
+      var simMode = adSimMode();
+      if (simMode === 'fail') {
+        adDiagLog({ phase: 'sim:fail', reason: reason, kind: kind || 'default' });
+        try { console.log('[ad] 失败模拟：按未看完处理，不发奖励'); } catch (eSimHeadLog) {}
+        done(false, 'fail:sim:排障模拟失败，不发奖励');
+        return;
+      }
       var ad = getRewardedAdByKind(kind || 'default');
       // [V5.9.56 诊断] 打印本次实际使用的广告位，区分「代码走错分支」与「后台时长档配错」：
       //   reason=revive_short + adUnitId=adunit-5de428... → 代码正确走短广告位，若仍弹30秒则为后台时长档未设15秒；
@@ -5051,8 +6091,10 @@ module.exports = {
       try { console.log('[ad] ★本次点击实际播放★ reason=' + reason + ' kind=' + (kind || 'default') + ' adUnitId=' + resolveRewardedAdUnitId(kind || 'default')); } catch (logErr) {}
       if (pendingRewardedCallback) { showToastMessage('广告正在准备中'); done(false, 'busy'); return; }
       if (monetizationConfig.devGrantRewardedAd === true) {
-        triggerHaptic('light');
-        setTimeout(function(){ done(true); }, 280);
+        // [v246] 曾经的后门：配置 true 就 280ms 后 done(true) 白送奖励。现在彻底封死。
+        adDiagLog({ phase: 'config:devgrant:ignored', reason: reason });
+        try { console.warn('[ad] 配置 devGrantRewardedAd=true 已忽略：禁止跳过广告发奖励'); } catch (eDevGrantLog) {}
+        done(false, 'fail:config:禁止跳过广告发奖励');
         return;
       }
       if (!ad) {
@@ -5064,18 +6106,43 @@ module.exports = {
         return;
       }
       pendingRewardedCallback = done;
+      pendingRewardedShownAt = 0;           // [v226] 先清空：只有真正 show 成功才算「已展示」
+      pendingRewardedHideSeen = false;
+      pendingRewardedWatchdogExtended = false;
       adDiagLog({ phase: 'show', reason: reason, kind: kind || 'default', adUnitId: resolveRewardedAdUnitId(kind || 'default') });
       try {
         // 看门狗：60s 没有任何终态就解锁，避免一次卡死导致「广告再也弹不出来」。
         if (pendingRewardedTimer) { try { clearTimeout(pendingRewardedTimer); } catch (e) {} }
         pendingRewardedTimer = setTimeout(function () {
           if (!pendingRewardedCallback) return;
+          // [v226] 关键修复：玩家把广告看完了、但停在广告结束页不点关闭时，旧逻辑 60s 一到就判 timeout 并清空回调，
+          //   等他从广告页回来时那次广告已被丢弃 → 番薯永久不到账（用户这次报的就是这个）。
+          //   现在：只要确实展示够 6 秒，就只延长一次看门狗、保持 pending，等他回到小游戏由 onShow 兜底结算。
+          if (pendingRewardedShownAt && (Date.now() - pendingRewardedShownAt) >= AD_ENDED_MIN_MS && !pendingRewardedWatchdogExtended) {
+            pendingRewardedWatchdogExtended = true;
+            adDiagLog({ phase: 'watchdog:extend', shownMs: Date.now() - pendingRewardedShownAt });
+            pendingRewardedTimer = setTimeout(function () {
+              if (!pendingRewardedCallback) return;
+              adDiagLog({ phase: 'timeout', reason: reason, adUnitId: resolveRewardedAdUnitId(kind || 'default') });
+              var cbT = pendingRewardedCallback;
+              clearAdPending();
+              try { cbT(false, 'timeout'); } catch (ignoreTimeoutCb2) {}
+            }, AD_PENDING_TIMEOUT_MS);
+            return;
+          }
           adDiagLog({ phase: 'timeout', reason: reason, adUnitId: resolveRewardedAdUnitId(kind || 'default') });
           var cb = pendingRewardedCallback;
           clearAdPending();
           try { cb(false, 'timeout'); } catch (ignoreTimeoutCb) {}
         }, AD_PENDING_TIMEOUT_MS);
         var shown = ad.show();
+        // [v226] 记下「真实开始播放」的时刻，这是兜底结算的唯一依据。
+        //   不能直接用 show() 返回的那一刻：show() 会先等素材下载（可能几秒），期间玩家误切后台再回来会被误判成看过。
+        //   有 Promise 就等它 resolve（= 广告真正上屏）；老基础库没有 then 时，300ms 后才认为已上屏。
+        try {
+          if (shown && shown.then) shown.then(function () { pendingRewardedShownAt = Date.now(); }, function () {});
+          else setTimeout(function () { if (pendingRewardedCallback && !pendingRewardedShownAt) pendingRewardedShownAt = Date.now(); }, 300);
+        } catch (ignoreShownP) {}
         if (shown && shown.catch) shown.catch(function(err) {
           // 区分网络错误与其他错误
           var em = String((err && (err.errMsg || err.message)) || err || '');
@@ -5091,9 +6158,15 @@ module.exports = {
               // [v111] 默认位重试仍失败 → 自动改试短广告位（v5.9.68 真机验证过可播），避免一个广告位坏掉就完全弹不出。
               var primaryId = resolveRewardedAdUnitId(kind || 'default');
               var shortId = String(monetizationConfig.shortRewardedAdUnitId || '').trim();
-              var nextAd = shortId && shortId !== primaryId ? getRewardedAdByKind('short') : null;
+              var defaultId = String(monetizationConfig.rewardedVideoAdUnitId || '').trim();
+              // [v237] 原来只做「默认位 → 短位」单向兜底：走短位时短位自己坏掉就没有第二手，
+              //   玩家会看到「短广告永远播不出来」。现在补成双向：短位失败 → 回落默认位。
+              var altKind = '';
+              if (kind === 'short' && defaultId && defaultId !== primaryId) altKind = 'default';
+              else if (shortId && shortId !== primaryId) altKind = 'short';
+              var nextAd = altKind ? getRewardedAdByKind(altKind) : null;
               if (nextAd) {
-                adDiagLog({ phase: 'show:fallback:short', reason: reason, adUnitId: shortId });
+                adDiagLog({ phase: altKind === 'short' ? 'show:fallback:short' : 'show:fallback:default', reason: reason, adUnitId: resolveRewardedAdUnitId(altKind) });
                 pendingRewardedCallback = done;
                 try {
                   var fb = nextAd.show();
@@ -5109,6 +6182,10 @@ module.exports = {
       } catch(e) { adDiagLog({ phase: 'show:throw', reason: reason, errMsg: String(e).slice(0, 180) }); completeRewardedAd(false, '广告调用异常'); }
     }
     function initInterstitialAd() {
+      // [v244/v246] devtools 下 wx.createInterstitialAd 会让 IDE 广告 SDK 初始化 worker 失败，
+      //   抛 `worker path empty` 并进 errorReport → 注入层递归爆栈卡 2~5 秒。真机恒开，零改动。
+      //   v246 起不再借用 adSimMode：激励视频恢复真实调用后不能用它判断插屏是否可用。
+      if (isDevtools) return;
       var adUnitId = String(monetizationConfig.interstitialAdUnitId || '');
       if (!adUnitId || typeof wx === 'undefined' || !wx.createInterstitialAd) return;
       try {
@@ -5138,6 +6215,8 @@ module.exports = {
     // 参数依据官方文档 wx.createCustomAd：adUnitId 必填；adIntervals 必填且 >= 30 秒；
     // style 必填 left/top/width（**没有 height**，高度由模板决定，必须在 onResize 里拿实际值）。
     function initNativeAd() {
+      // [v244/v246] 同 initInterstitialAd：devtools 下 wx.createCustomAd 也触发 worker path empty 爆栈。
+      if (isDevtools) return;
       var adUnitId = String(monetizationConfig.nativeAdUnitId || '');
       if (!adUnitId || typeof wx === 'undefined' || !wx.createCustomAd) return;
       try {
@@ -5183,7 +6262,7 @@ module.exports = {
           else if (check.ok) parts.push(items[i][0] + ' ID 已填但未创建成功');
           else parts.push(items[i][0] + ' ' + check.why);
         }
-        console.log('[ad] 广告位自检：' + parts.join(' / ') + '（' + ready + '/3 就绪）');
+        console.log('[ad] 广告位自检：' + parts.join(' / ') + '（' + ready + '/3 就绪）' + (isDevtools ? '；开发者工具播放微信官方测试广告，看完才发奖' : ''));
         // [V5.9.50] 短/长复活广告位诊断（留空=回退默认位，时长暂不区分，属正常预留态）。
         var shortId = String(monetizationConfig.shortRewardedAdUnitId || '').trim();
         var longId = String(monetizationConfig.longRewardedAdUnitId || '').trim();
@@ -5215,8 +6294,15 @@ module.exports = {
     function gameRecommendApiReady() {
       return typeof wx !== 'undefined' && typeof wx.createPageManager === 'function';
     }
+    // [v343] 内存缓存：渲染状态每帧都会问冷却状态，不能每帧 getStorageSync（真机实测单次 34~76ms jank）。
+    //   该 key 只有 markRecommendedAndReward 会写（写入时同步刷缓存），无外部写方，缓存恒一致。
+    var recommendLastAtCache = { loaded: false, value: 0 };
     function recommendLastAt() {
-      try { return Math.max(0, Number(wx.getStorageSync(RECOMMEND_LAST_KEY)) || 0); } catch (e) { return 0; }
+      if (!recommendLastAtCache.loaded) {
+        try { recommendLastAtCache.value = Math.max(0, Number(wx.getStorageSync(RECOMMEND_LAST_KEY)) || 0); } catch (e) { recommendLastAtCache.value = 0; }
+        recommendLastAtCache.loaded = true;
+      }
+      return recommendLastAtCache.value;
     }
     function recommendCoolingDown() {
       // 以「上次成功推荐并到账」的时间为准；失败/未推荐不写时间戳，玩家可立即重试。
@@ -5234,7 +6320,7 @@ module.exports = {
     }
     function markRecommendedAndReward() {
       // 记录 24h 冷却 + 走每日任务幂等发奖（服务端定价 10 颗）。
-      try { wx.setStorageSync(RECOMMEND_LAST_KEY, Date.now()); } catch (e) {}
+      try { wx.setStorageSync(RECOMMEND_LAST_KEY, Date.now()); recommendLastAtCache.value = Date.now(); recommendLastAtCache.loaded = true; } catch (e) {}
       try { creditDailyTask('game_recommend', null); } catch (eCredit) {
         gameRecommendDiag({ phase: 'credit:fail', msg: String(eCredit && eCredit.message || eCredit) });
       }
@@ -5475,6 +6561,19 @@ module.exports = {
       // 避免普通广告复活绕过三格额度规则；play 模式（补次数）仍保留普通广告。
       if (reviveMode) rewardDialog.adAvailable = false;
       rewardDialog.energyAvailable = reviveMode && !rewardDialog.adAvailable && !rewardDialog.shareAvailable && rewardDialog.availablePlays > 0;
+      // [v326] 每局主动复活 3 次封顶（用户 2026-12-14 定案）：短/长广告、分享、消耗次数、番薯
+      //   都是「主动复活」，合计每局 3 次；用尽后全部出口关闭，只留冷却倒计时 +
+      //   「放弃复活」回首页等冷却。冷却自动复活成功时计数清零，重新恢复 3 次。
+      var runRevivesUsed = Math.max(0, Math.round(Number(runStats && runStats.activeRevives) || 0));
+      rewardDialog.runRevivesLeft = Math.max(0, ACTIVE_REVIVES_PER_RUN - runRevivesUsed);
+      rewardDialog.runRevivesCap = ACTIVE_REVIVES_PER_RUN;
+      if (reviveMode && rewardDialog.runRevivesLeft <= 0) {
+        rewardDialog.potatoShortAdAvailable = false;
+        rewardDialog.potatoLongAdAvailable = false;
+        rewardDialog.shareAvailable = false;
+        rewardDialog.energyAvailable = false;
+        rewardDialog.message = '本局主动复活已用完（' + ACTIVE_REVIVES_PER_RUN + '/' + ACTIVE_REVIVES_PER_RUN + '），等待冷却结束自动复活';
+      }
       // 库存=0 时「强制看长广告」：隐藏分享/次数出口，只留长广告 + 冷却自动复活兜底（防止完全卡死）。
       // 平台不允许真正强制看广告，UI 上做成唯一主导出口 + 放弃复活按钮即等价实现。
       if (rewardDialog.potatoLongAdAvailable) {
@@ -5564,12 +6663,15 @@ module.exports = {
     function clearPauseResumeCheckpoint() {
       try { wx.removeStorageSync(PAUSE_RESUME_KEY); } catch (e) {}
     }
+    // [v305] 全程 try/catch：任何深拷贝/写盘异常都只降级为「没有续玩档」，绝不向上抛。
     function capturePauseResumeCheckpoint() {
-      var cp = captureReviveCheckpoint('');   // 只写内存快照，绝不污染死亡复活档
-      if (!cp) return false;
-      var copy = clone(cp);
-      copy.version = 1; copy.savedAt = nowMs(); copy.action = 'pause_save_home';
-      try { wx.setStorageSync(PAUSE_RESUME_KEY, copy); return true; } catch (e) { return false; }
+      try {
+        var cp = captureReviveCheckpoint('');   // 只写内存快照，绝不污染死亡复活档
+        if (!cp) return false;
+        var copy = clone(cp);
+        copy.version = 1; copy.savedAt = nowMs(); copy.action = 'pause_save_home';
+        wx.setStorageSync(PAUSE_RESUME_KEY, copy); return true;
+      } catch (eCp) { try { reportCaughtError('capture-pause-cp', eCp); } catch (eCpLog) {} return false; }
     }
     // 返回 true 表示已恢复到 playing（调用方必须跳过 consumePlayEnergy）。
     function restorePauseResumeCheckpoint() {
@@ -5587,6 +6689,76 @@ module.exports = {
       rewardDialog.busy = false;
       setScene('playing');
       return true;
+    }
+    // ===== [v325→v339] 计分板保存→回首页的续玩令牌 =====
+    //   用户口径（v339 重申）：能用「保存」＝这局还有命＝必须能回到游戏中，无死角。
+    //   暂停面板那条路（v151）靠整局快照续玩；计分板这条路用轻量令牌：
+    //     · 抓取：只在 score_tally、hearts>0 时成立。下一关可进（与 attemptAdvanceAfterTally 同口径）→ 存下一关序号；
+    //       轮次收尾穿越门 / 分数门槛锁关 / 教学闸门 → 降级存「重打本关」序号 —— 活着抓取恒成功，
+    //       杜绝「保存成功却弹次数不足」的回不去死角（v325 曾对锁关类返回 false → 整局结束 → 回首页扣次数）。
+    //       令牌只存 目标关序号 + runStats（命/分/复活格数）+ 黄金技能点 —— 不存整局快照，
+    //       也就不会在保存瞬间提前 loadStage 把未玩过的城市点亮（图鉴"到达即亮"口径不失真）。
+    //     · 恢复：首页 PLAY 时令牌有效 → runStats/golden 还原 → loadStage(目标关) + startRun(false)
+    //       —— 与「下一关」按钮完全同一条路径，唯一区别是不经过 consumePlayEnergy。
+    //       恢复端只验时效 + 索引边界，不再重验解锁（解锁只增不减，抓取时已过闸；
+    //       云端进度回拉/滞后不应弄丢玩家手里的续玩令牌）。
+    function clearTallyContinueToken() {
+      try { wx.removeStorageSync(TALLY_CONTINUE_KEY); } catch (e) {}
+    }
+    function tallyContinueNextStageAllowed(next) {
+      if (!(next >= 0) || next >= STAGES.length) return false;
+      var highestUnlocked = Math.max(MIN_UNLOCKED_STAGE, Number(progress.unlockedStage) || MIN_UNLOCKED_STAGE);
+      if (formalStageNumber(next) === 4 && !progress.gateTutorialSeen) return false;
+      if (next > highestUnlocked) return false;
+      if (formalStageNumber(next) > ALWAYS_UNLOCKED_FORMAL_COUNT &&
+          next > Math.max(MIN_UNLOCKED_STAGE, Number(progress.lastCelebratedUnlockStage) || MIN_UNLOCKED_STAGE)) return false;
+      return true;
+    }
+    function captureTallyContinueToken() {
+      try {
+        if (scene !== 'score_tally') return false;
+        if (!runStats || Number(runStats.hearts) <= 0) return false;   // 阵亡不算「活着保存」
+        var next = stageIndex + 1;
+        // [v339 用户定案] 能保存 = 活着 = 必须能回：下一关可进就存下一关；
+        //   穿越门收尾 / 分数门槛锁关 / 教学闸门 → 降级存「重打本关」，续局不扣次数、命照旧。
+        var target = tallyContinueNextStageAllowed(next) ? next : stageIndex;
+        wx.setStorageSync(TALLY_CONTINUE_KEY, {
+          version: 1,
+          savedAt: nowMs(),
+          nextStage: target,
+          runStats: clone(runStats),
+          goldenPoints: Math.max(0, Number(goldenSkillState && goldenSkillState.points) || 0)
+        });
+        return true;
+      } catch (eTok) { try { reportCaughtError('tally-continue-capture', eTok); } catch (eTokLog) {} return false; }
+    }
+    // 返回 true 表示已从令牌续局（调用方必须跳过 consumePlayEnergy）。
+    function resumeTallyContinueToken() {
+      var tk = null;
+      try { tk = wx.getStorageSync(TALLY_CONTINUE_KEY); } catch (e) {}
+      try {
+        if (!tk || typeof tk !== 'object' || Number(tk.version) !== 1 ||
+            Number(tk.savedAt) <= 0 || nowMs() - Number(tk.savedAt) > PAUSE_RESUME_MAX_AGE_MS) {
+          clearTallyContinueToken(); return false;
+        }
+        // [v339] 恢复端只验时效 + 索引边界，不再重验解锁：解锁只增不减，抓取时已过闸；
+        //   云端进度回拉/滞后（unlockedStage 短暂变旧）不应弄丢玩家手里的续玩令牌。
+        var rawNext = Math.round(Number(tk.nextStage));
+        if (!(rawNext >= 0) || rawNext >= STAGES.length) { clearTallyContinueToken(); return false; }
+        var next = clampStageIndex(rawNext);
+        if (tk.runStats && typeof tk.runStats === 'object') runStats = clone(tk.runStats);
+        if (goldenSkillState && isFinite(Number(tk.goldenPoints))) {
+          goldenSkillState.points = Math.max(0, Math.round(Number(tk.goldenPoints)));
+        }
+        clearTallyContinueToken();
+        loadStage(next);
+        startRun(false);   // resetSession=false：保留 runStats（=「下一关」按钮的同一条路径）
+        return true;
+      } catch (eRes) {
+        try { reportCaughtError('tally-continue-resume', eRes); } catch (eResLog) {}
+        try { clearTallyContinueToken(); } catch (eClr) {}
+        return false;
+      }
     }
     function captureReviveCheckpoint(action) {
       if (!player || !runtimeLevel || stageIndex < 0) return null;
@@ -5637,8 +6809,14 @@ module.exports = {
       stageIndex = clampStageIndex(checkpoint.stageIndex);
       level = normalizeLevel(clone(checkpoint.level || loadLevel(stageIndex)));
       runtimeLevel = clone(checkpoint.runtimeLevel || level);
+      // [v227 · P0] 续玩档里存的是「抓档那一刻」的分数，恢复时绝不能把永久累计/最高分拉低。
+      var keepTotalScore = Math.max(0, Math.round(Number(progress && progress.totalScore) || 0));
+      var keepBestScore = Math.max(0, Math.round(Number(progress && progress.bestScore) || 0));
       progress = clone(checkpoint.progress || progress);
+      progress.totalScore = Math.max(keepTotalScore, Math.max(0, Math.round(Number(progress.totalScore) || 0)));
+      progress.bestScore = Math.max(keepBestScore, Math.max(0, Math.round(Number(progress.bestScore) || 0)));
       progress.currentStage = stageIndex;
+      markCityVisited(stageIndex);   // [v314] 续玩档里的 progress 可能没有 visitedCities，复活时补记
       runStats = clone(checkpoint.runStats || createRunStats());
       player = clone(checkpoint.player || makePlayer());
       cameraX = Number(checkpoint.cameraX) || 0;
@@ -5747,7 +6925,7 @@ module.exports = {
       if (mode !== 'revive') { done(false, '分享仅用于本局复活'); return; }
       refreshEconomyState();
       if (economyState.dailyShareRevives <= 0) { done(false, '今日分享次数已用完'); return; }
-      if (pendingShareRewardCallback) { done(false, '分享面板正在处理中'); return; }
+      if (pendingShareRewardCallback) { done(false, '稍等，分享还在进行中'); return; }
       var canNativeShare = typeof wx !== 'undefined' && typeof wx.shareAppMessage === 'function';
       if (!canNativeShare && isDevtoolsRuntime()) {
         setTimeout(function(){ done(true, ''); }, 320);
@@ -5785,6 +6963,7 @@ module.exports = {
         saveEconomyState();
       } else runStats.adReviveUsed = true;
       runStats.hearts = 1;
+      runStats.activeRevives = Math.max(0, Math.round(Number(runStats.activeRevives) || 0)) + 1;   // [v326] 计入每局主动复活次数
       // [v5.9.21] 广告/分享补次改为真实入账：+1 颗口袋番薯（云端 grant_ad 幂等），不再只加本局次数。
       var before = skillCharges();
       earnGoldenPotato(source === 'share' ? '分享复活奖励' : '广告复活奖励', true);
@@ -5860,6 +7039,7 @@ module.exports = {
       closeRewardDialog();
       setRecoveryClock(0); // 提前复活 → 取消进行中的冷却钟
       runStats.hearts = 1;
+      runStats.activeRevives = Math.max(0, Math.round(Number(runStats.activeRevives) || 0)) + 1;   // [v326] 计入每局主动复活次数
       triggerHaptic('medium'); playUiClickSound();
       showToastMessage('已消耗 1 次游戏机会复活');
       respawnAfterDeath();
@@ -5870,10 +7050,12 @@ module.exports = {
       reviveOffer.busy = false;
       closeRewardDialog();
       runStats.hearts = 1;
+      // [v326] 冷却自动复活不占主动次数，且把本局主动复活计数清零 → 冷却完又恢复 3 次。
+      runStats.activeRevives = 0;
       rewardDialog.cooldownUntil = 0;
       rewardDialog.cooldownText = '';
       triggerHaptic('medium'); playUiClickSound();
-      showToastMessage('冷却结束，复活 +1 命');
+      showToastMessage('冷却结束，复活 +1 命（本局主动复活次数已重置）');
       respawnAfterDeath();
       clearReviveCheckpoint();
     }
@@ -5897,6 +7079,7 @@ module.exports = {
       if (quotaLeft <= 0) { syncRewardDialogAvailability('本命 3 格番薯额度已用尽，请观看短广告后复活'); return; }
       if (!spendGoldenPotato(1)) { syncRewardDialogAvailability('黄金番薯不足'); return; }
       runStats.revivePotatoUsed = Math.max(0, Number(runStats && runStats.revivePotatoUsed) || 0) + 1;
+      runStats.activeRevives = Math.max(0, Math.round(Number(runStats.activeRevives) || 0)) + 1;   // [v326] 计入每局主动复活次数
       restoreReviveCheckpoint(true);
       reviveOffer.busy = false;
       closeRewardDialog();
@@ -5923,8 +7106,8 @@ module.exports = {
       runStats.adReviveUsed = true;
       runStats.hearts = Math.max(1, Number(runStats.hearts) || 0);
       if (!enterRewardReviveStage(false, false)) { respawnAfterDeath(); return; }
-      showToastMessage('短广告已看完 · 用 1 颗黄金番薯弹射复活（短广告不赠送）');
-    }
+      runStats.activeRevives = Math.max(0, Math.round(Number(runStats.activeRevives) || 0)) + 1;   // [v326] 计入每局主动复活次数
+      showToastMessage('短广告已看完 · 用 1 颗黄金番薯弹射复活（短广告不赠送）');    }
     // [V5.9.50] 库存=0 时：看完长广告(30秒档) → 赠送 1 颗番薯 + 用这颗复活（不占本命额度）。
     function grantLongAdPotatoRevive() {
       // [V5.9.51] 库存=0 → 看长广告赠送 1 颗（云端 grant_ad 幂等）→ 恢复落地状态 → 用这颗番薯弹射复活。
@@ -5935,6 +7118,7 @@ module.exports = {
       runStats.adReviveUsed = true;
       runStats.hearts = Math.max(1, Number(runStats.hearts) || 0);
       if (!enterRewardReviveStage(false, false)) { respawnAfterDeath(); return; }
+      runStats.activeRevives = Math.max(0, Math.round(Number(runStats.activeRevives) || 0)) + 1;   // [v326] 计入每局主动复活次数
       showToastMessage('长广告奖励 +1 颗番薯 · 用它在落地状态弹射复活');
     }
     function finishReviveOffer(forfeited) {
@@ -6058,12 +7242,21 @@ module.exports = {
         rewardDialog.busy = true;
         rewardDialog.message = '观看短广告后可用 1 颗番薯复活…';
         if (mode === 'revive') persistReviveCheckpoint('potato_short_ad_pending');
-        showRewardedAd('revive_short', function(ok) {
+        // [v237] 原来不分真因，一律说「需完整观看短广告」——广告根本没加载出来时等于把锅甩给玩家。
+        //   现在按回调 reason 分档：没播出来/网络/上一个还在处理/自己提前关，各说各的。
+        showRewardedAd('revive_short', function(ok, why) {
           rewardDialog.busy = false;
           if (!ok) {
             clearPersistedReviveCheckpoint();
-            showToastMessage('需完整观看短广告才能使用番薯复活');
-            syncRewardDialogAvailability('短广告未完整观看，可重试');
+            var sw = String(why || '');
+            var shortFailMsg = '短广告没看完，可以再试一次';
+            if (sw.indexOf('timeout') >= 0) shortFailMsg = '短广告没响应，可以再试一次';
+            else if (sw.indexOf('busy') >= 0) shortFailMsg = '上一个广告还在处理，稍等一下再点';
+            else if (sw.indexOf('fail:') === 0 || sw.indexOf('加载失败') >= 0 || sw.indexOf('网络不可用') >= 0 || sw.indexOf('异常') >= 0 || sw.indexOf('广告位') >= 0) shortFailMsg = '短广告没能播放，稍后再试或改用其他方式';
+            else if (sw.indexOf('提前关闭') >= 0) shortFailMsg = '需完整看完短广告才能用番薯复活';
+            // [v237] 失败提示只写在弹窗内那一行：原生 toast 会盖在整个弹窗中间把选项卡片压住，
+            //   玩家反而看不到自己要点的按钮。
+            syncRewardDialogAvailability(shortFailMsg);
             return;
           }
           // [V5.9.51] 恢复落地状态统一由 grantShortAdPotatoRevive 内部完成（避免重复 restore 覆盖标记）
@@ -6077,12 +7270,18 @@ module.exports = {
         rewardDialog.busy = true;
         rewardDialog.message = '观看完整广告领取 1 颗黄金番薯并复活…';
         if (mode === 'revive') persistReviveCheckpoint('potato_long_ad_pending');
-        showRewardedAd('revive_long', function(ok) {
+        showRewardedAd('revive_long', function(ok, why) {
           rewardDialog.busy = false;
           if (!ok) {
             clearPersistedReviveCheckpoint();
-            showToastMessage('需完整观看广告才能领取番薯');
-            syncRewardDialogAvailability('广告未完整观看，可重试');
+            // [v237] 与短广告同口径：分真因、且只写在弹窗内，不拿原生 toast 盖住卡片。
+            var lw = String(why || '');
+            var longFailMsg = '广告没看完，可以再试一次';
+            if (lw.indexOf('timeout') >= 0) longFailMsg = '广告没响应，可以再试一次';
+            else if (lw.indexOf('busy') >= 0) longFailMsg = '上一个广告还在处理，稍等一下再点';
+            else if (lw.indexOf('fail:') === 0 || lw.indexOf('加载失败') >= 0 || lw.indexOf('网络不可用') >= 0 || lw.indexOf('异常') >= 0 || lw.indexOf('广告位') >= 0) longFailMsg = '广告没能播放，稍后再试或改用其他方式';
+            else if (lw.indexOf('提前关闭') >= 0) longFailMsg = '需完整看完广告才能领取番薯';
+            syncRewardDialogAvailability(longFailMsg);
             return;
           }
           // [V5.9.51] 恢复落地状态统一由 grantLongAdPotatoRevive 内部完成
@@ -6252,12 +7451,16 @@ module.exports = {
     function requestPlayerProfile(done) {
       done = typeof done === 'function' ? done : function(){};
       console.log('[用户资料] requestPlayerProfile 被调用，当前 authorized=' + playerProfile.authorized + ' city=' + (playerProfile.city || '(空)') + ' profilePromptedThisSession=' + profilePromptedThisSession);
-      if (playerProfile.authorized && playerProfile.city) { console.log('[用户资料] 已有授权+城市，直接返回'); done(playerProfile); return; }
+      // [v189] 授权一次即长期复用，不再每次启动重复索取头像昵称（用户明确反馈）。
+      //   旧判据是 `authorized && city`，但微信新版 wx.getUserProfile 早就不返回 city/province，
+      //   city 永远为空 → 缓存判定永远不成立 → 每次启动都重新弹授权，即使头像昵称早已存好。
+      //   现在只看是否已授权且有头像或昵称；城市只是可选展示字段，拿不到不再阻塞复用。
+      //   现场大屏走 game.js 自己的 kiosk 授权链（v92 每次扫码强制重授权），不受此处影响。
+      if (playerProfile.authorized && (playerProfile.nickName || playerProfile.avatarUrl)) {
+        console.log('[用户资料] 已有授权头像昵称，直接复用本地资料'); done(playerProfile); return;
+      }
       if (profileRequestPending) { console.log('[用户资料] 授权请求进行中，加入队列'); profileRequestQueue.push(done); return; }
       if (profilePromptedThisSession) { console.log('[用户资料] 本次会话已提示过授权，不再重复提示'); done(playerProfile); return; }
-      if (playerProfile.authorized && !playerProfile.city) {
-        console.log('[用户资料] 已授权但城市为空，尝试重新获取用户资料以补全城市');
-      }
       profilePromptedThisSession = true;
       profileRequestPending = true;
       profileRequestQueue = [done];
@@ -6330,13 +7533,14 @@ module.exports = {
       } catch(e) {}
       return sortLeaderboard(out).slice(0, LEADERBOARD_LIMIT);
     }
-    // [v5.9.27] 排行榜一次写 200 条（含头像 URL）就有几十 KB，是同步存储里最重的一笔；
+    // [v5.9.27] 排行榜一次写 100 条（含头像 URL）就有几十 KB，是同步存储里最重的一笔；
     // 内容没变就不写，避免「开榜/切页/回菜单」这类只读路径反复落盘。
     var lastLeaderboardSnap = null;
     function saveLeaderboard() {
       var snap = null;
       try { snap = JSON.stringify(leaderboard.slice(0, LEADERBOARD_LIMIT)); } catch (e0) { snap = null; }
       if (snap !== null && snap === lastLeaderboardSnap) return;
+      if (mergedPersistDepth > 0) { scheduleMergedPersist(160); return; }   // [v235] 榜单同样合并，别和进度抢着写盘
       try { wx.setStorageSync(LEADERBOARD_KEY, leaderboard.slice(0, LEADERBOARD_LIMIT)); lastLeaderboardSnap = snap; } catch(e) {}
     }
     function loadPendingLeaderboardSubmission() {
@@ -6380,11 +7584,32 @@ module.exports = {
       leaderboard = sortLeaderboard(next).slice(0, LEADERBOARD_LIMIT);
       leaderboardDataVersion++;
       cloudLeaderboardConnected = true;
+      cloudLbFetchedAt = nowMs(); // [v198] 记下这次云端拉取时刻，5 分钟内开榜直接复用
       var cloudRank = Math.max(0, Math.round(Number(payload.currentRank) || 0));
       lastSubmittedRank = cloudRank;
       if (runStats && runStats.submitted) runStats.rank = cloudRank;
       clampLeaderboardScroll();
-      if (leaderboardOpen) scrollLeaderboardToRank(cloudRank);
+      // [v292 用户] 云端结果回来后不再拽动滚动位置（原 scrollLeaderboardToRank(cloudRank)）：
+      //   玩家可能正在手动翻榜，自动跳名次会打断浏览；本人名次靠高亮行自见。
+      if (leaderboardOpen) clampLeaderboardScroll();
+      // [v227 · P0] 反向兜底：若本地永久累计被写小过（读到空/被重置），用云端自己那条的成绩补回来。
+      //   ★ 只升不降：云端分更低时一律不写本地，绝不会因为一次拉榜把玩家成绩改小。
+      try {
+        var selfPlayerId = playerProfile && playerProfile.playerId ? playerProfile.playerId : '';
+        for (var lbi = 0; lbi < leaderboard.length; lbi++) {
+          var lbEntry = leaderboard[lbi];
+          if (!lbEntry) continue;
+          var isSelfRow = !!lbEntry.isCurrent || (!!selfPlayerId && lbEntry.playerId === selfPlayerId);
+          if (!isSelfRow) continue;
+          var cloudScoreVal = Math.max(0, Math.round(Number(lbEntry.score) || 0));
+          var cloudBestVal = Math.max(0, Math.round(Number(lbEntry.bestScore) || 0));
+          var selfRaised = false;
+          if (cloudScoreVal > Math.max(0, Math.round(Number(progress.totalScore) || 0))) { progress.totalScore = cloudScoreVal; selfRaised = true; }
+          if (cloudBestVal > Math.max(0, Math.round(Number(progress.bestScore) || 0))) { progress.bestScore = cloudBestVal; selfRaised = true; }
+          if (selfRaised) saveProgress();
+          break;
+        }
+      } catch (eScoreRestore) {}
       saveLeaderboard();
       return true;
     }
@@ -6406,15 +7631,29 @@ module.exports = {
         } else { done(false); }
       }
       try {
-        wx.cloud.callFunction({
+        // [v309] 惰性补装：启动时 wx.cloud 往往还没 init 完，hardenWxCloudCallbacks 会直接 return，
+        //   于是整个运行期所有云回调都在裸奔 —— 11:32 开榜 list 回调抛错就是这么冲进 IDE
+        //   errorReport、再被 shouldIgnoreError 递归吃成 RangeError 的（红字 + 卡 4.4 秒）。
+        try { hardenWxCloudCallbacks(); } catch (eHardenBeforeList) {}
+        safeCloudCall({
           name: 'leaderboard',
           data: { action: 'list' },
           success: function(res) {
-            var ok = applyCloudLeaderboardResult(res);
-            console.log('[云榜] list ' + (ok ? 'ok' : 'bad') + ' attempt=' + attempt + ' rows=' + leaderboard.length);
-            done(ok);
+            // [v309] 回调体整体兜住：解析/排序/渲染任何一步抛错都不许冒泡到微信 afterCallback。
+            //   注意这里必须用局部 try/catch，不能指望 harden 一定装上（基础库可能只读）。
+            var ok = false;
+            try {
+              ok = applyCloudLeaderboardResult(res);
+            } catch (eApply) {
+              reportCaughtError('cloud.list.apply', eApply);
+              ok = false;
+            }
+            try { console.log('[云榜] list ' + (ok ? 'ok' : 'bad') + ' attempt=' + attempt + ' rows=' + leaderboard.length); } catch (eListLog) {}
+            try { done(ok); } catch (eListDone) { reportCaughtError('cloud.list.done', eListDone); }
           },
-          fail: failOnce
+          fail: function(err) {
+            try { failOnce(err); } catch (eListFail) { reportCaughtError('cloud.list.fail', eListFail); }
+          }
         });
       } catch(e) { failOnce(e); }
     }
@@ -6438,16 +7677,32 @@ module.exports = {
     function sendCloudLeaderboardPayload(payload, done) {
       done = typeof done === 'function' ? done : function(){};
       if (!cloudLeaderboardReady || !payload) { done(false); return; }
+      // [v305b] 开发者工具里不发真云（同上：注入层深序列化爆栈 + 同步阻塞）。
+      //   本地榜单已经由 submitRunToLeaderboard 写好并落盘，待提交包也已在 savePendingLeaderboardSubmission 里存着，
+      //   真机上启动 flushPendingLeaderboardSubmission 会照常补交，成绩不会丢。
+      if (isDevtools) {
+        try { console.log('[排行榜] devtools 跳过云端提交（本地榜单已更新，待真机补交）'); } catch (eLbDevLog) {}
+        done(false);
+        return;
+      }
       try {
-        wx.cloud.callFunction({
+        safeCloudCall({
           name: 'leaderboard',
           data: payload,
           success: function(res) {
-            var ok = applyCloudLeaderboardResult(res);
-            if (ok) clearPendingLeaderboardSubmission();
-            done(ok);
+            // [v309] 与 list 同口径：真机虽无 IDE 注入层，但回调抛错会让 done 不执行、
+            //   待提交包清不掉（下次启动重复补交），所以这里也必须自兜。
+            var ok = false;
+            try {
+              ok = applyCloudLeaderboardResult(res);
+            } catch (eSubmitApply) {
+              reportCaughtError('cloud.submit.apply', eSubmitApply);
+              ok = false;
+            }
+            try { if (ok) clearPendingLeaderboardSubmission(); } catch (eSubmitClear) { reportCaughtError('cloud.submit.clear', eSubmitClear); }
+            try { done(ok); } catch (eSubmitDone) { reportCaughtError('cloud.submit.done', eSubmitDone); }
           },
-          fail: function() { done(false); }
+          fail: function() { try { done(false); } catch (eSubmitFail) {} }
         });
       } catch(e) { done(false); }
     }
@@ -6476,7 +7731,7 @@ module.exports = {
       if (!lv || !template) return lv;
       var nameMatch = /^L(\d+)$/.exec(String(template.name || ''));
       var formalNo = nameMatch ? Number(nameMatch[1]) : 0;
-      // ⚠ 2026-10-01：上限必须 ≥ 关卡数。插入杭州关后共 11 关，写死 10 会让 L11（台北夜市）
+      // ⚠ 2026-10-01：上限必须 ≥ 关卡数。插入杭州关后共 11 关，写死 10 会让 L11（台北）
       //    拿不到 title/theme/backgroundImage 等 metadata，渲染会回退成主题渐变背景。
       if (formalNo < 1 || formalNo > 99) return lv;
       lv.name = template.name;
@@ -6670,6 +7925,9 @@ module.exports = {
     }
     function editorRemoveEmptyLegacyMapsDirectory(fs, legacyDir, legacyName) {
       if (String(legacyName || '').toLowerCase() !== 'maps') return;
+      // [v315] 目录不存在时不要调 rmdirSync：原来必然抛「no such file or directory」，
+      //   三个 legacy 名（maps/Maps/MAPS）每次冷启动刷三条 [caught]。
+      if (!editorFsPathExists(fs, legacyDir)) return;
       try {
         var remaining = fs.readdirSync(legacyDir) || [];
         if (!remaining.length && fs.rmdirSync) fs.rmdirSync(legacyDir);
@@ -6688,7 +7946,11 @@ module.exports = {
         if (legacyName === EDITOR_MAP_DIRECTORY) continue;
         var legacyDir = base.replace(/[\\/]$/, '') + '/' + legacyName;
         var names = null;
-        try { names = fs.readdirSync(legacyDir); } catch (readLegacyError) { names = null; }
+        // [v315] 只在目录确实存在时才 readdirSync：5 个 legacy 名里通常一个都不存在，
+        //   原来每次都靠抛错来得知「没有这个目录」，冷启动固定刷 5 条 [caught]。
+        if (editorFsPathExists(fs, legacyDir)) {
+          try { names = fs.readdirSync(legacyDir); } catch (readLegacyError) { names = null; }
+        }
         if (!names || !names.length) {
           editorRemoveEmptyLegacyMapsDirectory(fs, legacyDir, legacyName);
           continue;
@@ -6774,6 +8036,10 @@ module.exports = {
       }
       if (typeof wx === 'undefined' || !wx.getFileSystemManager) throw new Error('当前环境没有可用的文件系统');
       var fs = wx.getFileSystemManager();
+      // [v315] 先探存在再创建：原来无条件 mkdirSync，目录已存在时必然抛
+      //   「mkdirSync:fail file already exists」——每冷启动都刷一遍 [caught] 噪音，
+      //   还会把异常送进 IDE 的 errorReport 通道。
+      if (editorFsPathExists(fs, pathValue)) return;
       try { fs.mkdirSync(pathValue, true); }
       catch (e1) { if (fs.accessSync) fs.accessSync(pathValue); else throw e1; }
     }
@@ -6836,7 +8102,8 @@ module.exports = {
       var userBase = editorUserDataPath();
       if (userBase && String(resolved).indexOf(userBase) === 0) editorEnsureDirectory(resolved);
       if (editorIsNativeAbsolutePath(resolved) && editorNativeFs && editorNativeFs.readdirSync) {
-        names = editorNativeFs.readdirSync(resolved);
+        // [v315] 原生目录同样先判存在，避免「目录不存在」被当成异常上报。
+        names = editorFsPathExists(editorNativeFs, resolved) ? editorNativeFs.readdirSync(resolved) : [];
         (names || []).forEach(function(name) {
           if (!/\.json$/i.test(String(name))) return;
           var pathValue = editorJoinPath(resolved, String(name));
@@ -6844,7 +8111,10 @@ module.exports = {
         });
       } else {
         if (typeof wx === 'undefined' || !wx.getFileSystemManager) throw new Error('当前环境没有可用的文件系统');
-        names = wx.getFileSystemManager().readdirSync(resolved);
+        // [v315] 目录不存在（首次启动、只读环境）时直接返回空列表，不要让 readdirSync 抛。
+        var listingFs = wx.getFileSystemManager();
+        if (!editorFsPathExists(listingFs, resolved)) return files;
+        names = listingFs.readdirSync(resolved);
         (names || []).forEach(function(name) {
           if (!/\.json$/i.test(String(name))) return;
           var pathValue = editorJoinPath(resolved, String(name));
@@ -7363,6 +8633,7 @@ module.exports = {
       rebuildRuntimeSpatialIndex();
       if (scenePackageReady) ensureStageBackgroundAsset(runtimeLevel);
       progress.currentStage = stageIndex;
+      markCityVisited(stageIndex);   // [v314] 进过这一关 → 图鉴该城市相册点亮
       if (Number(progress.pendingPortalStage) >= 0 && stageIndex >= Number(progress.pendingPortalStage)) progress.pendingPortalStage = -1;
       saveProgress();
       clearPortalState();
@@ -7372,7 +8643,7 @@ module.exports = {
     function advanceStage() {
       var wasTut = !!(STAGES[stageIndex] && STAGES[stageIndex].isTutorial);
       var next = stageIndex + 1;
-      // 普通跳转、教学流程与编辑器跳关均不得增加轮次；轮次只在正式完成第10关后结算。
+      // 普通跳转、教学流程与编辑器跳关均不得增加轮次；轮次只在正式完成末关后结算。
       if (next >= STAGES.length) next = MAIN_STAGE_START;
       if (wasTut && next >= MAIN_STAGE_START) progress.tutorialSeen = true;
       loadStage(next);
@@ -7724,8 +8995,11 @@ module.exports = {
     }
     function continueToUnlockedStageFromGate() {
       var target = clampStageIndex(unlockGateState.targetStage);
+      // [v245] 门槛达标即放行；不再用可能滞后的 unlockedStage 二次拦截。
+      //   need<=0（未配门槛的后续关）视为开放，避免旧存档把玩家挡在墨西哥城外。
+      var needAtTarget = unlockScoreForStage(target);
       var permitted = unlockGateState.unlocked === true &&
-        target <= Math.max(MIN_UNLOCKED_STAGE, Number(progress.unlockedStage) || MIN_UNLOCKED_STAGE);
+        (needAtTarget <= 0 || currentRoundUnlockScore() >= needAtTarget);
       if (!permitted) { continueToSelectedStageFromGate(); return; }
       progress.lastCelebratedUnlockStage = Math.max(
         Number(progress.lastCelebratedUnlockStage) || MIN_UNLOCKED_STAGE,
@@ -7739,7 +9013,11 @@ module.exports = {
     }
     function getNextStageUnlockView() {
       var next = stageIndex + 1;
-      if (next >= STAGES.length) return { wrap: true, locked: false, formalNumber: 1, title: '森林', titleEn: 'FOREST', threshold: 0, remaining: 0 };
+      if (next >= STAGES.length) {
+        // [v256] 轮次回环指向首关，名字从关卡包实体读取，不再写死「森林」。
+        var wrapInfo = stageDisplayInfo(MAIN_STAGE_START);
+        return { wrap: true, locked: false, formalNumber: wrapInfo.formalNumber, title: wrapInfo.title, titleEn: wrapInfo.titleEn, threshold: 0, remaining: 0 };
+      }
       var info = stageDisplayInfo(next);
       var score = currentRoundUnlockScore();
       return {
@@ -7851,6 +9129,12 @@ module.exports = {
       portalTransitionState.lastError = '';
       portalTransitionState.roundAdvance = false;
       portalTransitionState.nextRound = currentRoundNumber();
+      // [v317] 普通穿越不带换轮说明，清掉上一轮留下的参数（state 是复用的，不清会串到下一场）
+      portalTransitionState.completedRound = 0;
+      portalTransitionState.nextRoundLengthMultiplier = 0;
+      portalTransitionState.nextRoundPhysicsMultiplier = 0;
+      portalTransitionState.nextRoundCrowMultiplier = 0;
+      portalTransitionState.nextRoundMirrorPattern = '';
 
       setScene('portal_transition');
       startPortalTransitSound();
@@ -7877,6 +9161,15 @@ module.exports = {
       portalTransitionState.lastError = '';
       portalTransitionState.roundAdvance = true;
       portalTransitionState.nextRound = nextRound;
+      // [v317] 白幕文案参数由 core 下发（唯一公式源），render 只负责排版，不再自己复算倍率。
+      portalTransitionState.completedRound = currentRoundNumber();
+      portalTransitionState.nextRoundLengthMultiplier = roundLengthMultiplierFor(nextRound);
+      portalTransitionState.nextRoundPhysicsMultiplier = roundPhysicsSpeedMultiplierFor(nextRound);
+      portalTransitionState.nextRoundCrowMultiplier = crowFlightSpeedMultiplierFor(nextRound);
+      // [v318] 地图编排（正·反·正）也由 core 统一下发，render 只排版
+      portalTransitionState.nextRoundMirrorPattern = roundMirrorPatternLabelFor(nextRound);
+      // 换轮白幕停留更久，让玩家读完说明
+      portalTransitionState.whiteDuration = Math.max(PORTAL_WHITE_SECONDS, ROUND_ADVANCE_WHITE_SECONDS);
       progress.pendingRoundTarget = nextRound;
       saveProgress();
 
@@ -7905,6 +9198,12 @@ module.exports = {
       portalTransitionState.lastError = '';
       portalTransitionState.roundAdvance = false;
       portalTransitionState.nextRound = currentRoundNumber();
+      // [v317] 普通穿越不带换轮说明，清掉上一轮留下的参数（state 是复用的，不清会串到下一场）
+      portalTransitionState.completedRound = 0;
+      portalTransitionState.nextRoundLengthMultiplier = 0;
+      portalTransitionState.nextRoundPhysicsMultiplier = 0;
+      portalTransitionState.nextRoundCrowMultiplier = 0;
+      portalTransitionState.nextRoundMirrorPattern = '';
       pointerHeld = false;
       stopSpinLoop();
       setScene('portal_transition');
@@ -7961,8 +9260,8 @@ module.exports = {
       if (advancedRound) {
         progress.round = Math.max(currentRoundNumber() + 1, nextRound, Math.round(Number(progress.pendingRoundTarget) || 0));
         progress.pendingRoundTarget = 0;
-        // 永久累计总分继续保留；新一轮从当前总分建立解锁基准，
-        // 第1-3关开放，第4-10关重新依照 5000/8000/12000/17000/23000/30000/38000 解锁。
+        // [v256] 永久累计总分继续保留；第1轮按「位置等差门槛」逐级解锁
+        //   （第4关5000起、第11关47000/第12关57000、新增关自动外推）；第2轮起全开。
         resetRoundUnlockProgress(progress, progress.round, progress.totalScore);
         progress.unlockSystemVersion = UNLOCK_SYSTEM_VERSION;
       }
@@ -7971,7 +9270,8 @@ module.exports = {
       startRun(false);
       portalTransitionState.roundAdvance = false;
       portalTransitionState.completing = false;
-      if (advancedRound) showToastMessage('进入第' + currentRoundNumber() + '轮 · 关卡长度 ×' + currentRoundLengthMultiplier().toFixed(1) + ' · 乌鸦频率提升');
+      // 白幕已经把「长度/难度」讲清楚了，这里只留一句确认，不再重复倍率。
+      if (advancedRound) showToastMessage('第' + currentRoundNumber() + '轮开始');
     }
     function beginPortalTravel() {
       if (!portalState.active || portalState.triggered) return;
@@ -8387,15 +9687,24 @@ module.exports = {
     var profileRequestQueue = [];
     var cloudLeaderboardReady = false;
     var cloudLeaderboardConnected = false;
+    // [v198] 云端榜单 5 分钟缓存：刚查过且本地数据没变时直接复用，不再花流量请求。
+    //   只在「本地分数变化（提交）」或「缓存过期」时才重新拉云端。
+    var CLOUD_LB_TTL_MS = 5 * 60 * 1000;
+    var cloudLbFetchedAt = 0;
     var leaderboard = loadLeaderboard();
     var leaderboardDataVersion = 0; // 榜单数据每次变更自增，用于缓存失效（computeGlobalLeaderboardView）
     var leaderboardOpen = false;
+    // [v197] 排行榜「查询中」状态：点击先出会动的点点点，云端请求让到下一拍，两者解耦。
+    //   token 用于作废已关闭/重复打开的旧请求回调，timeout 保证云端不回时也不会一直转圈。
+    var leaderboardLoading = false;
+    var leaderboardLoadToken = 0;
+    var leaderboardLoadTimeout = null;
     var leaderboardTab = 'total'; // 'total' = 总榜单（前 10 名）｜'personal' = 个人榜（击败百分比）
     var leaderboardPreviousScene = 'menu';
     var leaderboardScrollY = 0;
     var leaderboardAutoReturnToMenu = false;
     var leaderboardDrag = { active: false, startY: 0, lastY: 0, scrollStart: 0, moved: false };
-    // 打开总榜单的自动巡览：第 1 名停留 1 秒 → 3 秒内滚到本人名次；未进前 200 则滚到最后一页并提示
+    // 打开总榜单的自动巡览：第 1 名停留 1 秒 → 3 秒内滚到本人名次；未进前 100 则滚到最后一页并提示
     var leaderboardAutoScroll = null; // { timer, holdSec, durSec, fromY, toY }
     var leaderboardNotOnList = false;
     var lastSubmittedRank = 0;
@@ -8498,8 +9807,51 @@ module.exports = {
       // [v112] 相册打印版节气字贴图（分包就绪后才加载，避免主包路径失效）。
       try { startImageAsset(jieqiTitleSheet, false); } catch (eJieqiTitleSheet) {}
       try { startImageAsset(jieqiCardNamesSheet, false); } catch (eJieqiCardNames) {}
+      try { startImageAsset(jieqiCardNamesBrown, false); } catch (eJieqiCardNamesBrown) {} // [v202] 放大卡离线染色贴图
       // 相册版要用的 logo / 二维码顺手预热，长按保存时不用等。
       jieqiPrintAsset('logo'); jieqiPrintAsset('qr');
+      // [v302] 长卷无缝底纹（food_pattern，主包 res_ui）也要在打开瞬间预热：此前它只
+      //   在美食长卷快照（jieqiFood.active）里惰性创建——节气页翻牌期间 patternAsset 尚未
+      //   ready，用户看到「节气图片播完、底纹才跑出来」。主包本地文件，start 后几乎即时 ready。
+      try { foodPattern(); } catch (ePatPre) {}
+    }
+    // [v297 云测优化] 图鉴关闭即释放：节气 24 张 + 毛笔字贴图 3 张 + 城市/美食相册独占图 + 三个灰度缓存。
+    //   图鉴重开时 jieqiOpenHeavy → jieqiStartImages 重新按需加载，语义不变；
+    //   与关卡背景/关卡美食共享的资产对象（同路径去重）**不在此释放**——由关卡生命周期管理，
+    //   防止「暂停中开图鉴再关闭」把正在玩的关卡背景/食物也释放掉。
+    function jieqiReleaseAlbumAssets() {
+      var freed = 0;
+      try {
+        for (var i = 0; i < jieqiAssets.length; i++) { if (releaseImageAsset(jieqiAssets[i])) freed++; }
+        if (releaseImageAsset(jieqiTitleSheet)) freed++;
+        if (releaseImageAsset(jieqiCardNamesSheet)) freed++;
+        if (releaseImageAsset(jieqiCardNamesBrown)) freed++;
+        var ck = Object.keys(cityAlbumAssets);
+        for (var ci = 0; ci < ck.length; ci++) {
+          var ca = cityAlbumAssets[ck[ci]];
+          var shared = false;
+          for (var sk in stageBackgroundAssets) if (stageBackgroundAssets[sk] === ca) { shared = true; break; }
+          if (!shared && releaseImageAsset(ca)) freed++;
+        }
+        var fk = Object.keys(foodAlbumAssets);
+        for (var fi = 0; fi < fk.length; fi++) {
+          var fa2 = foodAlbumAssets[fk[fi]];
+          var sharedFood = false;
+          for (var gk in foodArtAssets) if (foodArtAssets[gk] === fa2) { sharedFood = true; break; }
+          if (!sharedFood && releaseImageAsset(fa2)) freed++;
+        }
+        jieqiGrayCache = {}; jieqiGrayKeys = [];
+        cityGrayCache = Object.create(null);
+        foodGrayCache = Object.create(null);
+      } catch (eAlbumRl) {}
+      try {
+        if (typeof GameGlobal !== 'undefined') {
+          GameGlobal.__albumReleaseDiag = { at: Date.now(), freed: freed };
+        }
+      } catch (eAlbumRlDiag) {}
+      // [v300] 释放了 24 张节气图 + 贴图 + 城市/美食独占图 + 三个灰度缓存（150MB+）后，
+      //   主动触发 GC 让这些纹理尽快归还系统（官方建议，300ms 去抖见 triggerGCSoon）。
+      if (freed > 0) triggerGCSoon();
     }
     // [v112] 24 节气毛笔字 sprite sheet（6×4 裁切）——**只给相册打印版用**，已移到 res_jieqi 分包：
     //   屏幕相框节气名改打字（东方大楷），彻底摆脱贴图叠加带来的浅灰脏点；主包省下 257KB。
@@ -8509,6 +9861,10 @@ module.exports = {
     //   原本卡片名是 18px wx.loadFont 自定义字体，真机小字号会静默回退宋体（用户截图：
     //   标题毛笔、卡片宋体）。改成贴图后不依赖字体加载时序，任何设备都是同一份毛笔字。
     var jieqiCardNamesSheet = makeOnDemandImageAsset('res_ui/ui/jieqi_card_names.png');
+    // [v202] 放大卡专用：预先离线染色+净化低 alpha 的毛笔字贴图（深棕 #2a2218）。
+    //   v200 在运行时用 wx.createCanvas + source-in 现染，真机上整张重绘会让相邻格（秋分→冬至）
+    //   的淡像素混进裁剪区，出现「秋分下面还有一行淡灰字」。改为直接画静态贴图，不再运行时合成。
+    var jieqiCardNamesBrown = makeOnDemandImageAsset('res_ui/ui/jieqi_card_names_brown.png');
     // 节气音乐：与游戏 BGM 完全独立的一条 InnerAudioContext；仅在首次跑马灯播放期间存在。
     var jieqiAudio = null;
     var jieqiSongPlaying = false;
@@ -8617,7 +9973,8 @@ module.exports = {
     //      按「是」再弹一次确认，按「确认」才真正从云端台账扣 10 颗番薯（服务端原子扣减，价格只认服务端常量）；
     //   ③ 存相册同理：黑白卡只能存黑白版。
     // 台账权威在云端 account 集合的 jieqiOwned（1..24 的数组），本地只做镜像 + 断网兜底。
-    var JIEQI_UNLOCK_COST = 10;
+    // [v225] 用户 2026-12-12 定案：节气卡补解锁 10 → 5 颗（节气广告收入项已下线，降价保节奏）。
+    var JIEQI_UNLOCK_COST = 10;   // [v225] 节气卡补解锁价：10 颗/张（用户定案，勿改）
     var JIEQI_OWNED_KEY = 'super_tongue_axi_jieqi_owned_v1';
     var JIEQI_OWNED_KEY_DEV = 'super_tongue_axi_jieqi_owned_devf_v1'; // 纯净沙盒专用：删开关也污染不到真账号
     var JIEQI_COLLECT_PENDING_KEY = 'super_tongue_axi_jieqi_pending_v1';
@@ -8628,7 +9985,7 @@ module.exports = {
     var jieqiOwnedView = [];
     var jieqiOwnedMapView = {};
     // 解锁对话框：step 1=询问「愿意花 10 颗番薯解锁吗？」是/否；2=二次确认；3=失败提示（番薯不足/网络）
-    var jieqiUnlockDlg = { active: false, step: 0, term: 0, busy: false, err: '', detail: '', bank: 0 };
+    var jieqiUnlockDlg = { active: false, step: 0, term: 0, busy: false, err: '', detail: '', code: '', bank: 0, gainFrom: 0, gainAt: 0, adGrantId: '', adGrantArmed: '', adPreBank: null };
     // 灰度图缓存：key='格号@宽度' → canvas|null。渲染层按格取（同步、命中即用），相册按 760 宽取。
     var jieqiGrayCache = {};
     var jieqiGrayKeys = [];           // 进缓存顺序，超出上限按队列淘汰（防真机内存吃紧）
@@ -8643,13 +10000,17 @@ module.exports = {
     var jieqiZoomFrom = 1;            // closeOut 起点，支持中途跳过
     var jieqiPhotoK = 0;              // 观赏模式照片放大进度 0..1
     // [v115] 美食相册子状态（在观赏模式 viewGrid 上滑进入，下滑回节气网格）
+    // [v257] citySel/cityTilt = 城市相册放大态。
+    // [v278] zoomAnim=放大/收回动画（mode='open'|'close'，rect=照片原位屏幕矩形，渲染层插值用）
     var jieqiFood = { active: false, scrollY: 0, maxScroll: 0, sel: -1, tilt: 0, justEntered: 0, autoTriggered: false, autoHold: 0, enterK: 1,
-      vel: 0, dragging: false, flinging: false, lastMoveT: 0, pageT: 0,
+      vel: 0, dragging: false, flinging: false, lastMoveT: 0, pageT: 0, citySel: -1, cityTilt: 0, zoomAnim: { mode: '', t0: 0, dur: 240, rect: null },
       autoPhase: '', autoT: 0, autoFirst: false, autoDone: false };  // [v116] 惯性；[v118] pageT=节气→相册长卷；[v143] 自动导览
     function jieqiFoodReset() {
       jieqiFood.active = false; jieqiFood.scrollY = 0; jieqiFood.maxScroll = 0;
-      jieqiFood.sel = -1; jieqiFood.tilt = 0; jieqiFood.justEntered = 0; jieqiFood.autoTriggered = false; jieqiFood.autoHold = 0; jieqiFood.enterK = 1;
+      jieqiFood.sel = -1; jieqiFood.citySel = -1; jieqiFood.cityTilt = 0; // [v257]
+      jieqiFood.tilt = 0; jieqiFood.justEntered = 0; jieqiFood.autoTriggered = false; jieqiFood.autoHold = 0; jieqiFood.enterK = 1;
       jieqiFood.vel = 0; jieqiFood.dragging = false; jieqiFood.flinging = false; jieqiFood.lastMoveT = 0;
+      jieqiFood.zoomAnim = { mode: '', t0: 0, dur: 240, rect: null };  // [v278]
       jieqiFood.pageT = 0;  // [v118]
       jieqiFood.autoPhase = ''; jieqiFood.autoT = 0; jieqiFood.autoFirst = false; jieqiFood.autoDone = false;  // [v143]
     }
@@ -8690,12 +10051,29 @@ module.exports = {
     var JIEQI_FOOD_BOTTOM_HOLD_SEC = 3.0; // [v158] 滑到底停 3 秒再收起
     function jieqiSweepTotal() { return 24 * JIEQI_T_SWEEP_STEP + JIEQI_T_SWEEP_TAIL; }
     // 网格几何由 core 定义并下发渲染层，观赏模式点击热区与画面共用同一份坐标。
-    var JIEQI_GRID = { cols: 3, rows: 8, gx: 26, gy: 126, gap: 6 };
+    var JIEQI_GRID = { cols: 3, rows: 8, gx: 26, gy: 150, gap: 6 };  // [v278] gy 126→150：「二十四节气」副标题与网格拉开（用户：字跟图贴得太近），每格只矮 3px
     // [2026-12-08 用户] 图鉴最下面要有一排反白说明「节气期间登入可解锁节气相册」。
     //   网格底部留白 30 → 60，给这行字腾出一整行：卡片底落在 VIEW_H-60，说明行中心在 VIEW_H-30，
     //   两者相距 30px 不会贴边、离屏幕底也还有 30px（全面屏底部手势条压不到）；每格高度只少 4px，翻牌/扫光观感不变。
     //   noteY 随 G 一起下发给渲染层，画面与点击热区永远同一份几何。
     var JIEQI_GRID_NOTE_SPACE = 60;
+    // [v232] 图鉴时钟（公历 + 农历）每帧都算一次，而农历要 new Date(字符串) 解析 —— 60 帧下纯浪费。
+    //   日期一分钟内不会变，缓存 60 秒即可；图鉴打开时显示的字一模一样。
+    var jieqiClockCache = null;
+    var jieqiClockCacheAt = 0;
+    function jieqiClockView() {
+      var _t = nowMs();
+      if (jieqiClockCache && _t - jieqiClockCacheAt < 60000) return jieqiClockCache;
+      jieqiClockCacheAt = _t;
+      jieqiClockCache = {
+        gregorian: jieqiGregorianText(),
+        lunar: jieqiLunarText(),
+        term: (jieqiTodayInfo && jieqiTodayInfo.name) || '',
+        nextName: (jieqiTodayInfo && jieqiTodayInfo.nextName) || '',
+        days: (jieqiTodayInfo && jieqiTodayInfo.days) || 0
+      };
+      return jieqiClockCache;
+    }
     function jieqiGridInfo() {
       var gw = VIEW_W - JIEQI_GRID.gx * 2;
       var gh = VIEW_H - JIEQI_GRID.gy - JIEQI_GRID_NOTE_SPACE;
@@ -8785,24 +10163,64 @@ module.exports = {
                     asset: foodAssetFor(selItem.kind),
                     gray: foodEatenHas(selItem.kind) ? null : foodGrayFor(selItem.kind, 320, foodAssetFor(selItem.kind), sf.box || null) };
       }
+      jieqiFoodZoomTick();  // [v278] 每帧快照前先收尾 close 动画
       return { active: jieqiFood.active, scrollY: jieqiFood.scrollY, maxScroll: jieqiFood.maxScroll,
                sel: jieqiFood.sel, tilt: jieqiFood.tilt, layout: L, cities: cityOut, selInfo: selInfo,
+               zoomAnim: jieqiFood.zoomAnim,  // [v278] 放大/收回动画状态（渲染层插值用）
                autoTriggered: jieqiFood.autoTriggered, autoHold: jieqiFood.autoHold, enterK: jieqiFood.enterK,
                foodFont: ensureFoodBrushFont(), sealOwned: foodSealAsset(true), sealNone: foodSealAsset(false),
                patternAsset: foodPattern(),  // [v174] 背景白色剪影纹样 tile
                flinging: jieqiFood.flinging, vel: jieqiFood.vel, pageT: jieqiFood.pageT,  // [v118] 0=节气页 1=相册页
                autoPhase: jieqiFood.autoPhase, autoDone: jieqiFood.autoDone, autoFirst: jieqiFood.autoFirst };  // [v143]
     }
+    // [v257] 城市相册快照：10 城横版卡片（到达该城即彩色；未解锁＝黑白灰度图+金锁）。
+    function cityAlbumSnapshot() {
+      jieqiFoodZoomTick();  // [v278] 每帧快照前先收尾 close 动画
+      var cards = (cityAlbumData && cityAlbumData.CITY_CARDS) || [];
+      var out = [];
+      for (var i = 0; i < cards.length; i++) {
+        var c = cards[i];
+        // [v311] 优先用 cityId（= slug）解析真实索引；stageIdx 只作老数据兜底。
+        var _cid = String(c.cityId || c.slug || '');
+        var _idx = stageIndexForCityId(_cid);
+        if (_idx < 0) _idx = Number(c.stageIdx) || 0;
+        var owned = cityUnlocked(_idx);
+        var asset = cityAssetFor(c.slug);
+        if (jieqiPkgReady && asset) startImageAsset(asset, false);
+        out.push({
+          name: c.name, en: c.en, slug: c.slug, crop: c.crop, intro: c.intro || [], stageIdx: _idx, cityId: _cid,
+          // [v281] 网格卡方形画面区专用裁切/灰度（杭州超宽主 crop 在方形区会成细条）；放大相片仍用主 crop/gray。
+          gridCrop: c.gridCrop || null,
+          owned: owned,
+          asset: owned ? asset : null,
+          // [v278] 用户定案改回「未解锁＝黑白图」：恢复 crop 灰度小图（cityGrayFor 已按 crop 裁好整张），金锁保留。
+          gray: owned ? null : cityGrayFor(c.slug, c.crop, 360),
+          gridGray: owned ? null : (c.gridCrop ? cityGrayFor(c.slug, c.gridCrop, 360) : null)
+        });
+      }
+      var selInfo = (jieqiFood.citySel >= 0 && jieqiFood.citySel < out.length) ? out[jieqiFood.citySel] : null;
+      return { cards: out, sel: jieqiFood.citySel, tilt: jieqiFood.cityTilt, selInfo: selInfo,
+               zoomAnim: jieqiFood.zoomAnim,  // [v278] 放大/收回动画状态（渲染层插值用）
+               grid: cityGridInfo(), pageTop: 0, pageH: CITY_PAGE_H,
+               contentH: cityGridInfo().gy + cityGridInfo().rows * (cityGridInfo().ch + cityGridInfo().gap) };
+    }
     // ===== [v115] 美食相册：几何布局 / 进入退出 / 滚动 / 命中 =====
     var FOOD_GRID = { gx: 30, top: 128, cell: 76, gap: 10, labelH: 30, cityHeadH: 96, cityGap: 18 };
     var FOOD_TITLE_H = 60;    // [v116] 城市名缩到原 1/2（原贴图约 118px → 60px）
+    // [v257] 长卷顶部预留一屏给「城市相册」（第2页），美食相册整体下移一屏（第3页）。
+    var CITY_PAGE_H = VIEW_H;  // [v285] 初始兜底值；cityGridInfo 定义后按网格实际底沿重算（见 CITY_GRID 下方）
+    var FOOD_PAGE_TITLE_H = 120;  // [v289 用户] 150→120：「美食相册」标题与第一个城市（森林/农村）间隔太多，网格整体上提 30px（渲染层同值）
     function foodCityRowCount(n) { return Math.min(FOOD_GRID.cell && 6, n); }
     function foodAlbumLayout() {
       var cities = (foodAlbumData && foodAlbumData.CITIES) || [];
       var innerW = VIEW_W - FOOD_GRID.gx * 2;
       var cols = 6;
       var cell = Math.min(FOOD_GRID.cell, Math.floor((innerW - FOOD_GRID.gap * (cols - 1)) / cols));
-      var y = FOOD_GRID.top;
+      var cityPageOffset = (typeof CITY_PAGE_H === 'number') ? CITY_PAGE_H : VIEW_H; // [v257] 仿真桩未注入常量时兜底
+      // [v258] 美食相册紧接城市页（页间不留空）：城市网格已自适应铺满第2页。
+      // [v278] 「美食相册」标题印进长卷交界（用户方案B）：美食页顶预留标题块，命中几何与渲染同源。
+      //        typeof 兜底与 cityPageOffset 同款：仿真沙盒未注入常量时取 110。
+      var y = cityPageOffset + ((typeof FOOD_PAGE_TITLE_H === 'number') ? FOOD_PAGE_TITLE_H : 120);
       var items = []; // 扁平化的格子命中信息：{x,y,w,h,ci,fi,cityIdx,foodIdx,kind}
       for (var ci = 0; ci < cities.length; ci++) {
         y += FOOD_GRID.cityHeadH;
@@ -8825,7 +10243,10 @@ module.exports = {
       return { cell: cell, cols: cols, items: items, contentH: contentH, gx: FOOD_GRID.gx };
     }
     function jieqiFoodEnter(auto) {
-      if (jieqiMode !== 'view' || jieqiPhase !== 'viewGrid') return false;
+      if (jieqiMode !== 'view') return false;
+      // [v278] 节气照片打开态也允许进入长卷：用户点开相片后可直接上下滑，照片随页面位移、
+      //        出框时由 jieqiFoodScroll 的出框判定触发缩回动画（对齐城市/美食相册规则）。
+      if (jieqiPhase !== 'viewGrid' && jieqiPhase !== 'viewPhoto' && jieqiPhase !== 'viewPhotoIn' && jieqiPhase !== 'viewPhotoOut') return false;
       if (jieqiFood.active) return false;
       jieqiFood.active = true; jieqiFood.scrollY = 0; jieqiFood.sel = -1; jieqiFood.justEntered = nowMs(); jieqiFood.autoTriggered = true;
       jieqiFood.vel = 0; jieqiFood.flinging = false; jieqiFood.dragging = false; jieqiFood.lastMoveT = 0;
@@ -8950,13 +10371,136 @@ module.exports = {
       }
       if (ns > jieqiFood.maxScroll + 40) ns = jieqiFood.maxScroll + 40;
       jieqiFood.scrollY = ns;
+      // [v278] 用户实测：城市相册放大态下继续滚动，滑到美食页后大相片仍悬在屏幕中央。
+      //   定案：放大态一旦「画面中心离开城市页」（向下滑进美食页 / 向上退回节气页），立即自动收回，
+      //   相片缩回卡片原位（citySel=-1，渲染层不再画大相片）。手动与惯性滚动共用本入口，一处覆盖。
+      // [v278→v278] 放大态滚动自动收回，改为**动画缩小收回**（用户定案）：不再瞬间消失。
+      //   城市：画面中心离开城市页即触发；美食：照片卡片滚出可视范围即触发（新增，用户规则覆盖"各种照片"）。
+      //   触发时记录 close 动画（rect=卡片当前屏幕位置），动画走完由 jieqiFoodZoomTick 清空放大态。
+      if ((!jieqiFood.zoomAnim || jieqiFood.zoomAnim.mode !== 'close')) {
+        if (jieqiFood.citySel >= 0 &&
+            (jieqiFood.scrollY + VIEW_H / 2 > CITY_PAGE_H || jieqiFood.pageT < 0.9)) {
+          jieqiFood.zoomAnim = { mode: 'close', t0: nowMs(), dur: 240, rect: cityCardScreenRect(jieqiFood.citySel) };
+        } else if (jieqiFood.sel >= 0) {
+          var _it = foodAlbumLayout().items[jieqiFood.sel];
+          if (_it) {
+            var _sy0 = longToScreenY(_it.y), _sy1 = _sy0 + _it.h;
+            if (_sy1 < 0 || _sy0 > VIEW_H) {  // 卡片整体滚出可视范围
+              jieqiFood.zoomAnim = { mode: 'close', t0: nowMs(), dur: 240, rect: foodItemScreenRect(jieqiFood.sel) };
+            }
+          }
+        }
+      }
+      // [v278] 节气照片出框自动缩回（用户规则，对齐城市/美食）：照片随长卷上移
+      //   （渲染层 translate(0,-pageT*VIEW_H)，照片画在页面内、跟着走），全开照片
+      //   底边离开屏幕顶即视为「出框」→ 走 viewPhotoOut 缩回动画（K 1→0 缩回格子原位，
+      //   与点按收回同款）。手动与惯性滚动共用本入口。几何公式与 render photoScale=0.85 同源。
+      if (jieqiPhase === 'viewPhoto' || jieqiPhase === 'viewPhotoIn') {
+        var _ps = 0.85;
+        var _pfw = Math.round((VIEW_W - 44) * _ps), _pfh = Math.round(_pfw * 428 / 760);
+        var _pcap = Math.round(146 * _ps), _pot = Math.round(12 * _ps);
+        var _pfy = (VIEW_H - _pfh - _pcap + _pot) / 2;
+        var _pBottom = _pfy + _pfh + _pcap;   // 全开照片底边（页面内坐标）
+        if (_pBottom - jieqiFood.pageT * VIEW_H < 0) {
+          jieqiSecondAutoPhoto = false;       // 用户手动滑出：不接管自动导览
+          jieqiTourAfterPhotoClose = false;
+          jieqiPhotoAutoClosing = false;
+          if (jieqiPhase === 'viewPhotoIn') {
+            var _k = Number(jieqiPhotoK) || 0;
+            jieqiPhase = 'viewPhotoOut';
+            jieqiPhaseT = Math.max(0, (1 - _k) * JIEQI_T_PHOTO);  // 从当前缩放进度接着缩回，不跳变
+          } else {
+            jieqiPhase = 'viewPhotoOut'; jieqiPhaseT = 0;
+          }
+        }
+      }
+    }
+    // [v278] 长卷坐标 → 屏幕坐标（与渲染层 translate(0,-scrollY+enterOffset) 同源）。
+    function longToScreenY(y) { return y - jieqiFood.scrollY + (1 - jieqiFood.pageT) * VIEW_H; }
+    function cityCardScreenRect(ci) {
+      var cr = cityCardRects()[ci];
+      return cr ? { x: cr.x, y: longToScreenY(cr.y), w: cr.w, h: cr.h } : null;
+    }
+    function foodItemScreenRect(i) {
+      var it = foodAlbumLayout().items[i];
+      return it ? { x: it.x, y: longToScreenY(it.y), w: it.w, h: it.h } : null;
+    }
+    // [v278] close 动画走完后清空放大态（快照每帧都会调用，见两个 snapshot 入口）。
+    function jieqiFoodZoomTick() {
+      var z = jieqiFood.zoomAnim;
+      if (z && z.mode === 'close' && nowMs() - z.t0 >= (z.dur || 240)) {
+        z.mode = '';
+        jieqiFood.sel = -1; jieqiFood.tilt = 0;
+        jieqiFood.citySel = -1; jieqiFood.cityTilt = 0;
+      }
+    }
+    // [v257] 城市相册网格矩形（与渲染层同公式）：3 列 × 4 行，横版相片，占长卷顶部一屏。
+    // [v258] 城市网格改成跟节气网格同款：3 列、行数随卡片数自动增加、卡片高度自适应铺满一屏（新增卡片自动往下排）。
+    // [v261] noteSpace 60→24：城市页末尾「下一座城市/敬请期待」落款已移到整个图鉴（美食相册）最后一句，
+    //        城市页不再留大块落款空白，卡片铺得更满、城市完直接接美食；底部只留 24px 边距。
+    var CITY_GRID = { cols: 3, gx: 26, gy: 150, gap: 6, noteSpace: 24 };  // [v278] gy 170→150：城市页标题块与美食页同构（标题 80/小字 120/网格 150，三页节奏统一）
+    function cityGridInfo() {
+      var cards = (cityAlbumData && cityAlbumData.CITY_CARDS) || [];
+      var cols = CITY_GRID.cols;
+      var rows = Math.max(1, Math.ceil(cards.length / cols));
+      var gw = VIEW_W - CITY_GRID.gx * 2;
+      var gh = VIEW_H - CITY_GRID.gy - CITY_GRID.noteSpace;
+      var cw = (gw - CITY_GRID.gap * (cols - 1)) / cols;
+      // [v261] 末行不足 cols 张时居中：算这一行左边距，渲染与点击热区共用同一份 lastRowInset。
+      var lastCount = cards.length - (rows - 1) * cols;
+      var lastRowInset = (lastCount > 0 && lastCount < cols) ? (gw - (lastCount * cw + (lastCount - 1) * CITY_GRID.gap)) / 2 : 0;
+      return {
+        cols: cols, rows: rows, count: cards.length,
+        gx: CITY_GRID.gx, gy: CITY_GRID.gy, gap: CITY_GRID.gap,
+        gw: gw, gh: gh,
+        cw: cw, lastRowInset: lastRowInset,
+        // [v281 用户] 方形相册卡：ch=cw（此前 (gh-间隙)/rows≈192 拉成竖版、白区过多）。4 行方形卡总高
+        //   约占 gh 的 83%，剩余留作页尾呼吸空隙；点击热区 cityCardRects 与渲染共用本函数，自动同步。
+        ch: cw,
+        noteY: VIEW_H - CITY_GRID.noteSpace / 2
+      };
+    }
+    // [v285 用户] 方形卡（v281）后城市网格底≈803、页仍整屏 960 → 页尾剩约 157px 黑地，
+    //   用户：「城市相册跟美食相册中间间隔太多」。城市页高收缩到「网格底 + 20px 边距」，
+    //   美食页（隔断/标题/网格）随 cityPageOffset 整体上移；滚动上限 contentH 同源收缩，可达性不变。
+    //   放在 cityGridInfo 定义之后重算（此时 CITY_GRID 已赋值、数据文件在头部已 require）。
+    CITY_PAGE_H = (function () {
+      try {
+        var g = cityGridInfo();
+        var _bottom = g.gy + g.rows * (g.ch + g.gap) - g.gap;   // 最后一行卡片底沿
+        return Math.round(Math.max(240, Math.min(VIEW_H, _bottom + 20)));
+      } catch (eCph) { return VIEW_H; }
+    })();
+    function cityCardRects() {
+      var G = cityGridInfo();
+      var cards = (cityAlbumData && cityAlbumData.CITY_CARDS) || [];
+      var out = [];
+      for (var i = 0; i < cards.length; i++) {
+        var r = Math.floor(i / G.cols), c = i % G.cols;
+        // [v261] 末行单卡居中：最后一行整行右移 lastRowInset，命中热区与画面同源。
+        var inset = (r === G.rows - 1) ? (G.lastRowInset || 0) : 0;
+        out.push({ x: G.gx + inset + c * (G.cw + G.gap), y: G.gy + r * (G.ch + G.gap), w: G.cw, h: G.ch });
+      }
+      return out;
     }
     function jieqiFoodHit(px, py) {
       if (!jieqiFood.active) return -1;
-      if (jieqiFood.sel >= 0) return -2; // 已放大：整屏点击＝缩小
-      if (jieqiFood.pageT < 0.55) return -1; // [v118] 还在节气页：交给节气卡片判定
-      var L = foodAlbumLayout();
+      // [v278] 收回动画进行中不拦点击（此时点卡片可直接换一张放大）；完全放大态＝整屏点击缩小。
+      if ((jieqiFood.sel >= 0 || jieqiFood.citySel >= 0) &&
+          (!jieqiFood.zoomAnim || jieqiFood.zoomAnim.mode !== 'close')) return -2;
+      // [v263] 取消 pageT<0.55 魔法门槛：命中坐标 yy 已含 (1-pageT)*VIEW_H 过渡偏移、与渲染同源，
+      //        卡片一露出可见就能正确算出热区。纯节气页(pageT≈0)时 yy<0 自然不命中，无需门槛拦截。
       var yy = py + jieqiFood.scrollY - (1 - jieqiFood.pageT) * VIEW_H;  // [v118] 过渡中相册页从下方进入
+      // [v257] 城市相册页（长卷顶部一屏）：命中城市横版卡片 → 返回 1000+i（与美食格子索引区分）。
+      if (yy >= 0 && yy < CITY_PAGE_H) {
+        var CR = cityCardRects();
+        for (var ci = 0; ci < CR.length; ci++) {
+          var cr = CR[ci];
+          if (px >= cr.x - 6 && px <= cr.x + cr.w + 6 && yy >= cr.y - 6 && yy <= cr.y + cr.h + 6) return 1000 + ci;
+        }
+        return -1;
+      }
+      var L = foodAlbumLayout();
       for (var i = 0; i < L.items.length; i++) {
         var it = L.items[i];
         if (px >= it.x - 6 && px <= it.x + it.w + 6 && yy >= it.y - 6 && yy <= it.y + it.h + 6) return i;
@@ -8964,12 +10508,29 @@ module.exports = {
       return -1;
     }
     function jieqiFoodOpen(i) {
+      if (i >= 1000) { // [v257] 城市相册卡片放大
+        var ci = i - 1000;
+        var cards = (cityAlbumData && cityAlbumData.CITY_CARDS) || [];
+        if (ci < 0 || ci >= cards.length) return;
+        jieqiFood.citySel = ci;
+        jieqiFood.cityTilt = (Math.random() * 2 - 1) * 0.05;
+        // [v278] 放大动画：从卡片原位（点击时刻的屏幕矩形）放大飞到画面中央，角度随机（tilt 即随机角）。
+        jieqiFood.zoomAnim = { mode: 'open', t0: nowMs(), dur: 240, rect: cityCardScreenRect(ci) };
+        return;
+      }
       var L = foodAlbumLayout();
       if (i < 0 || i >= L.items.length) return;
       jieqiFood.sel = i;
       jieqiFood.tilt = (Math.random() * 2 - 1) * 0.085; // 随机角度 ±约5°
+      jieqiFood.zoomAnim = { mode: 'open', t0: nowMs(), dur: 240, rect: foodItemScreenRect(i) };  // [v278]
     }
-    function jieqiFoodClose() { jieqiFood.sel = -1; }
+    // [v278] 点按收回也走缩小动画：照片缩回卡片此刻所在屏幕位置，走完由 jieqiFoodZoomTick 清空。
+    function jieqiFoodClose() {
+      var rect = null;
+      if (jieqiFood.citySel >= 0) rect = cityCardScreenRect(jieqiFood.citySel);
+      else if (jieqiFood.sel >= 0) rect = foodItemScreenRect(jieqiFood.sel);
+      jieqiFood.zoomAnim = { mode: 'close', t0: nowMs(), dur: 240, rect: rect };
+    }
     // 观赏模式每张照片写的是该节气自己的「距下一节气」信息。
     function jieqiInfoForTerm(term) {
       try {
@@ -9051,11 +10612,16 @@ module.exports = {
       return foodBrushFont;
     }
 
-    function jieqiOpen(isAuto) {
+    function jieqiOpen(isAuto, deferHeavy) {
       // 首次（本会话第一次打开且 autoPending 未消费）跑「跑马灯+翻牌+本日相框」展示；
       // 之后进观赏模式：同样飞入+翻牌，[v161] 翻完也**必弹今日节气相片**，收起后必自动下滑看美食相册。
       // 退出方式：**只有右上角 ✕**（用户 2026-12-07 最终定案，点空白不再关页面）。
       // 打开过程中（含首次跑马灯）任何点按＝快进到 24 张全开（jieqiFastForwardGrid），绝不收回。
+      // [v206] 点击「慢 3~5 秒」根治：旧版把三次云端调用、wx.loadFont 同步字体加载、24 张图预热、
+      //   InnerAudioContext 创建全压在点击这一帧的同步路径里，真机上任一项（字体解析/云首连）卡住，
+      //   这一帧就出不来 → 用户觉得「点了没反应、等好几秒才弹」。现在点击只做纯状态切换（微秒级），
+      //   下一帧就能画 enter 动画；重活收进 heavy() 用 setTimeout 挪到下一拍，不再阻塞界面弹出。
+      //   deferHeavy 为真（手动点图鉴入口）才拆开；自动/验收路径不传 → 同步执行，行为与旧版一致。
       var first = !!isAuto || (jieqiAutoPending && !jieqiEverOpened);
       jieqiEverOpened = true;
       jieqiMode = first ? 'show' : 'view';
@@ -9073,18 +10639,33 @@ module.exports = {
       jieqiTourAfterPhotoClose = false; // [v159]
       jieqiFoodReset(); // [v115]
       jieqiTodayInfo = jieqiToday();
-      // [2026-12-08] 在某个节气的日期窗口内打开了图鉴 → 该节气免费收录成彩色（永久保留）；
-      //   顺手补报断网期间没发出去的收录请求（collect 幂等，重复发无副作用）。
-      try {
-        jieqiUnlockReset();
-        jieqiMarkCollected(jieqiTodayInfo && jieqiTodayInfo.term);
-        jieqiFlushCollectPending();
-      } catch (eCollectOpen) {}
       jieqiTilt = (Math.random() * 2 - 1) * 0.052; // ±3° 内，有时左歪有时右歪
-      ensureJieqiTitleFont(); // 标题字体（东方大楷子集）：点开这一刻 res_ui 分包必定已下载，成败此时定
-      if (jieqiPkgReady) jieqiStartImages();
-      if (first) jieqiMusicStart(); else jieqiViewMusicStart();
       try { playUiClickSound && playUiClickSound(); } catch (eSound) {}
+      // [v206] 重活（云对账 / 字体加载 / 图片预热 / 音乐）全部收进这里，绝不放在点击同步路径。
+      //   真机上 wx.loadFont 首次解析字体、wx.cloud.callFunction 首次建连都可能耗几百毫秒到数秒，
+      //   放在点击当帧会拖住界面弹出；挪到下一拍后，enter 动画当帧即可渲染。
+      //   对账回包仍会 jieqiMergeOwned 合并彩色、字体渲染层按需再试，功能与时序语义完全不变。
+      function jieqiOpenHeavy() {
+        // [2026-12-08] 在某个节气的日期窗口内打开了图鉴 → 该节气免费收录成彩色（永久保留）；
+        //   顺手补报断网期间没发出去的收录请求（collect 幂等，重复发无副作用）。
+        try {
+          jieqiUnlockReset();
+          jieqiMarkCollected(jieqiTodayInfo && jieqiTodayInfo.term);
+          jieqiFlushCollectPending();
+          jieqiRefreshOwnedFromCloud(); // [v200] 对齐云端 own
+        } catch (eCollectOpen) {}
+        ensureJieqiTitleFont(); // 标题字体（东方大楷子集）：挪到后台帧，加载成败下一次渲染即生效
+        if (jieqiPkgReady) jieqiStartImages();
+        if (first) jieqiMusicStart(); else jieqiViewMusicStart();
+        try {
+          if (typeof GameGlobal !== 'undefined') {
+            GameGlobal.__jieqiOpenPerfDiag = GameGlobal.__jieqiOpenPerfDiag || {};
+            GameGlobal.__jieqiOpenPerfDiag.heavyAt = Date.now();
+          }
+        } catch (ePerfDiag) {}
+      }
+      if (deferHeavy && typeof setTimeout === 'function') setTimeout(jieqiOpenHeavy, 0);
+      else jieqiOpenHeavy();
     }
     // 右上角 ✕ 热区：坐标固定在 core，不依赖渲染层每帧注册的 uiHotspots（热区刷新延迟曾导致点不到）。
     // 半径放大到 46，且对齐渲染绘制点 (VIEW_W-42, 68)。
@@ -9130,6 +10711,9 @@ module.exports = {
       jieqiUnlockReset();
       jieqiMusicStop();
       jieqiViewMusicStop();
+      // [v297 云测优化] 关闭动画完全收尾后再释放图鉴大图（此刻画面已回到原场景，不存在半加载闪烁）；
+      //   重开图鉴时 jieqiOpenHeavy 会按需重载，玩家无感。
+      try { jieqiReleaseAlbumAssets(); } catch (eAlbumRlClose) {}
     }
     function jieqiClose() { // 立即收掉（离开首页等场景切换用，不放收回动画）
       jieqiMode = 'show';
@@ -9246,6 +10830,17 @@ module.exports = {
       }
       return changed;
     }
+    // [v224] 回滚单张节气（并集写入的唯一例外）：云端明确判定「没扣 + 不足」时撤销本地乐观解锁。
+    function jieqiRemoveOwned(term) {
+      term = Math.round(Number(term) || 0);
+      jieqiLoadOwned();
+      var idx = jieqiOwned.indexOf(term);
+      if (idx < 0) return false;
+      jieqiOwned.splice(idx, 1);
+      jieqiSaveOwned();
+      jieqiRefreshOwnedView();
+      return true;
+    }
     function jieqiIsOwned(term) {
       jieqiLoadOwned();
       return jieqiOwned.indexOf(Math.round(Number(term) || 0)) >= 0;
@@ -9265,9 +10860,14 @@ module.exports = {
     }
     function jieqiCollectCloud(term) {
       if (devFreshMode()) return; // 纯净沙盒：零云写入
+      // [v255] 开发者工具：callFunction 同步阻塞 1~2s，且回调常被注入层 errorReport→deepSerialize
+      //   自递归吞掉（现场 5317ms/5095ms 长帧、upd=0/draw=1、满屏无业务代码的爆栈）。
+      //   IDE 与真机是不同 openid 台账，云端对账在 IDE 无验证价值；本地收录在 jieqiMarkCollected
+      //   已先做（照常变色），这里只是静默上报，跳过不影响玩家可见功能。真机路径完全不变。
+      if (isDevtools) return;
       if (!giftCloudEnabled() || typeof wx === 'undefined' || !wx.cloud || !wx.cloud.callFunction) return;
       try {
-        wx.cloud.callFunction({
+        safeCloudCall({
           name: 'account',
           data: { action: 'jieqi_unlock', mode: 'collect', term: term },
           success: function(res) {
@@ -9285,19 +10885,166 @@ module.exports = {
     function jieqiFlushCollectPending() {
       var list = jieqiLoadCollectPending();
       if (!list.length) return;
+      // [v255] 开发者工具：collect 回包被注入层吞掉时 success 里的清 pending 不会执行，
+      //   队列越积越多 → 每次开图鉴补发量滚雪球（「重编译正常、跑一阵又卡」的根因）。
+      //   IDE 里不发云也无需补发；直接在本地清掉，真机仍照常补发。
+      if (isDevtools) { jieqiSaveCollectPending([]); return; }
       for (var i = 0; i < list.length; i++) jieqiCollectCloud(list[i]);
     }
     // 免费收录：在某个节气的日期窗口内打开了图鉴 → 该节气永久变彩色。
     function jieqiMarkCollected(term) {
       term = Math.round(Number(term) || 0);
       if (!(term >= 1 && term <= 24)) return false;
-      if (devFreshMode()) { jieqiMergeOwned([term]); return true; }
+      // [v255] 纯净沙盒 / 开发者工具：只做本地收录（照常变色），不写 pending、不发云。
+      //   IDE 台账与真机不通，云端上报无验证价值，且这条静默写正是开图鉴长帧/爆栈的源头。
+      if (devFreshMode() || isDevtools) { jieqiMergeOwned([term]); return true; }
       // 本地已有：不再重复上报（待补队列由 jieqiFlushCollectPending 统一补发），避免每次开图鉴都发一次云调用。
       if (jieqiIsOwned(term)) return false;
       jieqiMergeOwned([term]);
       jieqiSaveCollectPending(jieqiLoadCollectPending().concat([term]));
       jieqiCollectCloud(term);
       return true;
+    }
+
+    // ===== [v219 2026-12-12] 云账本统一读取层（所有「番薯/解锁」判断的唯一权威来源）=====
+    // 现场复盘（v216~v218 真机反复出现）：
+    //   ① wx.cloud.callFunction 的 success 回调偶发被吞，代码却拿回包当唯一真相 → 明明到账却一直等；
+    //   ② 广告/购买同时并发多个云调用，通道被打满，grant_jieqi_ad 请求根本到不了云端；
+    //   ③ 各处自己发 get、自己解释回包，判断逻辑散落 → 一处漏刷新就永久卡住。
+    // 新原则（本次重写的核心）：
+    //   ① 余额与已解锁只认「只读快照 get」——它是真机上最稳定、可验证的通道；
+    //   ② 快照单飞：同一时刻只允许一个 get 在飞，其余排队复用，绝不再并发狂调；
+    //   ③ 每个写操作（解锁 / 发番薯）都配一条"快照收敛"序列，用快照判结果，不靠回包。
+    var jieqiSnapState = { bank: null, owned: null, at: 0 };
+    var jieqiSnapRunning = false;
+    var jieqiSnapWaiters = [];
+    var jieqiPollTimers = [];
+    var jieqiUnlockSeq = 0;
+
+    // 单次只读 get：回调 + Promise 双通道，3s 看门狗（与全局看门狗口径一致）。
+    function jieqiGetOnce(cb) {
+      var done = false, wd = null;
+      var finish = function (ok, p) {
+        if (done) return;
+        done = true;
+        if (wd !== null) { try { clearTimeout(wd); } catch (eW) {} wd = null; }
+        try { if (typeof cb === 'function') cb(!!ok, p || null); } catch (eCb) {}
+      };
+      if (!giftCloudEnabled() || typeof wx === 'undefined' || !wx.cloud || !wx.cloud.callFunction) { finish(false, null); return; }
+      try {
+        if (typeof setTimeout === 'function') {
+          wd = setTimeout(function () { wd = null; if (!done) finish(false, null); }, 3000);
+        }
+      } catch (eWatch) {}
+      var okRes = function (res) {
+        var p = res && res.result ? res.result : res;
+        finish(!!(p && p.ok === true), p);
+      };
+      var failRes = function () { finish(false, null); };
+      try {
+        var ret = safeCloudCall({
+          name: 'account',
+          data: { action: 'get' },
+          success: okRes,
+          fail: failRes,
+          complete: function () {}
+        });
+        if (ret && typeof ret.then === 'function') {
+          try { ret.then(okRes, failRes); } catch (eThen) {}
+        }
+      } catch (eCallGet) { finish(false, null); }
+    }
+
+    function jieqiSnapFlush(ok) {
+      var ws = jieqiSnapWaiters;
+      jieqiSnapWaiters = [];
+      for (var i = 0; i < ws.length; i++) {
+        try {
+          ws[i](ok ? {
+            ok: true,
+            bank: Number(jieqiSnapState.bank) || 0,
+            owned: (jieqiSnapState.owned || []).slice(),
+            at: jieqiSnapState.at
+          } : null);
+        } catch (eFlush) {}
+      }
+    }
+
+    // 只读快照（单飞）：已有请求在飞就排队复用结果；失败串行重试一次。
+    function jieqiSnapRefresh(cb) {
+      if (typeof cb === 'function') jieqiSnapWaiters.push(cb);
+      if (jieqiSnapRunning) return;
+      if (!giftCloudEnabled() || typeof wx === 'undefined' || !wx.cloud || !wx.cloud.callFunction) { jieqiSnapFlush(false); return; }
+      jieqiSnapRunning = true;
+      var tries = 0;
+      var attempt = function () {
+        jieqiGetOnce(function (ok, p) {
+          if (!ok && tries < 1) {
+            tries++;
+            try {
+              if (typeof setTimeout === 'function') setTimeout(attempt, 350);
+              else attempt();
+            } catch (eRetry) { attempt(); }
+            return;
+          }
+          jieqiSnapRunning = false;
+          if (ok && p) {
+            jieqiSnapState.bank = Math.max(0, Math.round(Number(p.potatoBank) || 0));
+            jieqiSnapState.owned = Array.isArray(p.jieqiOwned) ? p.jieqiOwned.slice() : [];
+            jieqiSnapState.at = Date.now();
+            // 快照同时回填本地账本与已解锁（只读回填，绝不写云端）。
+            try { applyCloudLedger(p, { silent: true }); } catch (eLedger) {}
+            try { if (Array.isArray(p.jieqiOwned)) jieqiMergeOwned(p.jieqiOwned); } catch (eMerge) {}
+          }
+          jieqiSnapFlush(!!(ok && p));
+        });
+      };
+      attempt();
+    }
+
+    // 快照轮询（收敛序列）：按 delays 依次取快照，onSnap 返回 true 表示已定论、不再继续。
+    function jieqiPollSnap(delays, onSnap) {
+      var i = 0;
+      var run = function () {
+        if (i >= delays.length) { try { onSnap(null, true); } catch (eEnd) {} return; }
+        var t = null;
+        try {
+          if (typeof setTimeout === 'function') {
+            t = setTimeout(function () {
+              jieqiSnapRefresh(function (snap) {
+                var stop = false;
+                try { stop = onSnap(snap, false); } catch (eOn) {}
+                if (stop === true) return;
+                i++;
+                run();
+              });
+            }, delays[i]);
+          } else { i = delays.length; }
+        } catch (eSched) {}
+        if (t !== null) jieqiPollTimers.push(t);
+      };
+      run();
+    }
+
+    // 结束当前对话期间的所有收敛定时器（关闭弹窗/重新开始都要清，避免旧序列改新弹窗）。
+    function jieqiUnlockCancelConverge() {
+      var timers = jieqiPollTimers || [];
+      for (var i = 0; i < timers.length; i++) {
+        try { if (timers[i] !== null) clearTimeout(timers[i]); } catch (eCancelPoll) {}
+      }
+      jieqiPollTimers = [];
+      jieqiUnlockSeq++;                    // 让所有在飞的旧回调作废
+    }
+
+    // 解锁成功统一落地：回填云端权威值 → 关弹窗 → 提示 → 直接翻开这张彩色相片。
+    function jieqiUnlockApplySuccess(term, p) {
+      try { if (p) applyCloudLedger(p, { silent: true }); } catch (eLedgerOk) {}
+      try { jieqiMergeOwned([term]); } catch (eMergeOk) {}
+      jieqiUnlockDlg.active = false;
+      jieqiUnlockReset();
+      showToastMessage('已解锁「' + jieqiTermName(term) + '」');
+      try { triggerHaptic('medium'); } catch (eHapOk) {}
+      if (jieqiMode === 'view' && jieqiPhase === 'viewGrid') jieqiPhotoOpen(term - 1);
     }
 
     // 支付解铜：真正扣 10 颗番薯（云端原子扣减）。cb(ok, payload)
@@ -9341,41 +11088,50 @@ module.exports = {
           watchdog = setTimeout(function () {
             watchdog = null;
             if (settled) return;
-            diag.fail = 'callback timeout(6s)';
+            diag.fail = 'callback timeout(3s)';
             diag.code = 'timeout';
             try { if (typeof GameGlobal !== 'undefined') GameGlobal.__jieqiUnlockDiag = diag; } catch (eDiagTimeout) {}
             finish(false, { code: 'timeout', errMsg: diag.fail });
-          }, 6000);
+          }, 3000);
         }
       } catch (eWatchdog) {}
+      // [v209] 把 success/fail 的真实处理抽成局部幂等 handler，callback 与 Promise 双通道共用。
+      //   真机实测：云端 account 的 jieqi_unlock / get 都在 200ms 内成功返回（CLS 有 Response 日志），
+      //   但 wx.cloud.callFunction 的 success 回调偶发被吞 → 6s 看门狗误判 timeout → 自动对账 → 回调
+      //   又被吞 → 「解锁未完成 / 云端核对失败 / reconcile callback timeout」死结（用户 12-12 正式版截图）。
+      //   callFunction 同时返回 Promise，两条通道谁先兑现谁结算；finish 的 settled 闸门保证只算一次，
+      //   绝不重复扣费、绝不重复解锁。测试桩的 callFunction 不返回 Promise，自动跳过、行为不变。
+      var handleBuyOk = function(res) {
+        if (settled) return;
+        var p = res && res.result ? res.result : res;
+        diag.res = p || null;
+        diag.code = (p && p.code) || '';
+        if (!(p && p.ok === true)) diag.fail = String((p && (p.errMsg || p.error || p.message)) || 'ok=false');
+        if (p && p.ok === true) {
+          // [v172] 落库/合并即便抛错也不能挡住 finish：否则云端已扣、本地还卡「处理中」。
+          try { applyCloudLedger(p, { silent: true }); } catch (eLedger) {}
+          try {
+            if (Array.isArray(p.jieqiOwned)) jieqiMergeOwned(p.jieqiOwned);
+            else jieqiMergeOwned([term]);
+          } catch (eMerge) {}
+          finish(true, p);
+        } else finish(false, p || { code: 'fail' });
+      };
+      var handleBuyFail = function(err) {
+        if (settled) return;
+        var em = (err && (err.errMsg || err.message)) || 'callFunction fail';
+        diag.fail = String(em);
+        // 云函数不存在时 wx 也会走 fail：原文带 FUNCTION_NOT_FOUND / -501000，
+        // 以前统一映射成 offline，结果「云函数没部署」被说成「网络不给力」，误导排查方向。
+        if (/FUNCTION_NOT_FOUND|-501000|function not found/i.test(em)) finish(false, { code: 'no_function', errMsg: em });
+        else finish(false, { code: 'offline', errMsg: em });
+      };
       try {
-        wx.cloud.callFunction({
+        var buyCallRet = safeCloudCall({
           name: 'account',
           data: { action: 'jieqi_unlock', mode: 'buy', term: term },
-          success: function(res) {
-            var p = res && res.result ? res.result : res;
-            diag.res = p || null;
-            diag.code = (p && p.code) || '';
-            // 顺手把非 ok 的 errMsg 记成一行，vConsole 里一眼能看到真因
-            if (!(p && p.ok === true)) diag.fail = String((p && (p.errMsg || p.error || p.message)) || 'ok=false');
-            if (p && p.ok === true) {
-              // [v172] 落库/合并即便抛错也不能挡住 finish：否则云端已扣、本地还卡「处理中」。
-              try { applyCloudLedger(p, { silent: true }); } catch (eLedger) {}
-              try {
-                if (Array.isArray(p.jieqiOwned)) jieqiMergeOwned(p.jieqiOwned);
-                else jieqiMergeOwned([term]);
-              } catch (eMerge) {}
-              finish(true, p);
-            } else finish(false, p || { code: 'fail' });
-          },
-          fail: function(err) {
-            var em = (err && (err.errMsg || err.message)) || 'callFunction fail';
-            diag.fail = String(em);
-            // 云函数不存在时 wx 也会走 fail：原文带 FUNCTION_NOT_FOUND / -501000，
-            // 以前统一映射成 offline，结果「云函数没部署」被说成「网络不给力」，误导排查方向。
-            if (/FUNCTION_NOT_FOUND|-501000|function not found/i.test(em)) finish(false, { code: 'no_function', errMsg: em });
-            else finish(false, { code: 'offline', errMsg: em });
-          },
+          success: handleBuyOk,
+          fail: handleBuyFail,
           // [v185] complete 只记录，绝不当「失败」结算：现场复现 complete 先于 success 到达时，
           //   旧写法会立刻把结果钉成 timeout，后面的 success 被 settled 闸门丢掉 → 明明云端成功却显示超时。
           //   现在唯一结算口是 success / fail / 6s 看门狗；complete 只留证据。
@@ -9384,6 +11140,10 @@ module.exports = {
             try { if (typeof GameGlobal !== 'undefined') GameGlobal.__jieqiUnlockDiag = diag; } catch (eDiagComplete) {}
           }
         });
+        // [v209] Promise 兜底通道：回调被吞时 Promise.then 仍能拿到云端权威结果。
+        if (buyCallRet && typeof buyCallRet.then === 'function') {
+          try { buyCallRet.then(handleBuyOk, handleBuyFail); } catch (eBuyThen) {}
+        }
       } catch (eBuyCall) {
         diag.fail = (eBuyCall && (eBuyCall.message || eBuyCall.errMsg)) || 'throw';
         finish(false, { code: 'offline', errMsg: diag.fail });
@@ -9393,10 +11153,11 @@ module.exports = {
     // [v185] 解锁超时后的「对账」：先问云端 get，确认有没有真的扣费成功。
     // cb(owned, payload)。绝不在这里再扣费；只有 confirm 重试才发 buys。
     function jieqiUnlockReconcile(term, cb) {
-      var done = false;
+      var done = false, watchdog = null;
       var finish = function (owned, p) {
         if (done) return;
         done = true;
+        if (watchdog !== null) { try { clearTimeout(watchdog); } catch (eRecClear) {} watchdog = null; }
         if (typeof cb === 'function') { try { cb(!!owned, p || null); } catch (eRecCb) {} }
       };
       term = Math.round(Number(term) || 0);
@@ -9406,26 +11167,81 @@ module.exports = {
       if (!giftCloudEnabled() || typeof wx === 'undefined' || !wx.cloud || !wx.cloud.callFunction) {
         finish(false, { code: 'offline' }); return;
       }
+      // [v201] 对账本身也可能被 IDE 注入层吞回调；没有看门狗会重新卡死在「正在核对云端账本…」。
       try {
-        wx.cloud.callFunction({
+        if (typeof setTimeout === 'function') {
+      watchdog = setTimeout(function () {
+        watchdog = null;
+        finish(false, { code: 'timeout', errMsg: 'reconcile callback timeout(3s)' });
+      }, 3000);
+        }
+      } catch (eRecWatchdog) {}
+      // [v209] 同 buy：success/fail 的权威处理抽成局部幂等 handler，callback 与 Promise 双通道共用。
+      //   真机上云端 get 明明 200ms 已成功返回、回调却被吞 → 死结；Promise.then 兜底拿回结果。
+      var handleRecOk = function (res) {
+        if (done) return;
+        var p = res && res.result ? res.result : res;
+        try { if (p && p.ok === true) applyCloudLedger(p, { silent: true }); } catch (eLedgerRec) {}
+        var owned = !!(p && p.ok === true && Array.isArray(p.jieqiOwned)
+          && p.jieqiOwned.indexOf(term) >= 0);
+        if (owned) { try { jieqiMergeOwned([term]); } catch (eMergeRec) {} }
+        finish(owned, p || {});
+      };
+      var handleRecFail = function (err) {
+        if (done) return;
+        finish(false, { code: 'offline', errMsg: (err && (err.errMsg || err.message)) || 'get fail' });
+      };
+      try {
+        var recCallRet = safeCloudCall({
           name: 'account',
           data: { action: 'get' },
-          success: function (res) {
-            var p = res && res.result ? res.result : res;
-            try { if (p && p.ok === true) applyCloudLedger(p, { silent: true }); } catch (eLedgerRec) {}
-            var owned = !!(p && p.ok === true && Array.isArray(p.jieqiOwned)
-              && p.jieqiOwned.indexOf(term) >= 0);
-            if (owned) { try { jieqiMergeOwned([term]); } catch (eMergeRec) {} }
-            finish(owned, p || {});
-          },
-          fail: function (err) {
-            finish(false, { code: 'offline', errMsg: (err && (err.errMsg || err.message)) || 'get fail' });
-          },
-          complete: function () { /* 只记录，不结算；由上面的 success/fail 决定 */ }
+          success: handleRecOk,
+          fail: handleRecFail,
+          complete: function () { /* 只记录，不结算；由上面的 success/fail/看门狗决定 */ }
         });
+        // [v209] Promise 兜底通道。
+        if (recCallRet && typeof recCallRet.then === 'function') {
+          try { recCallRet.then(handleRecOk, handleRecFail); } catch (eRecThen) {}
+        }
       } catch (eRecCall) {
         finish(false, { code: 'offline', errMsg: (eRecCall && eRecCall.message) || 'throw' });
       }
+    }
+
+    // [v200] 每次打开图鉴主动对一次云端账本：startup 的 initGiftFromCloud 可能早于图鉴资源就绪、
+    //   也可能被开发者工具的回调异常吞掉；这里补一次只读 get，成功就并集回填 jieqiOwned。
+    //   注意：开发者工具模拟器与手机预览是**不同 openid 台账**，这里只同步「当前环境自己的」云端账号，
+    //   不会把别人账号的节气写进来，也不改变云端任何数据（仍以服务端为准）。
+    function jieqiRefreshOwnedFromCloud(cb) {
+      var diag = { at: Date.now(), source: 'jieqiOpen', ok: false, owned: [], code: '', sandbox: false };
+      try { if (typeof GameGlobal !== 'undefined') GameGlobal.__jieqiCloudSyncDiag = diag; } catch (eDiagInit) {}
+      if (devFreshMode()) {
+        diag.sandbox = true; diag.code = 'sandbox';
+        try { if (typeof cb === 'function') cb(null); } catch (eCbSandbox) {}
+        return;
+      }
+      // [v255] 开发者工具：只读 get 同样是同步阻塞 + 回调被吞的长帧源头。IDE 与真机不同台账，
+      //   云端 owned 在 IDE 无验证价值；图鉴本地收录/本地余额已即时生效，直接本地回调即可。
+      //   解锁「番薯不足」的后台校准（15911）也走这里，本地余额照常，不影响解锁功能测试。
+      if (isDevtools) {
+        diag.code = 'devtools-local';
+        try { if (typeof cb === 'function') cb(null); } catch (eCbDevtools) {}
+        return;
+      }
+      // [v219] 统一走单飞快照层：同一时刻只允许一个只读 get 在飞，其余排队复用。
+      //   现场根因之一就是并发云调用把通道打满，导致 grant_jieqi_ad 请求根本到不了云端。
+      //   余额回填由快照层统一执行（applyCloudLedger(p, { silent: true }) 在 jieqiSnapRefresh 内），
+      //   已解锁合并也由快照层统一 jieqiMergeOwned，这里只负责诊断与回调透传。
+      jieqiSnapRefresh(function (snap) {
+        diag.ok = !!snap;
+        if (snap) {
+          diag.owned = (snap.owned || []).slice();
+          diag.bank = snap.bank;
+          try { diag.merged = jieqiOwned.slice(); } catch (eMergedDiag) {}
+        } else diag.code = 'sync_fail';
+        try { if (typeof GameGlobal !== 'undefined') GameGlobal.__jieqiCloudSyncDiag = diag; } catch (eDiagOk) {}
+        try { if (typeof cb === 'function') cb(snap || null); } catch (eCbDiag) {}
+      });
     }
 
     // ——— 灰度图：把彩色原图按亮度转成黑白（缓存 canvas，渲染层/相册共用）———
@@ -9504,9 +11320,707 @@ module.exports = {
     }
 
     // ——— 解锁对话框 ———
-    function jieqiUnlockReset() { jieqiUnlockDlg = { active: false, step: 0, term: 0, busy: false, err: '', detail: '', bank: 0 }; }
+    function jieqiUnlockReset() {
+      // [v214] 清掉后台对账定时器；try 包裹是为了让只抽本函数的单测桩也能安全调用。
+      try { jieqiCancelAutoReconcile(); } catch (eCancelRec) {}
+      // [v216] 清掉广告到账后台自动补发定时器（关闭弹窗即停，try 包裹兼容单测桩）。
+      try { jieqiAdCancelAutoGrant(); } catch (eCancelAdGrant) {}
+      // [v219] 清掉快照收敛序列（购买 / 广告到账共用），并让在飞的旧回调作废。
+      try { jieqiUnlockCancelConverge(); } catch (eCancelConv) {}
+      // [v222] 停掉云端任务泵（弹窗关闭即不再有等待中的云端任务）。
+      try { jieqiJobStop('reset'); } catch (eJobReset) {}
+      jieqiUnlockDlg = { active: false, step: 0, term: 0, busy: false, err: '', detail: '', code: '', bank: 0, gainFrom: 0, gainAt: 0, adGrantId: '', adGrantArmed: '', adPreBank: null, retried: false };
+    }
+    // [v203] 用户点「否 / 取消 / 关闭」必须一次退干净：
+    //   v168~v202 只做 jieqiUnlockReset()，没有清「打开弹窗那张黑白卡」遗留的待点击状态，
+    //   也没有吞掉这一次触摸的抬起。真机上轻微移动/事件穿插后，抬起阶段会拿旧 tapIdx
+    //   再调一次 jieqiUnlockAsk() → 弹窗刚关又弹回来，表现为「点否卡住，只能按 ✕」。
+    function jieqiUnlockDismiss(reason) {
+      var term = jieqiUnlockDlg.active ? jieqiUnlockDlg.term : 0;
+      jieqiUnlockReset();
+      // 关键①：清掉上一步打开弹窗时的卡片待点击，绝不让抬起阶段重开弹窗。
+      jieqiPhotoTapArmedAt = 0;
+      jieqiPhotoTapIdx = -1;
+      // 关键②：把美食相册的拖动/惯性一并收住，避免关闭后界面像卡住。
+      if (jieqiFood.active) {
+        jieqiFood.dragging = false;
+        jieqiFood.flinging = false;
+        jieqiFood.vel = 0;
+      }
+      // 关键③：吞掉本次触摸的抬起（handleRelease 里消费），防止同一手势继续触发别的动作。
+      suppressNextRelease = true;
+      try {
+        if (typeof GameGlobal !== 'undefined') {
+          GameGlobal.__jieqiUnlockTapDiag = { action: 'dismiss', reason: reason || '', term: term, at: nowMs() };
+        }
+      } catch (eUnlockTapDiag) {}
+    }
     function jieqiUnlockBank() {
       try { return Math.max(0, Math.round(Number(refreshGiftState().potatoBank) || 0)); } catch (eBank) { return 0; }
+    }
+
+    // ===== [v222 2026-12-12] 云端解锁 / 番薯发放：自驱动任务泵（本次把判断机制整体重写）=====
+    // 为什么 v219~v221 真机仍卡在「马上就好 · 番薯正在到账」（三条现场事实）：
+    //   ① 旧机制是「回调链」：一轮快照/补发要在回调里再排下一轮。真机 callFunction 的 success
+    //      回调偶发被吞，那一环没回来，整条链就静默断掉 —— 之后既不判到账、也不收尾、也不超时。
+    //   ② 旧机制靠「在飞标志」防并发，标志一旦卡住（既不 success 也不 fail），所有补发被 early-return
+    //      挡掉，连下一次调度都不排 → 定时器全灭，画面永久停在等待态。
+    //   ③ 结论全部挂在某个回调上，而回调本身不可靠。
+    // 新机制（单一任务泵，把所有云端等待统一成"每跳独立"的自愈循环）：
+    //   ① 只要有一笔云端任务（广告发放 ad / 购买扣费 buy）没定论，就每 600ms 自驱一跳；
+    //   ② 每一跳都**独立**做三件事，互不依赖、任何回调丢失最多损失一跳：
+    //      按本地权威账本判一次 → 发一次只读 get（自带 3s 看门狗，回填余额/已解锁）→ 到点同 grantId 幂等补发；
+    //   ③ 终止只看「事实」：广告＝余额 ≥ 基准+1；购买＝已拥有 / 云端确认不足；到预算上限给自然兜底；
+    //   ④ 全程 busy 为真 → 画面按钮显示「处理中…」循环点动画（用户明确要求，任何云端途中都必须有它）。
+    var JIEQI_JOB_TICK_MS = 600;
+    var JIEQI_JOB_SNAP_GAP = 1200;       // 两跳之间最多发一次只读 get
+    var JIEQI_JOB_SNAP_DEAD = 3500;      // 在飞快照超过 3.5s 一律视为作废（防单飞卡死）
+    var JIEQI_AD_JOB_BUDGET = 40000;     // 广告发放最长 40s 内必给结论
+    var JIEQI_BUY_JOB_BUDGET = 24000;    // 购买扣费最长 24s 内必给结论
+    var JIEQI_JOB_SEND_GAP = 2500;       // 同一 grantId 幂等补发间隔
+    var JIEQI_JOB_SEND_MAX = 10;
+    var jieqiJob = null;
+    var jieqiJobTimer = null;
+    var jieqiJobSnapAt = 0;
+    var jieqiJobSnapBusy = false;
+    var jieqiJobSnapBusyAt = 0;
+    var jieqiJobLastTick = 0;      // [v223] 上一跳墙钟（用于识别后台挂起，挂起期间不消耗预算）
+
+    function jieqiJobDiag() {
+      try {
+        if (typeof GameGlobal === 'undefined') return;
+        var j = jieqiJob;
+        GameGlobal.__jieqiCloudJob = j ? {
+          kind: j.kind, term: j.term, ticks: j.ticks, sends: j.sends,
+          base: j.base, bank: jieqiUnlockBank(), gotSnap: !!j.gotSnap,
+          age: Date.now() - j.at, busy: !!jieqiUnlockDlg.busy, code: jieqiUnlockDlg.code || ''
+        } : { kind: '', ticks: 0, bank: jieqiUnlockBank(), code: jieqiUnlockDlg.code || '' };
+      } catch (eJobDiag) {}
+    }
+
+    function jieqiJobStop(reason) {
+      if (jieqiJobTimer !== null) { try { clearTimeout(jieqiJobTimer); } catch (eStopT) {} jieqiJobTimer = null; }
+      jieqiJob = null;
+      jieqiJobSnapAt = 0;
+      jieqiJobSnapBusy = false;
+      jieqiJobSnapBusyAt = 0;
+      jieqiJobLastTick = 0;
+      try { if (typeof GameGlobal !== 'undefined') GameGlobal.__jieqiCloudJobStop = { reason: String(reason || ''), at: Date.now() }; } catch (eStopDiag) {}
+    }
+
+    // 开始/续接一笔云端任务。同 kind+term 视为同一笔（保留预算与已发次数，只补踢一跳）。
+    function jieqiJobBegin(kind, term, opts) {
+      // [v224] 记账模型改成「完成即记账 + 云端后台幂等确认」后，不再需要「到账判定任务泵」。
+      //   保留函数与调用点只为兼容旧验收脚本；这里直接不启动任何任务，画面永远不会再进等待态。
+      return null;
+      opts = opts || {};
+      term = Math.round(Number(term) || 0);
+      var cur = jieqiJob;
+      if (cur && cur.kind === kind && cur.term === term) { jieqiJobKick(); return cur; }
+      jieqiJobStop('switch');
+      var base = jieqiUnlockBank();
+      var baseCloud = false;   // [v223] 基准是否来自云端快照（唯一可信来源）
+      if (kind === 'ad') {
+        // [v223] 优先用「广告开始前云端快照给的余额」做基准（adPreBank）。
+        //   本地镜像可能比云端高（历史 dup/漏镜像），拿它比 base+1 会永远判不到账——这是真机反复卡「稍后再试」的根因。
+        var preBank = jieqiUnlockDlg.adPreBank;
+        if (preBank !== null && preBank !== undefined && isFinite(Number(preBank))) {
+          base = Math.max(0, Math.round(Number(preBank)));
+          baseCloud = true;
+        } else {
+          var rawBase = jieqiUnlockDlg.adBaseBank;
+          if (rawBase !== null && rawBase !== undefined && isFinite(Number(rawBase))) base = Math.max(0, Math.round(Number(rawBase)));
+        }
+      }
+      jieqiJob = {
+        kind: kind, term: term, at: Date.now(), base: base, baseCloud: baseCloud,
+        grantId: String(opts.grantId || ''),
+        budget: (kind === 'ad') ? JIEQI_AD_JOB_BUDGET : JIEQI_BUY_JOB_BUDGET,
+        sends: 0, lastSendAt: 0, ticks: 0, gotSnap: false, finalChecked: false
+      };
+      jieqiJobSnapAt = 0;
+      jieqiJobLastTick = 0;      // [v223] 新任务从 0 起算，避免沿用上一笔的墙钟算出巨大 gap
+      jieqiJobKick();
+      return jieqiJob;
+    }
+
+    function jieqiJobKick() {
+      if (!jieqiJob) return;
+      if (jieqiJobTimer !== null) { try { clearTimeout(jieqiJobTimer); } catch (eKickT) {} jieqiJobTimer = null; }
+      try {
+        if (typeof setTimeout === 'function') jieqiJobTimer = setTimeout(jieqiJobPump, 60);
+      } catch (eKick) {}
+    }
+
+    function jieqiJobAlive(job) {
+      if (!job) return false;
+      return !!(jieqiUnlockDlg.active && jieqiUnlockDlg.term === job.term);
+    }
+
+    function jieqiJobPendingCode(code) {
+      return code === 'ad_pending' || code === 'unlocking' || code === 'reconcile_pending' || code === 'timeout';
+    }
+
+    // 只用「事实」下定论：广告看云端余额是否 +1；购买看是否已拥有 / 云端确认不足。
+    function jieqiJobSettle(job) {
+      if (!job) return false;
+      var bank = jieqiUnlockBank();
+      if (job.kind === 'ad') {
+        if (bank >= job.base + 1) {
+          jieqiJobStop('ad_banked');
+          try { jieqiAdGrantApplySuccess(job.term); } catch (eAdSettle) {}
+          return true;
+        }
+        return false;
+      }
+      // buy
+      var owned = false;
+      try { owned = jieqiIsOwned(job.term); } catch (eOwned) {}
+      if (!owned && jieqiSnapState && Array.isArray(jieqiSnapState.owned)) {
+        for (var i = 0; i < jieqiSnapState.owned.length; i++) {
+          if (Math.round(Number(jieqiSnapState.owned[i]) || 0) === job.term) { owned = true; break; }
+        }
+      }
+      if (owned) {
+        jieqiJobStop('buy_owned');
+        try { jieqiUnlockApplySuccess(job.term, { ok: true, potatoBank: bank }); } catch (eBuyOk) {}
+        return true;
+      }
+      // 云端已确认（至少拿到过一次快照）且确实不够：明确结论，不再无限等。
+      //   [v222] 要求连续跑过 5 跳（≈3s）再下结论：避免「刚扣完还没回读」的瞬间被误判成番薯不足。
+      if (job.gotSnap && bank < JIEQI_UNLOCK_COST && job.ticks >= 5) {
+        jieqiJobStop('buy_insufficient');
+        jieqiUnlockDlg.busy = false;
+        jieqiUnlockDlg.step = 3;
+        jieqiUnlockDlg.code = 'insufficient';
+        jieqiUnlockDlg.err = '番薯不足，还差 ' + Math.max(0, JIEQI_UNLOCK_COST - bank) + ' 颗';
+        jieqiUnlockDlg.detail = '当前 ' + bank + ' 颗 · 解锁需要 ' + JIEQI_UNLOCK_COST + ' 颗';
+        jieqiUnlockDlg.bank = bank;
+        return true;
+      }
+      return false;
+    }
+
+    // 一跳内的只读 get：自带看门狗（jieqiGetOnce），回来就回填余额/已解锁，然后再判一次。
+    function jieqiJobSnapOnce(job) {
+      if (!job) return;
+      var at = Date.now();
+      jieqiJobSnapBusy = true;
+      jieqiJobSnapBusyAt = at;
+      jieqiJobSnapAt = at;
+      var finish = function () { jieqiJobSnapBusy = false; jieqiJobSnapBusyAt = 0; };
+      try {
+        jieqiGetOnce(function (ok, p) {
+          finish();
+          var cur = jieqiJob;
+          if (ok && p) {
+            try { applyCloudLedger(p, { silent: true }); } catch (eLedgerJob) {}
+            if (Array.isArray(p.jieqiOwned)) { try { jieqiMergeOwned(p.jieqiOwned); } catch (eOwnedJob) {} }
+            try {
+              jieqiSnapState.bank = Math.max(0, Math.round(Number(p.potatoBank) || 0));
+              jieqiSnapState.owned = Array.isArray(p.jieqiOwned) ? p.jieqiOwned.slice() : [];
+              jieqiSnapState.at = Date.now();
+            } catch (eSnapState) {}
+            if (cur) { cur.gotSnap = true; cur.bank = jieqiSnapState.bank; }
+          }
+          // 余额行实时跟上（等待态才刷，避免覆盖到账动画里的起始值）
+          try {
+            if (cur && jieqiUnlockDlg.active && jieqiUnlockDlg.term === cur.term
+              && jieqiJobPendingCode(jieqiUnlockDlg.code)) {
+              jieqiUnlockDlg.bank = jieqiUnlockBank();
+            }
+          } catch (eBankLive) {}
+          jieqiJobDiag();
+          if (cur && jieqiJobAlive(cur)) jieqiJobSettle(cur);
+        });
+      } catch (eSnapJob) { finish(); }
+    }
+
+    // 到点幂等补发：广告 = 同一 grantId 重发（云端 dup 不重复发）；购买 = 最多补一次（云端幂等不重扣）。
+    function jieqiJobMaybeSend(job, now) {
+      if (!job) return;
+      if (job.kind === 'ad') {
+        var gid = job.grantId || (jieqiUnlockDlg.adGrantId || '');
+        if (!gid) return;
+        if (job.sends >= JIEQI_JOB_SEND_MAX) return;
+        // 首跳不抢跑：广告结束那一帧已经由 jieqiAdGrantCall 直接发过一发，这里至少等 1.2s 再补。
+        if (job.sends === 0 && now - job.at < 1200) return;
+        if (now - job.lastSendAt < JIEQI_JOB_SEND_GAP) return;
+        job.lastSendAt = now;
+        job.sends++;
+        job.grantId = gid;
+        try { jieqiUnlockDlg.adGrantId = gid; } catch (eGid) {}
+        try { jieqiAdGrantCall(gid, function (ok) { if (ok && jieqiJob) jieqiJobSettle(jieqiJob); }); } catch (eSendAd) {}
+        return;
+      }
+      // buy：只在「确实没扣也没拥有」时补发一次，绝不在已扣/疑似已扣时重扣
+      if (job.sends >= 1) return;
+      if (now - job.at < 3000) return;
+      if (jieqiUnlockBank() < job.base) return;   // 余额已减少 = 云端已扣，绝不重发
+      jieqiJobSettle(job);                        // 先判（可能已拥有）
+      if (!jieqiJob || jieqiJob !== job) return;
+      var ownedNow = false;
+      try { ownedNow = jieqiIsOwned(job.term); } catch (eOwnedNow) {}
+      if (ownedNow) return;
+      job.sends++;
+      job.lastSendAt = now;
+      try {
+        jieqiUnlockBuy(job.term, function (ok, p) {
+          if (!ok && p && p.code === 'insufficient') { /* 交给 settle 用快照确认后再下结论 */ }
+        });
+      } catch (eBuyRetry) {}
+    }
+
+    function jieqiJobGiveUp(job) {
+      var term = job ? job.term : 0;
+      var kind = job ? job.kind : '';
+      jieqiJobStop('budget');
+      if (kind === 'ad') {
+        try { jieqiAdCancelAutoGrant(); } catch (eCancelGiveUp) {}
+        if (jieqiUnlockDlg.active && jieqiUnlockDlg.term === term) {
+          jieqiUnlockDlg.busy = false;
+          jieqiUnlockDlg.adPending = false;
+          jieqiUnlockDlg.step = 3;
+          jieqiUnlockDlg.code = 'ad_later';
+          jieqiUnlockDlg.err = '已经记好了，随时可以回来领取';
+          jieqiUnlockDlg.detail = '';
+          jieqiUnlockDlg.bank = jieqiUnlockBank();
+        }
+        // 这颗已经落在待补队列里（同一 grantId 幂等），立刻重放一次，当下或下次回前台必到账
+        try { flushGiftOps(); } catch (eRescueFlush) {}
+        return;
+      }
+      if (jieqiUnlockDlg.active && jieqiUnlockDlg.term === term) {
+        jieqiUnlockDlg.busy = false;
+        jieqiUnlockDlg.step = 3;
+        jieqiUnlockDlg.code = 'slow';
+        jieqiUnlockDlg.err = '网络有点慢，回头再点一次就好';
+        jieqiUnlockDlg.detail = '番薯一颗都没扣';
+        jieqiUnlockDlg.bank = jieqiUnlockBank();
+      }
+    }
+
+    // 泵主循环：只有「已终态 / 弹窗关闭 / 预算耗尽」才会停，其余一律无条件重排下一跳。
+    function jieqiJobPump() {
+      jieqiJobTimer = null;
+      var job = jieqiJob;
+      if (!job) return;
+      if (!jieqiJobAlive(job)) { jieqiJobStop('dialog_closed'); return; }
+      var now = Date.now();
+      // [v223] 后台挂起不消耗预算：看完广告/切后台时系统会挂起定时器，回前台第一跳若直接按墙钟算，
+      //   就会「刚回来就判超时」→ 玩家看到「稍后再试」，而云端其实早就把番薯发了（真机 §20 现场）。
+      var _gap = jieqiJobLastTick > 0 ? (now - jieqiJobLastTick) : 0;
+      if (_gap > 2000) job.at += _gap;
+      jieqiJobLastTick = now;
+      job.ticks++;
+      // 等待期间恒定显示「处理中…」按钮（任何一跳都不把 busy 放开）
+      if (jieqiUnlockDlg.active && jieqiJobPendingCode(jieqiUnlockDlg.code)) jieqiUnlockDlg.busy = true;
+      // ① 事实判定（不等任何回调）
+      if (jieqiJobSettle(job)) { jieqiJobDiag(); return; }
+      // ② 到点发一次只读快照（在飞超时直接作废，防单飞/看门狗卡死）
+      if (now - jieqiJobSnapAt >= JIEQI_JOB_SNAP_GAP) {
+        if (!(jieqiJobSnapBusy && (now - jieqiJobSnapBusyAt) < JIEQI_JOB_SNAP_DEAD)) jieqiJobSnapOnce(job);
+      }
+      // ③ 到点幂等补发
+      try { jieqiJobMaybeSend(job, now); } catch (eMaybeSend) {}
+      jieqiJobDiag();
+      // ④ 预算耗尽 → 先向云端要一次权威结论，再决定（绝不凭本地兜底把已到账判成没到账）
+      if (now - job.at >= job.budget) {
+        if (!job.finalChecked) {
+          job.finalChecked = true;
+          try {
+            jieqiGetOnce(function (ok, p) {
+              var cur = jieqiJob;
+              if (!cur || cur !== job) return;
+              if (ok && p) {
+                try { applyCloudLedger(p, { silent: true }); } catch (eLedgerFin) {}
+                if (Array.isArray(p.jieqiOwned)) { try { jieqiMergeOwned(p.jieqiOwned); } catch (eOwnedFin) {} }
+                try {
+                  jieqiSnapState.bank = Math.max(0, Math.round(Number(p.potatoBank) || 0));
+                  jieqiSnapState.at = Date.now();
+                } catch (eSnapFin) {}
+                cur.gotSnap = true;
+              }
+              jieqiJobDiag();
+              if (jieqiJobSettle(cur)) return;   // 云端确实到账：正常收尾（动画 + 真实余额）
+              jieqiJobGiveUp(cur);
+            });
+          } catch (eFinGet) { jieqiJobGiveUp(job); }
+          return;   // 等这一次权威回读（自带走表 3s，绝不会永久挂着）
+        }
+        jieqiJobGiveUp(job);
+        return;
+      }
+      // ⑤ 无条件重排下一跳（自愈核心：这一跳出任何问题都不影响后续）
+      try {
+        if (typeof setTimeout === 'function') jieqiJobTimer = setTimeout(jieqiJobPump, JIEQI_JOB_TICK_MS);
+      } catch (eNextTick) {}
+    }
+
+    // ===== [v210 2026-12-12] 节气图鉴「看 30 秒广告得 1 颗番薯」=====
+    // 用户口径：买节气相片番薯不足 → 弹「是/否」问是否看广告 → 按「是」播完整广告
+    //   → 看完服务端发 1 颗（grant_jieqi_ad，grantId 幂等）→ 可无限次重复，每次 1 颗。
+    //   [v225] 该入口已按用户要求恢复：弹窗「番薯不足」右按钮即看广告（不再走分享/玩一局引导）。
+    // 健壮性（吸取 v209「云端核对失败」教训，一次做对）：
+    //   ①callback + Promise 双通道，谁先兑现谁结算；②6s 看门狗防回调被吞；
+    //   ③settled 幂等闸门防重复发放；④预写 grantId 待补队列，云调用无故中断下次也能幂等补发。
+    // 最高铁律：只调用 grant_jieqi_ad 发「看完广告应得的 1 颗」，绝不写分数/解锁/照片/食物等玩家既有数据。
+    var jieqiAdGrantBusy = false;
+    function jieqiMakeGrantId() {
+      return 'jq' + Date.now().toString(36) + Math.floor(Math.random() * 1e6).toString(36);
+    }
+    // 真正发 1 颗到云端（双通道）。cb(ok, payload)。
+    function jieqiAdGrantCall(grantId, cb) {
+      var done = false, watchdog = null;
+      var finish = function (ok, payload) {
+        if (done) return;
+        done = true;
+        if (watchdog !== null) { try { clearTimeout(watchdog); } catch (eC) {} watchdog = null; }
+        if (typeof cb === 'function') { try { cb(!!ok, payload || null); } catch (eCb) {} }
+      };
+      // 纯净沙盒：不碰云端，本地直接 +1（离线验交互用，绝不写真实账本）
+      if (devFreshMode()) {
+        try { giftState.potatoBank = Math.max(0, Math.round(Number(giftState.potatoBank) || 0)) + 1; saveGiftState(); } catch (eSandbox) {}
+        finish(true, { local: true, granted: 1 });
+        return;
+      }
+      if (!giftCloudEnabled() || typeof wx === 'undefined' || !wx.cloud || !wx.cloud.callFunction) {
+        finish(false, { code: 'offline', errMsg: 'cloud not enabled' });
+        return;
+      }
+      var diag = { at: Date.now(), req: { action: 'grant_jieqi_ad', grantId: grantId }, res: null, fail: '', code: '' };
+      try { if (typeof GameGlobal !== 'undefined') GameGlobal.__jieqiAdGrantDiag = diag; } catch (eDiag) {}
+      try {
+        if (typeof setTimeout === 'function') {
+          watchdog = setTimeout(function () {
+            watchdog = null;
+            if (done) return;
+            diag.fail = 'callback timeout(3s)'; diag.code = 'timeout';
+            try { if (typeof GameGlobal !== 'undefined') GameGlobal.__jieqiAdGrantDiag = diag; } catch (eDT) {}
+            finish(false, { code: 'timeout', errMsg: diag.fail });
+          }, 3000);
+        }
+      } catch (eWatchdog) {}
+      var handleOk = function (res) {
+        if (done) return;
+        var p = res && res.result ? res.result : res;
+        diag.res = p || null; diag.code = (p && p.code) || '';
+        if (!(p && p.ok === true)) diag.fail = String((p && (p.errMsg || p.error || p.message)) || 'ok=false');
+        if (p && p.ok === true) {
+          try { applyCloudLedger(p, { silent: true }); } catch (eLedger) {}
+          try { removeGiftOps([grantId]); } catch (eDequeue) {}
+          finish(true, p);
+        } else finish(false, p || { code: 'fail' });
+      };
+      var handleFail = function (err) {
+        if (done) return;
+        var em = (err && (err.errMsg || err.message)) || 'callFunction fail';
+        diag.fail = String(em);
+        if (/FUNCTION_NOT_FOUND|-501000|function not found/i.test(em)) finish(false, { code: 'no_function', errMsg: em });
+        else finish(false, { code: 'offline', errMsg: em });
+      };
+      try {
+        // 预写幂等待补队列：调用发起前先落盘，云调用被吞/切后台/杀进程，下次启动按同一 grantId 幂等补发。
+        // [v220] 这一步只在「广告已完整看完」的提交点执行（jieqiAdGrantPotato 的 okAd 分支），
+        //   预热阶段绝不入队——否则待补队列在广告播放期间被重放就会白送一颗。
+        try { queueGiftOp({ action: 'grant_jieqi_ad', grantId: grantId }); } catch (eQueue) {}
+        try {
+          if (typeof GameGlobal !== 'undefined') {
+            GameGlobal.__jieqiAdPrewarm = { at: Date.now(), armed: '', queued: true, sent: true, grantId: grantId };
+          }
+        } catch (ePwDiag) {}
+        var ret = safeCloudCall({
+          name: 'account',
+          data: { action: 'grant_jieqi_ad', grantId: grantId },
+          success: handleOk,
+          fail: handleFail,
+          complete: function () { try { diag.completeAt = Date.now(); if (typeof GameGlobal !== 'undefined') GameGlobal.__jieqiAdGrantDiag = diag; } catch (eCp) {} }
+        });
+        if (ret && typeof ret.then === 'function') {
+          try { ret.then(handleOk, handleFail); } catch (eThen) {}
+        }
+      } catch (eCall) {
+        diag.fail = (eCall && (eCall.message || eCall.errMsg)) || 'throw';
+        finish(false, { code: 'offline', errMsg: diag.fail });
+      }
+    }
+    // [v213] 广告发放成功后的统一落地（首次发放 / 后台补发共用）：记 +1 动画起点、更新余额、够则回确认页。
+    function jieqiAdGrantApplySuccess(term) {
+      try { jieqiAdCancelAutoGrant(); } catch (eCancelGrant) {}   // [v216] 到账即停后台自动补发
+      var newBank = jieqiUnlockBank();
+      if (jieqiUnlockDlg.active && jieqiUnlockDlg.term === term) {
+        jieqiUnlockDlg.busy = false;
+        jieqiUnlockDlg.adPending = false;          // [v213] 已到账，清掉「广告已看完待补」标记
+        jieqiUnlockDlg.adGrantId = '';
+        // [v212] 广告 +1 动画：记下旧余额与时间戳，渲染层据此画「旧数→新数 + 金色+1飘字」。
+        // [v217] 回包被吞兜底到账时本地 bank 可能已是新值，优先用发放前基准做动画起点，确保画成「3→4」不是「4→4」。
+        // [v223] 走服务端确认路径时，新余额就是「旧值 + 1」，动画起点直接用 newBank-1：
+        //   既保证一定看得到 9→10 的跳动，也不受本地镜像偏高/偏低干扰。
+        jieqiUnlockDlg.gainFrom = Math.max(0, newBank - 1);
+        jieqiUnlockDlg.gainAt = Date.now();
+        jieqiUnlockDlg.bank = newBank;
+        jieqiUnlockDlg.adBaseBank = null;          // [v217] 基准用完即清
+        jieqiUnlockDlg.adPreBank = null;           // [v223] 云端基准用完即清，下一段广告重新取
+        // [v218] 明确的「到账成功」完成态：先停在这一态展示 +1 结果与真实余额约 1.9s，
+        //   让玩家亲眼看到「到账成功」，再自动收尾到确认页/继续攒，不再一闪而过像没到账。
+        jieqiUnlockDlg.step = 3;
+        jieqiUnlockDlg.code = 'ad_done';
+        jieqiUnlockDlg.err = '到账成功！番薯 +1';
+        playPotatoRewardSound();   // [v334] 广告番薯到账音（与 +1 跳动动画同步）
+        // [v221] 不再重复写「现在有 X 颗」：下方「您尚有 X 颗」就是跳动的那个数字（9→10），
+        //   同一屏写两遍数字反而看不清哪一个是动过的那一个。
+        jieqiUnlockDlg.detail = '';
+        var doneTerm = term;
+        jieqiAdCancelDoneTimer();
+        try {
+          if (typeof setTimeout === 'function') {
+            jieqiAdDoneTimer = setTimeout(function () {
+              jieqiAdDoneTimer = null;
+              if (!jieqiUnlockDlg.active || jieqiUnlockDlg.term !== doneTerm || jieqiUnlockDlg.code !== 'ad_done') return;
+              var bank2 = jieqiUnlockBank();
+              if (bank2 >= JIEQI_UNLOCK_COST) {
+                jieqiUnlockDlg.step = 2;
+                jieqiUnlockDlg.code = '';
+                jieqiUnlockDlg.err = '';
+                jieqiUnlockDlg.detail = '番薯够啦，点确认就解锁';
+              } else {
+                jieqiUnlockDlg.step = 3;
+                jieqiUnlockDlg.code = 'insufficient';
+                jieqiUnlockDlg.err = '番薯不足，还差 ' + (JIEQI_UNLOCK_COST - bank2) + ' 颗';
+                jieqiUnlockDlg.detail = '现在有 ' + bank2 + ' 颗 · 可再看广告攒一攒';
+              }
+              jieqiUnlockDlg.bank = bank2;
+              try { refreshGiftState(); } catch (eRefreshAfterDone) {}
+            }, 2200);
+          }
+        } catch (eDoneTimer) {
+          // 计时器不可用：直接收尾，绝不卡在完成态
+          if (newBank >= JIEQI_UNLOCK_COST) {
+            jieqiUnlockDlg.step = 2; jieqiUnlockDlg.code = ''; jieqiUnlockDlg.err = '';
+            jieqiUnlockDlg.detail = '番薯够啦，点确认就解锁';
+          } else {
+            jieqiUnlockDlg.step = 3; jieqiUnlockDlg.code = 'insufficient';
+            jieqiUnlockDlg.err = '番薯不足，还差 ' + (JIEQI_UNLOCK_COST - newBank) + ' 颗';
+            jieqiUnlockDlg.detail = '现在有 ' + newBank + ' 颗 · 可再看广告攒一攒';
+          }
+        }
+      }
+      try { triggerHaptic('medium'); } catch (eHap) {}
+      showToastMessage('到账成功 · 黄金番薯 +1');
+    }
+
+    // [v216] 广告到账「后台自动补发」调度（玩家全程无感，不出现任何事务按钮/机制词）。
+    //   回包被吞时云端多半已发成功，用同一 grantId 幂等重试，云端 dup 命中不重复发；
+    //   退避 1.2s/2.5s/5s/8s/8s，最多 5 次，仍失败则靠预写待补队列下次启动补发（数据不丢）。
+    var jieqiAdGrantTimers = [];
+    var jieqiAdDoneTimer = null;          // [v218] 到账完成态计时器：展示「到账成功 +1」后自动收尾
+    var JIEQI_AD_GRANT_MAX = 5;     // 幂等补发次数上限（1.2/2.5/5/8/8s）
+    // [v218] 有界等待上限。⚠ v218 只写了引用没写定义（ReferenceError 风险 / 上限从不生效 → 无限等待），
+    //   v219 补齐：6 轮（约 33s）内必然给出「到账 / 稍后就到」的定论，绝不无限停在等待态。
+    var JIEQI_AD_MAX_ATTEMPTS = 6;
+    var JIEQI_AD_WATCH_MAX = 12;    // 观察期轮数（保留兼容）；[v218] 观察期也持续幂等补发，不再只 get
+    function jieqiAdCancelDoneTimer() {
+      if (jieqiAdDoneTimer !== null) { try { clearTimeout(jieqiAdDoneTimer); } catch (eCDT) {} jieqiAdDoneTimer = null; }
+    }
+    // [v217] 回包被吞兜底：以本地权威账本判定广告番薯是否已到账。
+    //   云端 grant_jieqi_ad 早已发成功、本地账本经只读 get 覆盖为 base+1 时，即使所有补发回包都被吞，
+    //   也能自动收尾到 +1 动画与真实余额，不再让状态机永久停在「马上就好」。
+    function jieqiAdSettleIfBanked(term) {
+      if (!jieqiUnlockDlg.active || jieqiUnlockDlg.term !== term || !jieqiUnlockDlg.adPending) return false;
+      var raw = jieqiUnlockDlg.adBaseBank;
+      if (raw === null || raw === undefined) return false;  // 没记基准则不误判（0 是合法基准，不能用假值判断）
+      var base = Number(raw);
+      if (!isFinite(base)) return false;
+      var now = jieqiUnlockBank();                       // 本地权威账本（云端 get 覆盖）
+      if (now < base + 1) return false;                  // 还没到账：继续等
+      try { jieqiAdCancelAutoGrant(); } catch (eCancelBanked) {}
+      jieqiAdGrantApplySuccess(term);                    // 到账即统一收尾（动画/数字/够则回确认页）
+      return true;
+    }
+    function jieqiAdCancelAutoGrant() {
+      var timers = jieqiAdGrantTimers || [];
+      for (var i = 0; i < timers.length; i++) {
+        try { if (timers[i] !== null) clearTimeout(timers[i]); } catch (eCancelAd) {}
+      }
+      jieqiAdGrantTimers = [];
+      // [v218] 取消补发时一并清掉到账完成态计时器，避免旧 timer 把已关闭/新开的弹窗改状态。
+      try { jieqiAdCancelDoneTimer(); } catch (eCancelDone) {}
+      // [v222] 广告发放的等待已交给任务泵：取消补发 = 这笔广告任务结束，泵一并停（购买任务不受影响）。
+      try { if (jieqiJob && jieqiJob.kind === 'ad') jieqiJobStop('ad_cancel'); } catch (eCancelJob) {}
+    }
+    // [v220] 广告播放前「预热」：只备料、不发放。
+    //   ⚠ 铁律：广告没完整看完，绝不能向云端发这颗番薯。所以预热阶段**不写待补队列、不发任何云调用**——
+    //   待补队列一旦在播放期间被重放（切后台回来/网络恢复触发 flushGiftOps），就会在广告未完成时白送一颗。
+    //   预热只做三件纯本地/只读的事：
+    //   ① grantId 提前生成好并「上膛」存在 adGrantArmed（与已提交的 adGrantId 严格分开，避免任何补发路径误用）；
+    //   ② 顺手踢一次只读快照，把 wx.cloud 通道/连接热起来（真机首包 TLS 建连是最慢的一段）；
+    //   ③ 记一条后台诊断，方便排查。
+    //   真正的入队＋发送只在「广告完整看完」那一帧由 jieqiAdGrantCall 一次性完成（同帧，玩家无感）。
+    function jieqiAdPrewarm() {
+      try {
+        if (!jieqiUnlockDlg.active) return '';
+        var gid = jieqiMakeGrantId();
+        jieqiUnlockDlg.adGrantArmed = gid;    // 上膛：仅候选 ID，未提交、不入队、不发
+        jieqiUnlockDlg.adGrantId = '';        // 未提交前不能有任何已提交 ID 可用
+        // [v223] 顺手把「广告前云端真实余额」记下来当基准（adPreBank）：
+        //   判断到账必须拿云端自己给的数字比，绝不能用本地镜像当基准——本地镜像可能比云端高，
+        //   一比就永远「没到账」（真机屡次卡死的真因，见 §20）。
+        try {
+          jieqiSnapRefresh(function (snap) {
+            try {
+              if (snap && isFinite(Number(snap.bank)) && jieqiUnlockDlg.active) {
+                jieqiUnlockDlg.adPreBank = Math.max(0, Math.round(Number(snap.bank)));
+              }
+            } catch (ePreBank) {}
+          });
+        } catch (eWarm) {}
+        try {
+          if (typeof GameGlobal !== 'undefined') GameGlobal.__jieqiAdPrewarm = {
+            at: Date.now(), armed: gid, queued: false, sent: false
+          };
+        } catch (ePreDiag) {}
+        return gid;
+      } catch (ePre) { return ''; }
+    }
+
+    // [v219] 广告到账快速确认入口（历史名保留，便于验收脚本锚定）。
+    // [v222] 到账判定已并入「自驱动任务泵」（见 jieqiJobPump）：这里保留入口，仅确保任务泵在跑，
+    //   不再自己排一串回调链（旧实现一旦某次 success 回调被吞就整条链静默断掉，正是永久卡等待态的根因）。
+    function jieqiAdProbeBank(term) {
+      try { jieqiJobBegin('ad', term, { grantId: jieqiUnlockDlg.adGrantId }); } catch (eProbeBank) {}
+    }
+
+    // [v221] 在飞标志防卡死：万一某次 callFunction 既不 success 也不 fail（看门狗被后台挂起也会这样），
+    //   jieqiAdGrantBusy 会一直为真，后续所有补发都被 early-return 挡掉 → 永久停在等待态。
+    //   这里给在飞请求加时间戳，超过 4.5s 一律视为作废并释放。
+    var jieqiAdGrantBusyAt = 0;
+    function jieqiAdReleaseStuckBusy() {
+      if (!jieqiAdGrantBusy) return;
+      if (!jieqiAdGrantBusyAt) { jieqiAdGrantBusyAt = Date.now(); return; }
+      if (Date.now() - jieqiAdGrantBusyAt < 4500) return;
+      jieqiAdGrantBusy = false;
+      jieqiAdGrantBusyAt = 0;
+    }
+    // [v222] 补发调度已并入「自驱动任务泵」：这里只确保泵在跑（同 kind+term 会续接同一笔，不会重开预算）。
+    //   旧实现是「回调里再排下一次」的定时链，任何一次回调被吞或 busy 标志卡住，整条链就断掉 —— 永久等待的根因。
+    function jieqiAdScheduleAutoGrant(term, attempt) {
+      try { jieqiJobBegin('ad', term, { grantId: jieqiUnlockDlg.adGrantId }); } catch (eSchedAdJob) {}
+    }
+    // [v213] 广告已看完、但发放回包未达（3s 看门狗 timeout/offline）：用同一 grantId 后台重试，
+    //   不重播广告、幂等绝不重复发。成功走统一到账动画；仍失败则保留待补态，靠待补队列下次启动补发。
+    // [v216] 增加 term/nextAttempt：自动补发成功即落地，失败再排下一次；不再需要玩家点按钮。
+    function jieqiAdGrantRetryPending(termArg, nextAttempt) {
+      // [v215] 任何早退分支都必须清掉「处理中…」：点击分发会先置 busy=true，
+      //   若这里早退不清，就永久卡住（真机截图「广告已看完 + 处理中…」不动）。
+      var unbusy = function () { if (jieqiUnlockDlg.active) jieqiUnlockDlg.busy = false; };
+      // [v221] 先释放卡死的在飞标志，否则补发永远发不出去（真机 success/fail 都不到时会发生）。
+      try { jieqiAdReleaseStuckBusy(); } catch (eReleaseBusy) {}
+      if (jieqiAdGrantBusy) { unbusy(); return; }
+      var gid = jieqiUnlockDlg.adGrantId || '';
+      var term = (typeof termArg === 'number') ? termArg : (jieqiUnlockDlg.active ? jieqiUnlockDlg.term : 0);
+      var attempt = Math.max(0, Math.round(Number(nextAttempt) || 0));
+      if (!gid || !jieqiUnlockDlg.active || !jieqiUnlockDlg.adPending) { unbusy(); return; }
+      jieqiAdGrantBusy = true;
+      jieqiAdGrantBusyAt = Date.now();
+      jieqiAdGrantCall(gid, function (ok, p) {
+        jieqiAdGrantBusy = false;
+        jieqiAdGrantBusyAt = 0;
+        if (ok) {
+          // [v216] 到账即取消后台补发定时器 + 走统一 +1 动画落地。
+          try { jieqiAdCancelAutoGrant(); } catch (eCancelOk) {}
+          jieqiAdGrantApplySuccess(term);
+          return;
+        }
+        if (jieqiUnlockDlg.active && jieqiUnlockDlg.term === term) {
+          // [v222] 仍失败也不放开 busy：「处理中…」要一直动到任务泵给出结论为止。
+          jieqiUnlockDlg.busy = true;
+          // [v216] 仍失败：后台排下一次自动补发（玩家无感，不显示任何按钮/机制词）。
+          try { jieqiAdScheduleAutoGrant(term, attempt); } catch (eSchedNext) {}
+        }
+      });
+    }
+
+    // 广告看完 → 发 1 颗 → 回到确认页。cb(ok, payload) 给测试/上层用。
+    // [v326] 节气广告换番薯：本地每日预检计数（上海日 10 次，与服务端 JIEQI_AD_DAILY_CAP 同值）。
+    //   本地计数只是 UX 预检（超限不拉广告），权威判定在服务端 handleGrantJieqiAd。
+    var JIEQI_AD_DAILY_CAP = 10;
+    var JIEQI_AD_DAILY_KEY = 'super_tongue_axi_v326_jieqi_ad_daily';
+    var jieqiAdDailyCache = null;
+    function ensureJieqiAdDailyCache() {
+      var today = localDayKey();
+      if (jieqiAdDailyCache && jieqiAdDailyCache.day === today) return;
+      var st = null;
+      try { st = wx.getStorageSync(JIEQI_AD_DAILY_KEY); } catch (e) {}
+      jieqiAdDailyCache = (st && typeof st === 'object' && st.day === today)
+        ? { day: today, count: Math.max(0, Math.round(Number(st.count) || 0)) }
+        : { day: today, count: 0 };
+    }
+    function jieqiAdDailyRemaining() {
+      ensureJieqiAdDailyCache();
+      return Math.max(0, JIEQI_AD_DAILY_CAP - jieqiAdDailyCache.count);
+    }
+    function consumeJieqiAdDaily() {
+      ensureJieqiAdDailyCache();
+      jieqiAdDailyCache.count += 1;
+      try { wx.setStorageSync(JIEQI_AD_DAILY_KEY, jieqiAdDailyCache); } catch (e) {}
+    }
+    function jieqiAdGrantPotato(cb) {
+      // [v221] 上一次在飞请求卡死（既无 success 也无 fail）时会挡住本次点击，先释放再判断。
+      try { jieqiAdReleaseStuckBusy(); } catch (eReleaseEntry) {}
+      if (jieqiAdGrantBusy) { if (typeof cb === 'function') cb(false, { code: 'busy' }); return; }
+      jieqiAdGrantBusy = true;
+      jieqiAdGrantBusyAt = Date.now();
+      var term = jieqiUnlockDlg.active ? jieqiUnlockDlg.term : 0;
+      // [v217] 记下「发放前本地账本」基准：回包被吞时用 base+1 判定这颗是否已到账（不依赖回包）。
+      if (jieqiUnlockDlg.active) { try { jieqiUnlockDlg.adBaseBank = jieqiUnlockBank(); } catch (eBase) { jieqiUnlockDlg.adBaseBank = null; } }
+      showRewardedAd('jieqi_potato', function (okAd, why) {
+        if (!okAd) {
+          jieqiAdGrantBusy = false;
+          if (jieqiUnlockDlg.active) {
+            jieqiUnlockDlg.busy = false;
+            jieqiUnlockDlg.adGrantId = '';        // [v219] 广告没看完：丢掉预热好的 grantId，不占号
+            jieqiUnlockDlg.adGrantArmed = '';     // [v220] 连同「已上膛」的候选 ID 一起作废
+            jieqiUnlockDlg.adPreBank = null;      // [v223] 没看完：云端基准也不留
+            jieqiUnlockDlg.adPending = false;     // [v220] 广告没看完绝不留待补态：任何补发路径都不得启动
+            try { jieqiAdCancelAutoGrant(); } catch (eCancelNoAd) {}
+            try {
+              if (typeof GameGlobal !== 'undefined') {
+                GameGlobal.__jieqiAdPrewarm = { at: Date.now(), armed: '', queued: false, sent: false, aborted: 'ad_not_completed' };
+              }
+            } catch (eAbortDiag) {}
+            jieqiUnlockDlg.err = '广告未完整观看，番薯没发';
+            jieqiUnlockDlg.detail = String(why || '请完整看完 30 秒广告');
+          }
+          if (typeof cb === 'function') cb(false, { code: 'ad_not_completed', why: why });
+          return;
+        }
+        // [v224] 记账模型重写：广告完整看完 = 玩家已经履行了义务，这一刻就记账，不再等云端。
+        //   ① grantId 先落盘（幂等凭据，杀进程/断网都不丢）；②本地立即 +1 并打出「到账成功 +1」；
+        //   ③ 云端只在后台用同一 grantId 幂等确认（显示余额 = 云端确认值 + 未确认流水净额）。
+        //   这样「靠回包判到账」这条会把玩家永久卡住的路径彻底不存在了。
+        var grantId = jieqiUnlockDlg.adGrantArmed || jieqiMakeGrantId();
+        jieqiUnlockDlg.adGrantArmed = '';
+        jieqiUnlockDlg.adGrantId = grantId;
+        jieqiUnlockDlg.adPending = false;
+        consumeJieqiAdDaily();   // [v326] 广告完整看完这一刻才消耗当日额度（失败不扣）
+        var adOp = { action: 'grant_jieqi_ad', grantId: grantId, delta: 1 };
+        try { queueGiftOp(adOp); } catch (eQAd) {}
+        try { giftOptimisticApply(1); } catch (eOptAd) {}
+        // 立刻给结果：到账成功 + 余额数字 9→10 跳动 + 右侧「+1」，全程零等待
+        jieqiAdGrantApplySuccess(term);
+        // 后台幂等确认：成功就用云端值校准；失败不动画面，这笔留在队列里自动重试（绝不会重复发）
+        jieqiAdGrantCall(grantId, function (ok, p) {
+          jieqiAdGrantBusy = false;
+          jieqiAdGrantBusyAt = 0;
+          if (ok) {
+            try { giftConfirmPendingOp(adOp, p); } catch (eConfAd) {}
+            try { if (Array.isArray(p && p.jieqiOwned)) jieqiMergeOwned(p.jieqiOwned); } catch (eOwnAd) {}
+          } else {
+            try { giftOpsScheduleRetry(); } catch (eRetryAd) {}
+          }
+          if (typeof cb === 'function') cb(ok, p);
+        });
+      }, 'long');
     }
     function jieqiUnlockAsk(term) {
       term = Math.round(Number(term) || 0);
@@ -9514,80 +12028,191 @@ module.exports = {
       if (jieqiIsOwned(term)) return;
       // [v185] 余额只在「打开对话框」这一刻取一次，之后每帧用快照里的固定值，
       //   不再每帧 refreshGiftState（原来每帧读写 dayKey，开发者工具里会堆卡顿）。
-      jieqiUnlockDlg = { active: true, step: 1, term: term, busy: false, err: '', detail: '', bank: jieqiUnlockBank() };
+      jieqiUnlockDlg = { active: true, step: 1, term: term, busy: false, err: '', detail: '', code: '', bank: jieqiUnlockBank(), gainFrom: 0, gainAt: 0, adGrantId: '', adGrantArmed: '', adPreBank: null };
     }
     function jieqiUnlockClose() { if (jieqiUnlockDlg.active) jieqiUnlockReset(); }
     function jieqiUnlockConfirmStep() {
       if (!jieqiUnlockDlg.active || jieqiUnlockDlg.step !== 2 || jieqiUnlockDlg.busy) return;
       var term = jieqiUnlockDlg.term;
-      jieqiUnlockDlg.busy = true;
-      jieqiUnlockBuy(term, function(ok, p) {
+      // [v207] 余额不足本地前置拦截：弹窗上「您尚有 X 颗番薯」就是本地权威快照
+      //   （打开图鉴时 v200 已用只读 get 对齐云端，每笔收支也以云端为准）。
+      //   云函数本来就是 potatoBank>=cost 才原子扣减，本地不足时请求必然返回 insufficient。
+      //   真机上偶发吞回调：发出去反而走 6s 看门狗→自动对账→再 6s→「解锁未完成/云端核对失败」，
+      //   这就是用户「余额 6 颗却显示解锁未完成、卡住要刷新」的根因。不足就直接给结论、零网络。
+      var localBank = jieqiUnlockBank();
+      if (!devFreshMode() && localBank < JIEQI_UNLOCK_COST) {
+        jieqiUnlockDlg.step = 3;
+        jieqiUnlockDlg.code = 'insufficient';
+        jieqiUnlockDlg.err = '番薯不足，还差 ' + (JIEQI_UNLOCK_COST - localBank) + ' 颗';
+        jieqiUnlockDlg.detail = '当前 ' + localBank + ' 颗 · 解锁需要 ' + JIEQI_UNLOCK_COST + ' 颗';
+        jieqiUnlockDlg.bank = localBank;
+        jieqiUnlockDlg.busy = false;
+        try {
+          if (typeof GameGlobal !== 'undefined') GameGlobal.__jieqiUnlockDiag = { localBlock: true, need: JIEQI_UNLOCK_COST, bank: localBank, term: term, at: Date.now() };
+        } catch (eLocalBlockDiag) {}
+        try { triggerHaptic('light'); } catch (eLocalBlockHap) {}
+        return;
+      }
+      // [v224] 购买同样改「完成即记账 + 云端后台幂等确认」：点确认就解锁，不再有「处理中」。
+      //   云端若明确回 insufficient（只有「本地显示里含未确认入账」时才会出现），
+      //   就回滚这一笔并如实告诉玩家：番薯不足、这次一颗都没扣。
+      //   回包没来/断网：玩家已经拿到解锁，这笔留在队列里按同一 term 幂等补交（云端 alreadyOwned 不重扣）。
+      var buyOp = { action: 'jieqi_unlock', mode: 'buy', term: term, delta: -JIEQI_UNLOCK_COST,
+        opId: 'bu' + Date.now().toString(36) + Math.floor(Math.random() * 1e6).toString(36) };
+      var seq = ++jieqiUnlockSeq;
+      var settled = false;
+      var optimisticApplied = false;   // 只有真的先扣过 10 颗，回滚才需要补回去（防云端同步拒绝时白送 10 颗）
+      var rollbackBuy = function (errText, extraDetail) {
+        if (settled) return;
+        settled = true;
+        try { removeGiftOps([giftOpKey(buyOp)]); } catch (eRbQ) {}
+        if (optimisticApplied) { optimisticApplied = false; try { giftOptimisticApply(JIEQI_UNLOCK_COST); } catch (eRbBank) {} }
+        try { jieqiRemoveOwned(term); } catch (eRbOwned) {}
+        try { jieqiUnlockAsk(term); } catch (eRbAsk) {}
+        jieqiUnlockDlg.step = 3;
+        jieqiUnlockDlg.busy = false;
+        jieqiUnlockDlg.code = 'insufficient';
+        jieqiUnlockDlg.err = errText || '番薯不足';
+        jieqiUnlockDlg.detail = extraDetail || '';
+        jieqiUnlockDlg.bank = jieqiUnlockBank();
+        try { triggerHaptic('light'); } catch (eRbHap) {}
+      };
+      // 先发云端（此刻本地还没标「已拥有」，否则 jieqiUnlockBuy 会直接 early-return 不发请求）
+      jieqiUnlockBuy(term, function (ok, p) {
+        // [v224] 这里刻意不校验 seq：确认后弹窗会立刻关闭（seq++），若跟着作废，这笔就永远对不上账。
+        //   这笔认的是 buyOp 的幂等键，与弹窗代次无关，晚回来的回包照样要结算。
         if (ok) {
-          jieqiUnlockReset();
-          showToastMessage('已解锁「' + jieqiTermName(term) + '」');
-          try { triggerHaptic('medium'); } catch (eHapOk) {}
-          // 解锁完直接把这张彩色的放大给玩家看（正好确认真的变彩色了）
-          if (jieqiMode === 'view' && jieqiPhase === 'viewGrid') jieqiPhotoOpen(term - 1);
+          if (settled) return;
+          settled = true;
+          try { giftConfirmPendingOp(buyOp, p); } catch (eConfBuy) {}
+          try { if (p && Array.isArray(p.jieqiOwned)) jieqiMergeOwned(p.jieqiOwned); } catch (eOwnBuy2) {}
+          // 同步成功（纯净沙盒 / 已拥有）：刚刚没走乐观分支，这里照样把弹窗收掉并翻开相片
+          if (!optimisticApplied) { try { jieqiUnlockApplySuccess(term); } catch (eOkBuy) {} }
           return;
         }
-        jieqiUnlockDlg.busy = false;
-        jieqiUnlockDlg.step = 3;
         var code = (p && p.code) || '';
-        var raw = String((p && (p.errMsg || p.error || p.message)) || '');
-        // [v105] 失败要能自己说明原因：以前所有非「余额不足 / 断网」的失败都甩成「解锁失败，请稍后再试」，
-        //   实际最常见的是「云函数 account 还是旧版，不认识 jieqi_unlock」或「无 openid」——
-        //   用户看到的就是一句无从下手的通用话。现在按真因给不同主文案，并把服务端原文放到第二行小字。
         if (code === 'insufficient') {
-          var bank = Math.max(0, Math.round(Number(p && p.potatoBank) || 0));
           var need = Math.max(1, Math.round(Number(p && p.need) || JIEQI_UNLOCK_COST));
-          jieqiUnlockDlg.err = '番薯不足，还差 ' + Math.max(0, need - bank) + ' 颗';
-          jieqiUnlockDlg.detail = '当前 ' + bank + ' 颗 · 解锁需要 ' + need + ' 颗';
-        } else if (code === 'no_function') {
-          jieqiUnlockDlg.err = '云端还没部署这个功能';
-          jieqiUnlockDlg.detail = '请在开发者工具里上传云函数 account';
-        } else if (code === 'offline') {
-          jieqiUnlockDlg.err = '网络不给力，番薯没扣，请稍后再试';
-          jieqiUnlockDlg.detail = raw;
-        } else if (code === 'timeout') {
-          // [v185] 超时是「结果未知」：云端可能已扣成功只是回包被吞。
-          //   不要再叫玩家重进图鉴碰运气——直接给「重试解锁」按钮，先对账再决定是否重发扣费。
-          jieqiUnlockDlg.err = '云端回包超时，请先核对别重复扣';
-          jieqiUnlockDlg.detail = '点「重试解锁」先查云端账本；已扣会直接变彩色，不会重复扣费';
-        } else if (/unknown action|bad term|no openid|no_account|collection/i.test(raw)) {
-          // 服务端明确拒绝：九成是云端还是旧代码（unknown action: jieqi_unlock）
-          jieqiUnlockDlg.err = '云端版本不对，番薯没扣';
-          jieqiUnlockDlg.detail = raw;
-        } else {
-          jieqiUnlockDlg.err = '解锁失败，番薯没扣，请稍后再试';
-          jieqiUnlockDlg.detail = raw;
+          var bankNow = Math.max(0, Math.round(Number(p && p.potatoBank) || 0));
+          rollbackBuy('番薯不足，还差 ' + Math.max(0, need - bankNow) + ' 颗',
+            '当前 ' + bankNow + ' 颗 · 解锁需要 ' + need + ' 颗 · 这次没有扣');
+          return;
         }
-        jieqiUnlockDlg.bank = jieqiUnlockBank();
-        try { triggerHaptic('light'); } catch (eHapFail) {}
+        if (code === 'no_function' || code === 'bad_term') {
+          rollbackBuy('暂时开小差了，稍后再试', '这次没有扣番薯');
+          return;
+        }
+        // 回包没来 / 网络抖动：玩家已经拿到解锁，云端稍后按同一笔幂等补交，画面不动。
+        try { giftOpsScheduleRetry(); } catch (eRetryBuy) {}
       });
+      if (!settled) {
+        // 同一帧给结果：落盘 → 本地扣 10 → 标记已拥有 → 关窗并翻开这张彩色相片
+        try { queueGiftOp(buyOp); } catch (eQBuy) {}
+        try { giftOptimisticApply(-JIEQI_UNLOCK_COST); optimisticApplied = true; } catch (eOptBuy) {}
+        try { jieqiMergeOwned([term]); } catch (eOwnBuy) {}
+        try { jieqiAdCancelAutoGrant(); } catch (eCancelAutoBuy) {}
+        jieqiUnlockApplySuccess(term);
+        try { triggerHaptic('medium'); } catch (eHapBuy2) {}
+        try {
+          if (typeof GameGlobal !== 'undefined') {
+            GameGlobal.__jieqiUnlockDiag = { optimistic: true, term: term, cost: JIEQI_UNLOCK_COST, bank: jieqiUnlockBank(), at: Date.now() };
+          }
+        } catch (eDiagBuy) {}
+      }
+    }
+    // [v222] 购买结果收敛：并入自驱动任务泵（不再自己串回调链）。
+    //   保留入口只为兼容旧调用点；同一 term 会续接同一笔购买任务，不会重开预算、也不会重复扣费。
+    function jieqiUnlockConverge(term, round, seq) {
+      try { jieqiJobBegin('buy', term); } catch (eConvergeJob) {}
+    }
+    // [v222] 购买「点了就有反馈」：确认那一帧就显示「处理中…」，随后由任务泵每跳独立判一次。
+    //   快照显示已拥有 → 点亮；云端确认不足 → 番薯不足；通道正常但未扣 → 泵最多幂等补发一次。
+    function jieqiUnlockProbe(term, seq) {
+      try { jieqiJobBegin('buy', term); } catch (eProbeBJob) {}
+    }
+
+    // [v214] 对账死结根治：reconcile 失败/超时后不再停在「暂不敢重扣」等玩家反复点，
+    //   改为后台按 1.5s/3s/6s 退避自动只读对账 3 次。全程只发 get（jieqiUnlockReconcile），
+    //   绝不发 buy、绝不重复扣费；已扣就直接点亮、未扣就回 step2 给玩家确认。
+    //   网络始终不通则停在 step3、文案明确「没确认扣费、绝不重复扣、联网后自动核对」。
+    var jieqiReconcileTimers = [];
+    function jieqiCancelAutoReconcile() {
+      var timers = jieqiReconcileTimers || [];                                // 模块加载初期可能尚未初始化
+      for (var i = 0; i < timers.length; i++) {
+        try { if (timers[i] !== null) clearTimeout(timers[i]); } catch (eCancel) {}
+      }
+      jieqiReconcileTimers = [];
+    }
+    function jieqiScheduleAutoReconcile(term, attempt) {
+      jieqiCancelAutoReconcile();
+      var delays = [1500, 3000, 6000];
+      if (attempt >= delays.length) return;
+      try {
+        if (typeof setTimeout !== 'function') return;
+        var t = setTimeout(function () {
+          if (!jieqiUnlockDlg.active || jieqiUnlockDlg.term !== term
+            || jieqiUnlockDlg.code !== 'reconcile_pending' || jieqiUnlockDlg.busy) return;
+          jieqiUnlockRetry(true);   // true = 自动重试，沿用同一 term，只读对账
+        }, delays[attempt]);
+        jieqiReconcileTimers.push(t);
+      } catch (eSched) {}
     }
     // [v185] 超时/失败后的「重试解锁」：先查云端账本，确认没扣才重发 buy。
     //   这样「回包被吞但实际扣费成功」会直接变彩色，绝不会二次扣费。
-    function jieqiUnlockRetry() {
+    // [v214] isAuto=true 为后台自动对账：成功/明确失败时取消后续定时器，失败时排队下一次退避。
+    function jieqiUnlockRetry(autoAttempt) {
+      // [v214] 本地安全包装：单测桩只抽本函数时不一定带 v214 的定时器 helper，缺函数也要能正常对账。
+      var cancelRec = function () { try { jieqiCancelReconcileRetry(); } catch (eNR1) {} };
+      var scheduleRec = function (t, a) { try { jieqiUnlockScheduleReconcile(t, a); } catch (eNR2) {} };
       if (!jieqiUnlockDlg.active || jieqiUnlockDlg.busy) return;
+      cancelRec();                                                             // [v214] 每次进入先清掉旧的自动重试定时器，避免叠加
+      var attempt = Math.max(0, Math.round(Number(autoAttempt) || 0));         // 0=手动/首次，1~3=后台自动重试
       var term = jieqiUnlockDlg.term;
       if (jieqiIsOwned(term)) { jieqiUnlockReset(); showToastMessage('已解锁「' + jieqiTermName(term) + '」'); return; }
       jieqiUnlockDlg.busy = true;
-      jieqiUnlockDlg.err = '正在核对云端账本…';
-      jieqiUnlockDlg.detail = '确认有没有扣费成功，不会重复扣';
+      // [v216] 文案去机制词：等待确认用自然表达，不谈云端/账本/扣费。
+      jieqiUnlockDlg.err = '马上就好，正在为你确认';
+      jieqiUnlockDlg.detail = '请稍候，不用重复操作';
       jieqiUnlockReconcile(term, function (owned, p) {
         if (!jieqiUnlockDlg.active || jieqiUnlockDlg.term !== term) return;
         jieqiUnlockDlg.busy = false;
+        // [v214] 对账失败/超时 ≠ 云端确认扣费结果：保持「待核对」状态，明确未重复扣、后台继续自动重试。
+        //   绝不再写「暂不敢重扣 / 扣费结果未知，请点重试解锁」——那会让玩家以为必须反复手动点。
+        if (!p || p.ok !== true) {
+          jieqiUnlockDlg.step = 3;
+          jieqiUnlockDlg.code = 'reconcile_pending';
+          // [v216] 文案去机制词：后台继续自动确认，玩家侧只看到自然等待语。
+          jieqiUnlockDlg.err = '马上就好，正在为你确认';
+          jieqiUnlockDlg.detail = '请稍候，不用重复操作';
+          scheduleRec(term, attempt + 1);                                      // 1.5s / 3s / 6s 退避自动重试，最多 3 次
+          return;
+        }
         if (owned) {
+          cancelRec();                                                             // [v214] 已确认扣费成功，停掉后台重试
           jieqiUnlockReset();
           showToastMessage('已解锁「' + jieqiTermName(term) + '」');
           try { triggerHaptic('medium'); } catch (eHapRec) {}
           if (jieqiMode === 'view' && jieqiPhase === 'viewGrid') jieqiPhotoOpen(term - 1);
           return;
         }
-        // 云端确认没买：回到 step2，玩家再按一次「确认」才真正重发扣费请求。
+        // [v207] 对账成功但云端余额不足：直接给「番薯不足」结论，不再回 step2 让玩家白点确认
+        //   （那条路会再发一次 buy，真机吞回调时又卡 6s+6s，就是用户反复碰到的问题）。
+        var cloudBank = Math.max(0, Math.round(Number(p && p.potatoBank) || 0));
+        if (cloudBank < JIEQI_UNLOCK_COST) {
+          cancelRec();                                                             // [v214] 已确认余额不足，结论已定，停掉后台重试
+          jieqiUnlockDlg.step = 3;
+          jieqiUnlockDlg.code = 'insufficient';
+          jieqiUnlockDlg.err = '番薯不足，还差 ' + (JIEQI_UNLOCK_COST - cloudBank) + ' 颗';
+          jieqiUnlockDlg.detail = '当前 ' + cloudBank + ' 颗 · 解锁需要 ' + JIEQI_UNLOCK_COST + ' 颗';
+          jieqiUnlockDlg.bank = cloudBank;
+          return;
+        }
+        // 云端明确回包 ok:true、有余额且 jieqiOwned 没这个节气：回到 step2，玩家再按「确认」才重发扣费。
+        cancelRec();                                                              // [v214] 已确认未扣费，停掉后台重试
         jieqiUnlockDlg.step = 2;
+        jieqiUnlockDlg.code = '';
         jieqiUnlockDlg.err = '';
-        jieqiUnlockDlg.detail = '云端确认未扣费，请再确认一次';
+        jieqiUnlockDlg.detail = '再确认一次就可以啦';
         jieqiUnlockDlg.bank = jieqiUnlockBank();
       });
     }
@@ -9610,7 +12235,13 @@ module.exports = {
     }
     function jieqiUnlockHit(px, py) {
       var L = jieqiUnlockLayout();
-      var inside = function(r) { return r && px >= r.x && px <= r.x + r.w && py >= r.y && py <= r.y + r.h; };
+      // [v203] 热区四周各放宽容差 10px：两按钮间本来有 44px 空隙，扩完仍不重叠。
+      //   真机上「看着按在否上、坐标差一点点」的情况一律算命中，不再出现按了没反应。
+      var PAD = 10;
+      var inside = function (r) {
+        return !!r && px >= r.x - PAD && px <= r.x + r.w + PAD
+          && py >= r.y - PAD && py <= r.y + r.h + PAD;
+      };
       if (jieqiUnlockDlg.step === 3) {
         if (inside(L.retry)) return 'retry';
         if (inside(L.no)) return 'no';
@@ -9866,7 +12497,9 @@ module.exports = {
           var fs = (typeof wx !== 'undefined' && wx.getFileSystemManager) ? wx.getFileSystemManager() : null;
           if (fs && fs.copyFile && wx.env && wx.env.USER_DATA_PATH) {
             var dest = wx.env.USER_DATA_PATH + '/' + jieqiAlbumDatedName(savePath);
-            try { if (fs.unlinkSync) fs.unlinkSync(dest); } catch (eUnlinkJ) {}
+            // [v315] 先探存在再删：目标文件通常不存在，直接 unlinkSync 会抛
+            //   「unlinkSync:fail no such file」，每次存节气照都刷一条 [caught]。
+            try { if (fs.accessSync) { fs.accessSync(dest); if (fs.unlinkSync) fs.unlinkSync(dest); } } catch (eUnlinkJ) {}
             fs.copyFile({
               srcPath: savePath,
               destPath: dest,
@@ -10161,9 +12794,21 @@ module.exports = {
     // （其 renderInterval 已是 45FPS 的稳定目标，已在初始化时定好）。
     var baseRenderInterval = 1 / targetFps;
     var renderAdaptiveMin = baseRenderInterval;
-    var renderAdaptiveMax = lowDevice ? baseRenderInterval : baseRenderInterval * 1.8; // 最多降到约 33FPS(60档)
+    // [v233] 旧值是 ×1.8（60 档可一路降到约 33 帧）——玩家感知就是「卡了就再也回不到 60」。
+    //   改成 ×1.3：60 档最低约 46 帧，仍是保命下限，但不会掉到肉眼无法接受的 33。
+    var renderAdaptiveMax = lowDevice ? baseRenderInterval : baseRenderInterval * 1.3;
     var renderSlowStreak = 0;
     var renderFastStreak = 0;
+    // [v340 云测优化] 非对局场景 30fps 渲染节流：首页/结算/暂停/面板等画面只有慢速呼吸动画，
+    //   30fps 肉眼无差，但 canvas2d 的 CPU 开销与渲染帧率成正比——云测的智能探索大部分时间
+    //   停在非对局画面（iOS 尤其贵），此节流直接砍掉近一半菜单期 CPU 与发热。
+    //   对局/演出/死亡/慢镜/穿越门不节流；皮肤购买庆祝 2 秒内临时豁免（光效要满帧顺滑）。
+    var UI_SCENE_THROTTLE_INTERVAL = 1 / 30;
+    var UI_THROTTLE_SCENES = {
+      menu: 1, loading: 1, paused: 1, score_tally: 1, game_over: 1,
+      tutorial_comic: 1, unlock_gate: 1, portal_preview: 1, editor: 1, golden_skill_ad: 1
+    };
+    var lastDrawCostMs = 0;   // [v233] 最近一帧实测绘制耗时：判断「画得慢」还是「被通道阻塞」
     var lastRenderedScene = '';
     var forceCanvasReset = true;
     var cameraX = 0;
@@ -10247,7 +12892,7 @@ module.exports = {
     var STAGE_INTRO_TITLE_SLUGS = {
       '森林': 'forest', '农村': 'rural', '上海': 'shanghai', '杭州': 'hangzhou',
       '广州': 'guangzhou', '香港': 'hongkong', '迪拜': 'dubai', '东京': 'tokyo',
-      '巴黎': 'paris', '纽约': 'newyork', '墨西哥城': 'mexicocity', '台北夜市': 'taipeinight'
+      '巴黎': 'paris', '纽约': 'newyork', '墨西哥城': 'mexicocity', '台北': 'taipeinight'
     };
     var stageIntroTitleAssets = {};
     Object.keys(STAGE_INTRO_TITLE_SLUGS).forEach(function (t) {
@@ -10290,6 +12935,8 @@ module.exports = {
       // [V5.9.50] 三格番薯额度复活：quotaLeft=本命剩余格数；potatoShortAdAvailable=额度用尽后看短广告复活；
       //   potatoLongAdAvailable=库存番薯=0 时强制看长广告领 1 颗并复活。
       quotaPerLife: REVIVE_QUOTA_PER_LIFE, quotaUsed: 0, quotaLeft: REVIVE_QUOTA_PER_LIFE,
+      // [v326] 每局主动复活剩余次数（render 状态条与说明文案共用）。
+      runRevivesLeft: ACTIVE_REVIVES_PER_RUN, runRevivesCap: ACTIVE_REVIVES_PER_RUN,
       potatoShortAdAvailable: false, potatoLongAdAvailable: false,
       recoverText: '--:--', recoveryMinutes: Math.max(1, Math.round(RECOVERY_MS / 60000)),
       cooldownUntil: 0, cooldownText: '',
@@ -10468,6 +13115,12 @@ module.exports = {
       completing: false,
       roundAdvance: false,
       nextRound: 1,
+      // [v317] 换轮白幕文案参数（普通穿越时为 0，render 侧据此判断是否画说明行）
+      completedRound: 0,
+      nextRoundLengthMultiplier: 0,
+      nextRoundPhysicsMultiplier: 0,
+      nextRoundCrowMultiplier: 0,
+      nextRoundMirrorPattern: '',
       renderMode: portalEffectConfig.mode || 'auto',
       lastMode: 'none',
       lastError: ''
@@ -10508,6 +13161,7 @@ module.exports = {
         fartBoostTimer: 0, fartBoostDuration: GOLDEN_SKILL_BOOST_DURATION,
         fartBoostAngle: 0, fartBoostPower: 0,
         topEdgeSweetPotatoAt: 0,
+        escapeTimer: 0, escapeCooldown: 0,
         gliding: 0, glideArmed: 0 };
     }
     var CURL_BLINK_HALF_SECONDS = 0.100;
@@ -10584,6 +13238,18 @@ module.exports = {
       }
       // [v5.9.29] 进入「可静默同步」的场景时踢一下队列，别让待办一直等到轮询。
       try { if (silentCloudQueue.length) scheduleSilentCloudPump(1000); } catch (ePump) {}
+      // [v254] onShow 在 playing 被挡下的番薯云校正，进入静止画面时补做一次。
+      //   函数内部自带节流与同一道闸门，不会重复发、也不会在动画现场发。
+      if (next === 'leaderboard' || next === 'game_over') {
+        try { resyncGiftFromCloudThrottled(15000); } catch (eResyncStaticScene) {}
+      }
+      // [v232] 存档回包丢失的那一次：等玩家真的离开结算/暂停后，隔 1.5 秒静默补发一次。
+      // [v232] 存档回包丢失的那一次：只在**回到首页**这种静止画面里、隔 2 秒静默补发一次。
+      //   不在对局/过渡/结算里发，避免补发这条同步云调用把正在播的动画冻住。
+      if (next === 'menu') {
+        try { flushMergedPersist(); } catch (eMergedFlushMenu) {}   // [v235] 首页画面静止，欠的落盘在这里补齐
+        try { schedulePendingProgressSave(2000); } catch (ePendSched) {}
+      }
     }
     function cameraTargetXForPlayer() {
       if (!player || !runtimeLevel) return cameraX;
@@ -10631,6 +13297,8 @@ module.exports = {
         submitted: false, rank: 0, scoreValid: true, adReviveUsed: false, shareReviveUsed: false,
         // [V5.9.50] 本命番薯复活已用格数（HUD 三格，用完需看短广告）。checkpoint 恢复时会自动带上。
         revivePotatoUsed: 0,
+        // [v326] 每局主动复活已用次数（短/长广告、分享、消耗次数、番薯合计；冷却复活不占且清零）。
+        activeRevives: 0,
         foodScore: 0, flightScore: 0, tongueScore: 0, heightScore: 0, levelScore: 0,
         stageFoodScore: 0, stageFlightDistance: 0, stageFlightScore: 0,
         stageTongueCount: 0, stageTongueScore: 0, stageHeightScore: 0,
@@ -10715,25 +13383,192 @@ module.exports = {
     //   防误触：上传出手后 400ms 内的第二次点击忽略，避免双击穿透两步。
     var PAUSE_SAVE_HOME_ARM_GUARD_MS = 400;
     var PAUSE_SAVE_HOME_MIN_SAVING_MS = 1000;  // [v164] 「保存中...」最短显示 1s：第一拍立刻弹，云端秒回也不抢字，满 1s 才切完成态
-    var PAUSE_SAVE_HOME_DONE_TIMEOUT_MS = 8000;  // [v150] 云端回调丢失时强制进入完成态，避免按钮卡在「保存中」
+    // [v305] 外层兜底从 8s 放宽到 15s：内层 8s 看门狗一定先到，外层只处理「连看门狗都没跑起来」的极端情况，
+    //   而且那时按「已保存 + 后台补发」收尾，绝不误报没存好（线上真机就是这样被误报的）。
+    var PAUSE_SAVE_HOME_DONE_TIMEOUT_MS = 15000;
     var pauseSaveHomeArmed = false;
     var pauseSaveHomeArmedAt = 0;
     var pauseSaveHomeSaving = false;   // [v164] 第一下点击 → 上传中（按钮显示「保存中...」）
     var pauseSaveHomeSaveDone = false; // [v150] 云端回调/超时 → 保存完成（按钮显示「保存完成。再点一次回首页」）
     var pauseSaveHomeCloudDone = false; // [v160] 云端是否已出结果（成功/失败都算）
     var pauseSaveHomeCloudOk = false;   // [v160] 云端结果，延迟到最短显示时间后再播提示
+    var pauseSaveHomeFailed = false;    // [v305] 明确没存好：按钮变「没存好，点此重试」，再点＝重新保存
     function resetPauseSaveHomeArmed() {
       pauseSaveHomeArmed = false; pauseSaveHomeArmedAt = 0;
       pauseSaveHomeSaving = false; pauseSaveHomeSaveDone = false;
       pauseSaveHomeCloudDone = false; pauseSaveHomeCloudOk = false; // [v160]
+      pauseSaveHomeFailed = false; // [v305]
     }
+
+    // [v232] 存档待补发：只存最后一份快照（覆盖写，后写的才是最新的），离开静止画面后静默补一次。
+    var pendingProgressSave = null;
+    var pendingProgressSaveTimer = null;
+    function schedulePendingProgressSave(delayMs) {
+      if (!pendingProgressSave || pendingProgressSaveTimer) return;
+      pendingProgressSaveTimer = setTimeout(function () {
+        pendingProgressSaveTimer = null;
+        var snapLate = pendingProgressSave;
+        if (!snapLate) return;
+        if (!giftCloudEnabled() || devFreshMode()) { pendingProgressSave = null; return; }
+        // [v305b] 开发者工具里补发也不发真云（与 saveAttempt 同因：注入层深序列化爆栈 + 同步阻塞）。
+        if (isDevtools) { pendingProgressSave = null; return; }
+        try {
+          safeCloudCall({
+            name: 'account',
+            data: { action: 'save_progress', data: snapLate },
+            success: function (resLate) {
+              var lateOk = !!(resLate && resLate.result && resLate.result.ok === true);
+              if (lateOk) pendingProgressSave = null;
+              try {
+                if (typeof GameGlobal !== 'undefined') {
+                  GameGlobal.__saveProgressLateRetry = { at: Date.now(), ok: lateOk };
+                }
+              } catch (eDiagLate) {}
+              try { console.log('[存档] 补发 ' + (lateOk ? 'ok' : 'fail')); } catch (eLogLate) {}
+            },
+            fail: function () { try { console.log('[存档] 补发 fail'); } catch (eLogLateF) {} }
+          });
+        } catch (eLateThrow) {}
+      }, delayMs || 1500);
+    }
+
+    // ===== [v225] 过关计分板最下方「保存进度」=====
+    // [v231] 用户定案：这个按钮**就是暂停面板那个保存**，同一套动作、同一套判定、只发一次。
+    //   暂停那套之所以稳，是因为一次点击只发一条 save_progress（单飞）；
+    //   而 v230 在计分板一出现就后台预热一次，玩家再点时两条写入撞在同一条云端记录上，
+    //   云数据库写入冲突 → 回包失败 → 于是总显示「没存好」。这次把预热彻底去掉：
+    //   点下去才发、只发一次，与暂停完全同构。画面仍旧只说「保存中… / 已保存 / 没存好，点此重试」。
+    var tallySaveBusy = false;      // 正在保存（按钮显示「保存中…」）
+    var tallySaveDone = false;      // 云端已确认保存（按钮显示「已保存」）
+    var tallySaveFailed = false;    // 明确没存好（按钮显示「没存好，点此重试」，可再点）
+    var tallySaveSeq = 0;           // 代次：离开计分板/重置后，迟到的回包一律作废
+    // [v234] 「保存中…」必须先画上屏，再去碰会阻塞主线程的同步写入 / 云调用。
+    //   现场证据：[jank] 帧间隔 9365ms scene=score_tally、[perf] fps=5 upd=0ms draw=1ms ——
+    //   逻辑和绘制都是 0ms，帧却走了 9 秒，说明按下那一刻主线程就被同步 IPC 占住了。
+    var tallySaveKickTimer = null;        // 已排队、但还没真正开始写的定时器
+    var TALLY_SAVE_KICK_DELAY_MS = 48;    // ≈3 帧@60：够把「保存中…」画上屏，玩家感知不到这 48ms
+    // [v254] 玩家点了三角形「下一关」按钮时还在「保存中」：等那一条写入真正发出（最多 48ms）就立刻进下一关，
+    //   既不让手指白点一下，也不会因为跳关把还没发出的备份丢掉。
+    var tallyPendingAdvance = false;
+    // [v326] 结算页「看广告 +1 命」（用户 2026-12-14 定案）：每日限 3 次，本地计数跨局共享。
+    //   命写进 runStats.hearts → 随 v325 续玩令牌走（保存→回首页→PLAY 续局不丢）；
+    //   上限 LIVES_PER_PLAY + 3，防止刷满无限命。内存缓存 + 跨天才读 storage（避免每帧同步 IO）。
+    var TALLY_AD_HEARTS_KEY = 'super_tongue_axi_v326_tally_ad_hearts';
+    var TALLY_AD_HEARTS_DAILY_CAP = 3;
+    var TALLY_AD_HEARTS_LIVES_CAP_BASE = 3;   // 起始命之外最多广告补到 +3
+    var tallyAdHeartCache = null;
+    function ensureTallyAdHeartCache() {
+      var today = localDayKey();
+      if (tallyAdHeartCache && tallyAdHeartCache.day === today) return;
+      var st = null;
+      try { st = wx.getStorageSync(TALLY_AD_HEARTS_KEY); } catch (e) {}
+      tallyAdHeartCache = (st && typeof st === 'object' && st.day === today)
+        ? { day: today, count: Math.max(0, Math.round(Number(st.count) || 0)) }
+        : { day: today, count: 0 };
+    }
+    function tallyAdHeartsRemaining() {
+      ensureTallyAdHeartCache();
+      return Math.max(0, TALLY_AD_HEARTS_DAILY_CAP - tallyAdHeartCache.count);
+    }
+    function consumeTallyAdHeart() {
+      ensureTallyAdHeartCache();
+      tallyAdHeartCache.count += 1;
+      try { wx.setStorageSync(TALLY_AD_HEARTS_KEY, tallyAdHeartCache); } catch (e) {}
+    }
+    function grantTallyAdHeart() {
+      runStats.hearts = Math.min(LIVES_PER_PLAY + TALLY_AD_HEARTS_LIVES_CAP_BASE,
+        Math.max(1, Math.round(Number(runStats && runStats.hearts) || 0)) + 1);
+    }
+    function tallySaveReset() {
+      tallySaveSeq += 1;
+      if (tallySaveKickTimer) { clearTimeout(tallySaveKickTimer); tallySaveKickTimer = null; }   // [v234] 别在下一关里补写上一关
+      tallySaveBusy = false; tallySaveDone = false; tallySaveFailed = false;
+      tallyPendingAdvance = false;
+    }
+    // 唯一收尾口：云端回包、8 秒看门狗、同步抛错全部走这里，按钮不可能停在「保存中…」。
+    function tallySaveSettle(ok) {
+      tallySaveBusy = false;
+      tallySaveDone = !!ok;
+      tallySaveFailed = !ok;
+      showToastMessage(ok ? '进度已保存' : '没存好，请再点一次', 2.4);
+    }
+    function tallySaveProgressNow() {
+      if (tallySaveBusy || tallySaveDone) return;   // 保存中/已保存不重复上传；没存好可再点
+      tallySaveSeq += 1;
+      var mySeq = tallySaveSeq;
+      tallySaveBusy = true; tallySaveFailed = false;
+      try { triggerHaptic('light'); playUiClickSound(); } catch (eTallyTap) {}
+      showToastMessage('保存中…', 8.0);                              // 与暂停一致：按下 0ms 就有反馈
+      // [v234] 关键：这里只翻转界面状态并排一个 3 帧后的启动器，
+      //   绝不在这同一拍里做本地落盘 / 云调用 —— 那会把主线程占住，
+      //   玩家按下去三四秒内看不到「保存中…」，还以为按钮没反应。
+      if (tallySaveKickTimer) { clearTimeout(tallySaveKickTimer); tallySaveKickTimer = null; }
+      tallySaveKickTimer = setTimeout(function () {
+        tallySaveKickTimer = null;
+        try { tallySaveRun(mySeq); } catch (eKick) { if (mySeq === tallySaveSeq) tallySaveSettle(false); }
+      }, TALLY_SAVE_KICK_DELAY_MS);
+    }
+    // [v234] 真正的写入：本地落盘 + 云端备份（与暂停面板完全同一套动作，只调用一次）。
+    //   本局已过关：暂停时留下的续玩档已经过期（它记的是「通关前那一刻」），
+    //   先清掉再备份，避免换机恢复后又回到通关前重复打这一关。
+    function tallySaveRun(mySeq) {
+      if (mySeq !== tallySaveSeq || !tallySaveBusy) return;          // 已离开计分板 / 已重置：不许再写
+      try { clearPauseResumeCheckpoint(); } catch (eTallyClearCp) {}
+      try {
+        saveProgressToCloud(function (ok) {
+          if (mySeq !== tallySaveSeq) return;                        // 迟到的回包不得污染下一轮计分板
+          if (!tallySaveBusy) return;
+          tallySaveSettle(ok);
+        }, { silent: true });   // [v232] 结论由按钮给；回包丢失时 saveProgressToCloud 自己按「已保存」收尾并排队补发
+        // [v254] 玩家在保存途中点了三角形「下一关」按钮：写入已经发出，可以放人走了（错开一拍，别和云调用的同步阻塞挤在一起）。
+        if (tallyPendingAdvance) setTimeout(function () { try { tallyAdvanceNextStage(); } catch (eAdvKick) {} }, 0);
+      } catch (eTallyCloud) {
+        if (mySeq === tallySaveSeq) tallySaveSettle(false);          // 同步抛错也必须收尾
+      }
+    }
+    // [v254] 计分板「进下一关」的唯一入口：三角形「下一关」按钮走它，保存按钮与重玩按钮各自先 return。
+    function tallyAdvanceNextStage() {
+      tallyPendingAdvance = false;
+      queueUiAction('next', function () {
+        var finTut = stageIndex < MAIN_STAGE_START && clampStageIndex(stageIndex + 1) >= MAIN_STAGE_START;
+        if (finTut && tutorialRecapActive) {
+          var recapEnd = endTutorialRecap(Number(tutorialRecapResumeStage) >= 0 ? tutorialRecapResumeStage : MAIN_STAGE_START);
+          menuIntroOpen = false; launchStagePortalTransition(recapEnd); return;
+        }
+        if (finTut) {
+          progress.tutorialSeen = true; progress.currentStage = MAIN_STAGE_START;
+          progress.firstThreeCleared = firstSequenceClearedCount(progress);
+          progress.unlockedStage = Math.max(Number(progress.unlockedStage) || 0, MIN_UNLOCKED_STAGE);
+          saveProgress(); menuIntroOpen = false; launchStagePortalTransition(MAIN_STAGE_START); return;
+        }
+        if (isTutorialStage()) { advanceStage(); startRun(true); return; }
+        attemptAdvanceAfterTally();
+      }, 'medium');
+    }
+    // 保存正在「已排队、还没发出」时，等它发出即走（≤48ms）；已在飞 / 已保存 → 立刻走。
+    function tallyAdvanceOrWait() {
+      if (tallySaveBusy && tallySaveKickTimer) { tallyPendingAdvance = true; return; }
+      tallyAdvanceNextStage();
+    }
+
     // [v164] 云端结果与「保存中...」显示解耦：云端随时可回，按钮至少停 1s 再切完成态。
+    // [v305] 失败不再切「保存完成」态。旧实现无论成功失败都置 saveDone，
+    //   于是线上出现「按钮写着『保存完成。再点一次回首页』、提示却写着『没存好』」的自相矛盾，
+    //   而且第二下会带着没上传成功的状态直接回首页。现在失败＝复位成可重试态。
     function pauseSaveHomeFinishSave(ok) {
       if (!pauseSaveHomeArmed || pauseSaveHomeSaveDone || !pauseSaveHomeCloudDone) return;
       if (nowMs() - pauseSaveHomeArmedAt < PAUSE_SAVE_HOME_MIN_SAVING_MS) return;
       pauseSaveHomeSaving = false;
+      if (!ok) {
+        pauseSaveHomeArmed = false; pauseSaveHomeArmedAt = 0;
+        pauseSaveHomeCloudDone = false; pauseSaveHomeCloudOk = false;
+        pauseSaveHomeFailed = true;                 // 按钮就地变「没存好，点此重试」，再点＝重新保存
+        showToastMessage('没存好，请再点一次', 3.0);
+        return;
+      }
+      pauseSaveHomeFailed = false;
       pauseSaveHomeSaveDone = true;
-      showToastMessage(ok ? '进度已上传云端，请再点一次回首页' : '进度已存本机，请再点一次回首页', 3.0);
+      showToastMessage('进度已保存，请再点一次回首页', 3.0);
     }
     // 只上传玩家进度类数据；黄金番薯余额是服务端权威账本，绝不由客户端覆盖。
     function buildProgressSnapshotForCloud() {
@@ -10750,52 +13585,143 @@ module.exports = {
       grab('pauseResume', (function () { try { return wx.getStorageSync(PAUSE_RESUME_KEY) || null; } catch (e) { return null; } })()); // [v151] 整局续玩档一并备份
       return out;
     }
-    function saveProgressToCloud(onDone) {
+    function saveProgressToCloud(onDone, opts) {
+      var silent = !!(opts && opts.silent);   // [v230] true=全程不弹提示，由调用方统一给结论
       var finished = false;
+      var watchdog = null;
+      var snapshot = {};
+      var fields = [];
       // [v164] 暂停保存中：本函数内部 toast 全部静音，避免云端同帧回调把「保存中...」抢掉；
       //   完成提示由 pauseSaveHomeFinishSave 在满 1s 后统一弹。
       function cloudToast(msg, sec) {
+        if (silent) return;                                        // [v230] 计分板保存：按钮自己报结论
         if (pauseSaveHomeSaving || pauseSaveHomeSaveDone) return;
         showToastMessage(msg, sec);
       }
-      function finish(ok, reason, fields) {
+      function finish(ok, reason, fieldsList) {
         if (finished) return;
         finished = true;
+        if (watchdog) { try { clearTimeout(watchdog); } catch (eWd) {} watchdog = null; }
+        var fs2 = fieldsList || fields || [];
         try {
           if (typeof GameGlobal !== 'undefined') {
-            GameGlobal.__saveProgressDiag = { at: Date.now(), ok: !!ok, reason: String(reason || ''), fields: fields || [] };
+            GameGlobal.__saveProgressDiag = { at: Date.now(), ok: !!ok, reason: String(reason || ''), fields: fs2 };
           }
         } catch (eDiag) {}
-        try { console.log('[存档] ' + (ok ? 'ok' : 'fail') + ' ' + String(reason || '') + ' fields=' + (fields || []).join(',')); } catch (eLog) {}
+        try { console.log('[存档] ' + (ok ? 'ok' : 'fail') + ' ' + String(reason || '') + ' fields=' + fs2.join(',')); } catch (eLog) {}
         try { if (onDone) onDone(!!ok, reason); } catch (eCb) {}
+      }
+      // [v228] 真机兜底：wx.cloud.callFunction 偶发 success / fail **两个回调都不来**
+      //   （云函数超时、通道被吞时就是这样）。没有死线的话，这次保存会永远停在「保存中…」。
+      //   [v230] 8 秒没回包 → 立刻如实收尾为「没存好」（本地那一步上面已同步落盘），
+      //   同时后台用同一份快照补发一次（save_progress 是幂等覆盖写，重发无副作用）。
+      function armWatchdog() {
+        if (watchdog) { try { clearTimeout(watchdog); } catch (eClr) {} }
+        watchdog = setTimeout(function () {
+          watchdog = null;
+          if (finished) return;
+          var snapCopy = snapshot;
+          // [v232] 8 秒没回包**不等于没存住**：本地那份上面已经同步落盘，云端那份是幂等覆盖写，
+          //   真正缺的只是一个回包（真机/调试器偶发两个回调都不来）。这时如实告诉玩家「已保存」，
+          //   把这份快照挂到待补发队列，等离开计分板/回到首页这类静止画面时再静默补一次 ——
+          //   绝不在按钮按下的同一帧再发第二条请求（那会再卡一帧、还可能撞写入冲突）。
+          finish(true, 'slow-queued', fields);
+          try { pendingProgressSave = snapCopy; } catch (ePend) {}
+        }, 8000);
       }
       // 无论云端是否可用，先完整落本地。
       try { saveProgress(); saveSettings(); saveSkinState(); savePlayerProfile(); } catch (eLocal) {}
-      var snapshot = buildProgressSnapshotForCloud();
-      var fields = Object.keys(snapshot);
+      // [v228] 快照构建也不允许把流程带崩：任何一格序列化异常都只是少备份，
+      //   绝不能抛出去让调用方永远等不到 onDone（这正是「一直保存中」的另一条成因）。
+      try { snapshot = buildProgressSnapshotForCloud() || {}; } catch (eSnap) { snapshot = {}; }
+      try { fields = Object.keys(snapshot); } catch (eKeys) { fields = []; }
       if (!giftCloudEnabled()) {
-        cloudToast('进度已存本机，云端未连接', 2.6);
+        cloudToast('没存好，请稍后再试', 2.6);
         finish(false, 'cloud-off', fields);
         return;
       }
-      try {
-        wx.cloud.callFunction({
-          name: 'account',
-          data: { action: 'save_progress', data: snapshot },
-          success: function (res) {
-            var ok = !!(res && res.result && res.result.ok === true);
-            cloudToast(ok ? '进度已保存并上传云端' : '进度已存本机，云端上传失败', 2.6);
-            finish(ok, ok ? 'ok' : 'bad-result', fields);
-          },
-          fail: function (err) {
-            cloudToast('进度已存本机，云端上传失败', 2.6);
-            finish(false, 'call-fail', fields);
-          }
-        });
-      } catch (eCall) {
-        cloudToast('进度已存本机，云端上传失败', 2.6);
-        finish(false, 'throw', fields);
+      // [v305] 通道抖动自动重试：callFunction 失败 / 回包非 ok 时最多再试 2 次（500ms、1500ms）。
+      //   save_progress 是幂等覆盖写，重发零副作用；旧实现一次抖动就直接判「没存好」。
+      //   最终仍失败 → 把这份快照挂进后台补发队列，等静止画面再静默补一次，不让备份彻底丢。
+      var saveAttempts = 0;
+      function queuePendingSave() {
+        try {
+          if (!pendingProgressSave) { pendingProgressSave = snapshot; schedulePendingProgressSave(2000); }
+        } catch (eQueuePend) {}
       }
+      function saveRetry() {
+        if (watchdog) { try { clearTimeout(watchdog); } catch (eRetryClr) {} watchdog = null; }
+        var waitMs = saveAttempts === 1 ? 500 : 1500;
+        setTimeout(function () {
+          if (finished) return;
+          try { saveAttempt(); } catch (eRetryRun) { finish(false, 'throw', fields); }
+        }, waitMs);
+      }
+      // [v305] 重试第 2 次起丢掉 pauseResume（整局续玩档，单字段就能占 30~40KB，是体积最大的风险项）：
+      //   进度/设置/皮肤/图鉴/美食这些主数据一个不落，先保证「存档」这件事本身成功。
+      function payloadForAttempt() {
+        var keepAll = saveAttempts < 2;
+        var big = 0;
+        try { big = (JSON.stringify(snapshot) || '').length; } catch (eSizeProbe) { big = 0; }
+        if (keepAll && big <= 200000) return snapshot;
+        var out = {};
+        for (var k in snapshot) {
+          if (!Object.prototype.hasOwnProperty.call(snapshot, k)) continue;
+          if (k === 'pauseResume') continue;
+          out[k] = snapshot[k];
+        }
+        return out;
+      }
+      function saveAttempt() {
+        saveAttempts += 1;
+        try {
+          var payload = payloadForAttempt();
+          // [v232] 打一行上传体积：8 秒没回包时，第一个要排除的就是「payload 太大传不上去」。
+          try { console.log('[存档] 第' + saveAttempts + '次发送 ' + (JSON.stringify(payload) || '').length + 'B fields=' + Object.keys(payload).join(',')); } catch (eSize) {}
+          // [v305c] 惰性补装回调加固：启动时 wx.cloud 可能未就绪，这里再补一次（幂等，装过直接返回）。
+          try { hardenWxCloudCallbacks(); } catch (eHardenLazy) {}
+          // [v305b] 开发者工具里绝不发真云调用。现场证据（2026-12-14 10:58 截图）：
+          //   [存档] 第1次发送 17008B → 红字 RangeError（t.deepSerialize → Array.map 递归爆栈）
+          //   → [jank] 间隔段 4534ms scene=score_tally → [存档] ok slow-queued。
+          //   IDE 的 callFunction 是同步阻塞 1~2.6 秒、回包/异常还要过注入层深序列化，8 秒看门狗
+          //   随后把它记成 slow-queued，内部测试看到的就是「保存很慢 / 没存好」。
+          //   本地那份在发云之前已同步落盘（saveProgress/saveSettings/...），云端备份在 IDE 内没有验证价值。
+          //   真机（isDevtools=false）路径完全不变：仍走真云 + 自动重试 + 8 秒看门狗。
+          if (isDevtools) {
+            setTimeout(function () {
+              if (finished) return;
+              try { console.log('[存档] devtools 本地模拟成功（跳过云端，真机才真发）'); } catch (eDevLog) {}
+              cloudToast('进度已保存', 2.6);
+              finish(true, 'ok-devtools', fields);
+            }, 150);
+            return;
+          }
+          armWatchdog();
+          safeCloudCall({
+            name: 'account',
+            data: { action: 'save_progress', data: payload },
+            success: function (res) {
+              var ok = !!(res && res.result && res.result.ok === true);
+              if (!ok && saveAttempts < 3) { saveRetry(); return; }
+              cloudToast(ok ? '进度已保存' : '没存好，请稍后再试', 2.6);
+              if (!ok) queuePendingSave();
+              finish(ok, ok ? 'ok' : 'bad-result', fields);
+            },
+            fail: function (err) {
+              if (saveAttempts < 3) { saveRetry(); return; }
+              cloudToast('没存好，请稍后再试', 2.6);
+              queuePendingSave();
+              finish(false, 'call-fail', fields);
+            }
+          });
+        } catch (eCall) {
+          if (saveAttempts < 3) { saveRetry(); return; }
+          cloudToast('没存好，请稍后再试', 2.6);
+          queuePendingSave();
+          finish(false, 'throw', fields);
+        }
+      }
+      saveAttempt();
     }
     // 暂停主动回首页：与结算回首页区分开，不弹插屏，避免盖住存档结果提示。
     function returnToMenuFromPause() {
@@ -10845,17 +13771,13 @@ module.exports = {
     }
     function startLeaderboardAutoScroll() {
       var view = computeGlobalLeaderboardView();
-      var myRank = view ? Math.max(1, Math.round(Number(view.myRank) || 1)) : 1;
-      leaderboardNotOnList = myRank > LEADERBOARD_LIMIT;
-      var maxScroll = leaderboardMaxScroll();
-      var toY;
-      if (!leaderboardNotOnList) {
-        toY = (myRank - 1) * LEADERBOARD_ROW_HEIGHT - (LEADERBOARD_VIEW_HEIGHT - LEADERBOARD_ROW_HEIGHT) * 0.5;
-        toY = clamp(toY, 0, maxScroll);
-      } else {
-        toY = maxScroll; // 未上榜：滚到最后一页显示提示文字
-      }
-      leaderboardAutoScroll = { timer: 0, holdSec: 1.0, durSec: 3.0, fromY: 0, toY: toY };
+      // [v242] myRank=0 表示本机根本没有上榜成绩（清零后不再强制插自己那一行）
+      var myRank = view ? Math.max(0, Math.round(Number(view.myRank) || 0)) : 0;
+      leaderboardNotOnList = !(myRank > 0) || myRank > LEADERBOARD_LIMIT;
+      // [v292 用户] 取消开榜自动巡览（原：第1名停 1 秒 → 3 秒滚到本人名次/末页）：
+      //   本机未上榜时会滚到最后一页，云端条目少时（如 17 条）末页=9~17 名，1~8 名全程看不到。
+      //   现改为开榜直接显示第 1 名起的榜单；本人名次靠高亮行自见，未上榜提示行仍在末尾。
+      cancelLeaderboardAutoScroll();
       leaderboardScrollY = 0;
     }
     function updateLeaderboardAutoScroll(dt) {
@@ -10942,21 +13864,63 @@ module.exports = {
       leaderboardAutoReturnToMenu = !!autoReturn;
       leaderboardDrag.active = false;
       leaderboardScrollY = 0;
-      // 先基于本地 / 云端已有数据计算一次视图，再用云端最新结果覆盖（云端优先级最高）。
-      computeGlobalLeaderboardView();
-      if (normalized === 'total') startLeaderboardAutoScroll(); // 第1名停留1秒 → 3秒滚到本人名次/最后一页
-      else { cancelLeaderboardAutoScroll(); leaderboardNotOnList = false; leaderboardScrollY = 0; }
-      refreshLeaderboardFromCloud(function() { computeGlobalLeaderboardView(); clampLeaderboardScroll(); });
-      if (hasOpenDataLeaderboard()) {
-        try { openDataLeaderboard.show('total', buildOpenDataLocalRows(), buildSelfInfo()); } catch (ignoreShow) {}
+      // [v198] 5 分钟缓存：云端刚查过、且本地分数没变（cloudLbFetchedAt 未被 submit 清零）时，
+      //   直接用现有榜单秒开——不发请求、不出「查询中」，避免每次开榜都耗流量且慢。
+      if (cloudLbFetchedAt > 0 && nowMs() - cloudLbFetchedAt < CLOUD_LB_TTL_MS) {
+        leaderboardLoading = false;
+        leaderboardLoadToken++; // 作废可能残留的在途查询
+        if (leaderboardLoadTimeout) { clearTimeout(leaderboardLoadTimeout); leaderboardLoadTimeout = null; }
+        computeGlobalLeaderboardView();
+        if (normalized === 'total') startLeaderboardAutoScroll(); // [v292] 现为：算未上榜态 + 重置到顶部（自动巡览已取消）
+        else { cancelLeaderboardAutoScroll(); leaderboardNotOnList = false; leaderboardScrollY = 0; }
+        try { draw(); } catch (eLbCachedDraw) {}
+        if (hasOpenDataLeaderboard()) {
+          setTimeout(function () {
+            try { openDataLeaderboard.show('total', buildOpenDataLocalRows(), buildSelfInfo()); } catch (ignoreShow) {}
+          }, 0);
+        }
+        return;
       }
+      // [v197] 关键：点击当帧只做「显示反馈」，绝不发云端请求。
+      //   立刻置查询中状态并强制渲染一帧，玩家点下马上看到会动的「排行榜查询中…」；
+      //   云端 list / 开放数据域通信全部延到下一拍，避免和 UI 反馈挤在同一帧造成假死。
+      leaderboardLoading = true;
+      var loadToken = ++leaderboardLoadToken;
+      try { draw(); } catch (eLbImmediateDraw) {}
+      setTimeout(function () {
+        if (loadToken !== leaderboardLoadToken || !leaderboardOpen) return;
+        // 先基于本地 / 云端已有数据算一次视图，再用云端最新结果覆盖（云端优先级最高）。
+        computeGlobalLeaderboardView();
+        if (normalized === 'total') startLeaderboardAutoScroll(); // [v292] 同上：重置到顶部，不再自动巡览
+        else { cancelLeaderboardAutoScroll(); leaderboardNotOnList = false; leaderboardScrollY = 0; }
+        function finishLoad() {
+          if (loadToken !== leaderboardLoadToken) return;
+          if (leaderboardLoadTimeout) { clearTimeout(leaderboardLoadTimeout); leaderboardLoadTimeout = null; }
+          leaderboardLoading = false;
+          computeGlobalLeaderboardView();
+          clampLeaderboardScroll();
+        }
+        // 云端最迟 8s 也要放行：断网/慢网不能让玩家一直盯着转圈。
+        leaderboardLoadTimeout = setTimeout(function () {
+          if (loadToken !== leaderboardLoadToken) return;
+          if (!leaderboardLoading) return;
+          leaderboardLoadTimeout = null;
+          leaderboardLoading = false;
+          computeGlobalLeaderboardView();
+          clampLeaderboardScroll();
+        }, 8000);
+        refreshLeaderboardFromCloud(finishLoad);
+        if (hasOpenDataLeaderboard()) {
+          try { openDataLeaderboard.show('total', buildOpenDataLocalRows(), buildSelfInfo()); } catch (ignoreShow) {}
+        }
+      }, 0);
     }
     function switchLeaderboardTab(tab) {
       var normalized = (tab === 'personal' || tab === 'city') ? 'personal' : 'total';
       if (leaderboardTab === normalized) return;
       leaderboardTab = normalized;
       leaderboardDrag.active = false;
-      if (normalized === 'total') startLeaderboardAutoScroll(); // 切回总榜单重新巡览
+      if (normalized === 'total') startLeaderboardAutoScroll(); // [v292] 切回总榜单重置到顶部
       else { cancelLeaderboardAutoScroll(); leaderboardNotOnList = false; leaderboardScrollY = 0; }
       if (hasOpenDataLeaderboard()) {
         try { openDataLeaderboard.show(normalized, buildOpenDataLocalRows(), buildSelfInfo()); } catch (ignoreSwitchTab) {}
@@ -10968,7 +13932,14 @@ module.exports = {
       var rows = Array.isArray(currentRows) ? currentRows.slice() : [];
       var threshold = 50; // 总玩家数低于这个值就补
       var target = 1000; // 目标占位数
-      if (rows.length >= threshold || cloudLeaderboardReady) return rows; // 已启用云端聚合：不再注入假数据
+      // [v190] 修复空榜：旧判据 `rows.length >= threshold || cloudLeaderboardReady` 有致命漏洞——
+      //   cloudLeaderboardReady 只表示 wx.cloud.init 成功，并不代表真的从云端拉到数据。
+      //   一旦初始化成功但 leaderboard/list 拉取失败、且本地缓存被清（换设备/清存储/首次进入），
+      //   rows 为空却被判为"云端已聚合"而跳过种子 → 首页奖杯榜 + 暂停榜同时全空（两处共用本视图）。
+      //   新判据：只要已有真实数据（本地缓存或云端回包）就不补；完全没数据才用种子兜底，绝不空榜。
+      //   cloudLeaderboardConnected = 云端 list 成功回过一次包，是"真的连通"的可靠标志。
+      //   有真实对手（>=2 行，含本地缓存）或云端确实回过包时信任真实数据；只有自己孤零一行才算"空"。
+      if (rows.length >= 2 || cloudLeaderboardConnected) return rows;
       // 把 playerId+分数 哈希成数字种子（直接 Number(字符串) 会得到 NaN，导致虚拟玩家分数全为 NaN）
       var seedStr = (playerProfile.playerId || 'seed') + ':' + (myBestScoreForLeaderboard() || 0);
       var seed = 0;
@@ -11021,7 +13992,7 @@ module.exports = {
       // 1. 已有数据：本地 leaderboard（loadLeaderboard 或云端刷新后）+ 强制插入玩家本人条目（若缺）
       var rows = [];
       try {
-        for (var i = 0; i < leaderboard.length && rows.length < 200; i++) {
+        for (var i = 0; i < leaderboard.length && rows.length < 100; i++) {
           var it = leaderboard[i];
           if (!it) continue;
           rows.push({
@@ -11044,9 +14015,12 @@ module.exports = {
       for (var j = 0; j < rows.length; j++) {
         if (rows[j].playerId && rows[j].playerId === myId) { rows[j].score = Math.max(rows[j].score, myScore); rows[j].isCurrent = true; foundSelf = true; break; }
       }
-      if (!foundSelf) {
-        rows.push({ id: '', playerId: myId, nickName: myName, avatarUrl: myAvatar, score: myScore, city: '', isCurrent: true });
-      }
+      // [v242]→[v278 用户定案 2026-12-13]：本地分一律不再自造排名行。总榜只显示云端真实上榜数据
+      //   （leaderboard_players / 本地缓存的云端拉取结果）：云端榜里没有自己＝没上榜，
+      //   个人页走「本机还没有上榜成绩」未上榜态。本地 totalScore（测试/离线攒的分）不再进榜，
+      //   杜绝「本地测试分排第 1」的假名次（用户测试号「坚挺中年」即此问题）。
+      //   榜上已有自己记录时仍合并刷新（score 取 max，见上方循环），正常玩家行为不变。
+      //   myScore 仍用于个人页总分显示与视图缓存 key。
       // 3. testMode/云端未启用：注入虚拟玩家到 ~1000
       rows = ensureGlobalLeaderboardSeed(rows);
       // 4. 排序（按 score 倒序，平局按 playerId 字典序稳定）
@@ -11054,24 +14028,25 @@ module.exports = {
         if (b.score !== a.score) return b.score - a.score;
         return String(a.playerId || '').localeCompare(String(b.playerId || ''));
       });
-      // 5. 找玩家本人名次
-      var myRank = 1;
+      // 5. 找玩家本人名次（0 = 本机没有上榜成绩）
+      var myRank = 0;
       for (var k = 0; k < rows.length; k++) {
         if (rows[k].isCurrent || (rows[k].playerId && rows[k].playerId === myId)) { myRank = k + 1; break; }
       }
       var totalPlayers = Math.max(1, rows.length);
       // 击败百分比：你击败了 (排名外的人数 / 总人数)；分数相同时仍按名次算
-      var beatPercent = Math.round(Math.max(0, Math.min(100, (1 - (myRank - 1) / totalPlayers) * 100)));
+      var beatPercent = myRank > 0 ? Math.round(Math.max(0, Math.min(100, (1 - (myRank - 1) / totalPlayers) * 100))) : 0;
       var top10 = rows.slice(0, 10).map(function(e) { return { id: e.id, playerId: e.playerId, nickName: e.nickName, avatarUrl: e.avatarUrl, score: e.score, isCurrent: e.isCurrent }; });
-      // 总榜单支持下滑查看前 200 名（需求10/118：前200名滚动）
-      var top200 = rows.slice(0, 200).map(function(e) { return { id: e.id, playerId: e.playerId, nickName: e.nickName, avatarUrl: e.avatarUrl, score: e.score, isCurrent: e.isCurrent }; });
+      // [v250] 总榜单支持下滑查看前 100 名（原前200）
+      var top100 = rows.slice(0, 100).map(function(e) { return { id: e.id, playerId: e.playerId, nickName: e.nickName, avatarUrl: e.avatarUrl, score: e.score, isCurrent: e.isCurrent }; });
       globalLeaderboardView = {
         top10: top10,
-        top200: top200,
+        top100: top100,
         myRank: myRank,
         myScore: myScore,
         totalPlayers: totalPlayers,
-        beatPercent: beatPercent
+        beatPercent: beatPercent,
+        hasSelf: myRank > 0
       };
       globalLeaderboardViewCache = globalLeaderboardView;
       globalLeaderboardViewCacheKey = cacheKey;
@@ -11082,6 +14057,10 @@ module.exports = {
       leaderboardOpen = false;
       leaderboardDrag.active = false;
       cancelLeaderboardAutoScroll();
+      // [v197] 关闭即作废在途查询：旧回调不得再改状态或触发自动滚动。
+      leaderboardLoading = false;
+      leaderboardLoadToken++;
+      if (leaderboardLoadTimeout) { clearTimeout(leaderboardLoadTimeout); leaderboardLoadTimeout = null; }
       if (leaderboardAutoReturnToMenu) returnToMenuAfterGameOver();
       leaderboardAutoReturnToMenu = false;
     }
@@ -11117,7 +14096,7 @@ module.exports = {
 
     function applyStageFoodTheme(targetLevel) {
       if (!targetLevel || targetLevel.isTutorial) return;
-      var pool = STAGE_FOOD_POOLS[targetLevel.name];
+      var pool = STAGE_FOOD_POOLS[targetLevel.cityId] || STAGE_FOOD_POOLS[targetLevel.name];
       if (!pool || !pool.length) return;
       var foods = targetLevel.foods || [];
       var bag = [];
@@ -11138,6 +14117,53 @@ module.exports = {
         food.points = NORMAL_FOOD_POINTS;
         food.localThemeFood = true;
       }
+    }
+
+    // [v205] 森林/农村关地图「确保有苹果 + 西瓜」：
+    //   原 applyStageFoodTheme 的 L1/L2 池里只有通用 'fruit' 占位，随机解析成苹果/橙子/西瓜/葡萄之一
+    //   （每次独立随机），导致苹果/西瓜只是「可能刷出」而非保证——某些局一个都没有。
+    //   这里在主题覆盖之后兜底：森林(L1,forest)/农村(L2,rural)若缺苹果或西瓜，
+    //   就在随机位置挑一个普通食物槽（跳过技能/彩蛋/金番薯）替换成缺失的水果，位置随机、不破坏关卡布局。
+    //   两关 level_pack 均无 roundLayouts，第2轮 clone 也会继承本函数结果；仍在 startRun/编辑器返回两处都调用。
+    function ensureForestRuralFruits(targetLevel) {
+      if (!targetLevel || targetLevel.isTutorial) return;
+      var name = targetLevel.name;
+      var cityId = targetLevel.cityId || '';
+      if (name !== 'L1' && name !== 'L2' && cityId !== 'forest' && cityId !== 'rural') return;
+      var foods = targetLevel.foods || [];
+      function countKind(kind) {
+        var n = 0;
+        for (var a = 0; a < foods.length; a++) if (foods[a] && foods[a].kind === kind) n++;
+        return n;
+      }
+      var hadApple = countKind('fruit_apple') > 0, hadMelon = countKind('fruit_watermelon') > 0;
+      // 可替换槽：非技能、非彩蛋、非金番薯，且当前不是苹果/西瓜本身。
+      var candidates = [];
+      for (var j = 0; j < foods.length; j++) {
+        var f = foods[j];
+        if (!f || f.skillItem || f.eggItem || f.kind === 'golden_sweet_potato'
+          || f.kind === 'xionghuangjiu' || f.kind === 'fruit_apple' || f.kind === 'fruit_watermelon') continue;
+        candidates.push(f);
+      }
+      candidates = shuffledCopy(candidates);  // 位置随机
+      var ci = 0;
+      if (!hadApple && ci < candidates.length) {
+        var fa = candidates[ci++];
+        fa.kind = 'fruit_apple'; fa.points = NORMAL_FOOD_POINTS; fa.localThemeFood = true;
+      }
+      if (!hadMelon && ci < candidates.length) {
+        var fw = candidates[ci++];
+        fw.kind = 'fruit_watermelon'; fw.points = NORMAL_FOOD_POINTS; fw.localThemeFood = true;
+      }
+      try {
+        if (typeof GameGlobal !== 'undefined') {
+          GameGlobal.__forestRuralFruitDiag = {
+            name: name, cityId: cityId,
+            apple: countKind('fruit_apple'), melon: countKind('fruit_watermelon'),
+            addedApple: !hadApple, addedMelon: !hadMelon, foodCount: foods.length
+          };
+        }
+      } catch (eFruitDiag) {}
     }
 
     // —— 雄黄酒彩蛋投放（2026-10-10 重写）——
@@ -11317,17 +14343,24 @@ module.exports = {
       }
     }
 
+    // [v211 · 2026-12-12] 出现机制改造：
+    //   ① 概率：GOLDEN_POTATO_SPAWN_RATE=0.25，即约 1/4 局出现，其余局这颗番薯不投放。
+    //   ② 位置：x 沿地图全长随机（不再贴锚点）；y 以「中间与中高」为主。
+    //      关卡高 960、y 越小越高；中间≈480、中高≈340；yFrac=min(3次随机)*0.43+0.30，范围 0.30~0.73、重心≈0.41H≈392，
+    //      用三次随机取最小的分布 → 更集中在中高/中间（约 288~528），减少贴底（与函数内实现一致）。
+    //   ③ 避障护栏不变：墙/弹床/终点/起点附近不放，36 次尝试仍找不到就放弃本局（宁可不出，不塞进墙里）。
     function addGoldenSweetPotatoes(targetLevel) {
       if (!targetLevel || targetLevel.isTutorial) return;
       targetLevel.foods = targetLevel.foods || [];
       targetLevel.foods = targetLevel.foods.filter(function(food) {
         return !food || (food.id !== 'golden_sweet_potato_route' && food.id !== 'golden_sweet_potato_sky');
       });
-      var anchors = (targetLevel.anchors || []).filter(function(a) {
-        return a && a.x > targetLevel.width * 0.20 && a.x < targetLevel.width * 0.82;
-      });
-      var routeX = targetLevel.width * 0.5;
-      var routeY = targetLevel.height * 0.46;
+      // ① 概率门：约 75% 的局不出现这颗可吃番薯。
+      if (Math.random() >= GOLDEN_POTATO_SPAWN_RATE) return;
+      var H = Number(targetLevel.height) || 960;
+      var W = Number(targetLevel.width) || 3200;
+      var routeX = W * 0.5;
+      var routeY = H * 0.42;
       function routeSpotIsClear(x, y) {
         var walls = targetLevel.walls || [], bumpers = targetLevel.bumpers || [];
         for (var wi = 0; wi < walls.length; wi++) {
@@ -11341,17 +14374,19 @@ module.exports = {
         }
         return x < targetLevel.finish.x - 120 && dist(x, y, targetLevel.start.x, targetLevel.start.y) > 190;
       }
+      var placed = false;
       for (var routeAttempt = 0; routeAttempt < 36; routeAttempt++) {
-        var routeAnchor = anchors.length ? anchors[Math.floor(Math.random() * anchors.length)] : null;
-        var candidateX = routeAnchor
-          ? clamp(routeAnchor.x + (Math.random() - 0.5) * 170, 260, targetLevel.width - 260)
-          : targetLevel.width * (0.30 + Math.random() * 0.44);
-        var candidateY = routeAnchor
-          ? clamp(routeAnchor.y + 70 + Math.random() * 130, 150, targetLevel.height - 150)
-          : clamp(240 + Math.random() * targetLevel.height * 0.42, 150, targetLevel.height - 150);
+        // ② x 沿全长随机：地图 12% ~ 88% 之间，避开起点/终点安全带。
+        var candidateX = W * (0.12 + Math.random() * 0.76);
+        // y 偏向中段：三次均匀随机取最小 → 密度高度集中在中高到中间（约 H*0.30~0.45），
+        //   尾部收敛、几乎不贴底；整体不贴顶不贴底。
+        var yA = Math.random(), yB = Math.random(), yC = Math.random();
+        var yFrac = Math.min(yA, yB, yC) * 0.43 + 0.30;  // 0.30~0.73，重心≈0.41（中高/中间，整段落在本带内）
+        var candidateY = clamp(H * yFrac, 150, H - 150);
         routeX = candidateX; routeY = candidateY;
-        if (routeSpotIsClear(routeX, routeY)) break;
+        if (routeSpotIsClear(routeX, routeY)) { placed = true; break; }
       }
+      if (!placed) return;  // 避障 36 次都没合适位 → 本局不出（不强行塞进障碍里）
       targetLevel.foods.push({
         id: 'golden_sweet_potato_route', kind: 'golden_sweet_potato', points: GOLDEN_SWEET_POTATO_POINTS,
         x: Math.round(routeX), y: Math.round(routeY), skillItem: true, goldenRoute: true,
@@ -11366,6 +14401,8 @@ module.exports = {
       if (resetSession) goldenSkillState.points = (isTutorialStage() || !giftCloudEnabled()) ? 1 : 0;
       // [v5.9.22] 出框奖励计数按「整局」算：新开一局清零，关间推进（startRun(false)）不清，防止刷卡。
       if (resetSession) goldenSkillState.topEdgeGrants = 0;
+      // [v225] 局内番薯入账额度（拾取 + 出框合计每局 1 颗）同样按整局清零。
+      if (resetSession) goldenSkillState.runPotatoGrants = 0;
       goldenSkillState.stageAdUsed = false;
       goldenSkillState.menuActive = false;
       goldenSkillState.trigger = '';
@@ -11662,6 +14699,21 @@ module.exports = {
       //   round>1 时该函数会用 getStoredRoundLayout 的存档布局整体替换关卡（含 foods），
       //   先投的雄黄酒会被旧布局冲掉（实机复现：eggEnabled=true 但 foodKinds 无酒）。
       runtimeLevel = applyRoundStageRules(runtimeLevel) || runtimeLevel;
+      // [v322] 每次进关打一行「本轮地图」摘要：轮次 / 长度 / 分段编排。
+      //   上次的误判就是因为预览开关（DEV_ROUND_PREVIEW=2）把真实第3轮盖成了第2轮布局
+      //   （×1.5、绿线后是正向半段、没有镜像段），玩家以为「镜像写错了」。
+      //   现在只要预览与真实轮次不一致，日志里直接标【预览覆盖】，一眼能看出来。
+      if (isDevtools) {
+        try {
+          var previewRoundNo = devRoundPreviewNumber();
+          var layoutRoundNo = effectiveLayoutRoundNumber();
+          var layoutPattern = roundMirrorPatternLabelFor(layoutRoundNo);
+          console.log('[地图] 第' + layoutRoundNo + '轮 · 长度 ×' + roundLengthMultiplierFor(layoutRoundNo).toFixed(1) +
+            ' · 编排 ' + (layoutPattern || '正（无镜像段）') +
+            (previewRoundNo > 0 ? '  ←【预览覆盖】真实轮次是第' + currentRoundNumber() + '轮，把 DEV_ROUND_PREVIEW 改回 0 即恢复' : ''));
+        } catch (eMapLog) {}
+      }
+      ensureForestRuralFruits(runtimeLevel);  // [v205] 森林/农村关确保有苹果+西瓜（放在轮次替换之后，防被冲掉）
       ensureSnakeMaidEggFood(runtimeLevel);   // 蛇娘皮肤 → 全关卡随机位雄黄酒（2026-10-10）
       addGoldenSweetPotatoes(runtimeLevel);
       ensureFoodAssetsForLevel(runtimeLevel);
@@ -11713,6 +14765,8 @@ module.exports = {
       console.log('[排行榜] submitRunToLeaderboard 被调用，playerProfile.city=' + (playerProfile.city || '(空)') + ' scoreValid=' + runStats.scoreValid + ' score=' + runStats.score);
       if (runStats.submitted) return runStats.rank || 0;
       runStats.submitted = true;
+      // [v198] 本局有分数要提交 = 云端榜单即将变化，作废旧缓存，下次开榜必须重查。
+      cloudLbFetchedAt = 0;
       if (!runStats.scoreValid) {
         // 玩家放弃广告复活：本局分数不计入累计分、最佳分和排行榜
         progress.totalScore = Math.max(0, (Number(progress.totalScore) || 0) - Math.max(0, Math.round(Number(runStats.score) || 0)));
@@ -11971,6 +15025,7 @@ module.exports = {
       runtimeLevel = clone(level);
       addRandomVeniceAnchors(runtimeLevel);
       applyStageFoodTheme(runtimeLevel);
+      ensureForestRuralFruits(runtimeLevel);  // [v205] 编辑器返回也确保森林/农村关有苹果+西瓜
       addGoldenSweetPotatoes(runtimeLevel);
       rebuildRuntimeSpatialIndex();
       runtimeLevel.foods.forEach(function(f) { f.collected = !!collectedById[f.id]; });
@@ -12575,9 +15630,7 @@ module.exports = {
         centerCameraOnPlayer(999, true);
         setScene('soul_departure');
         playSoulAscend8BitSound();
-        // 每日任务「完成 1 局」：最终阵亡（灵魂离体、无复活）才算打完一局 → +1（每天限 1 次）。
-        // [v5.9.29] deferred：阵亡瞬间不发请求，等排行榜/计分板出来后再静默发。
-        try { creditDailyTask('play_run', { deferred: true }); } catch (ignorePlayTask) {}
+        // [v225] 每日任务「完成 1 局」已下线（用户 2026-12-12 定案：不再发番薯），此处不再上报。
         for (var si = 0; si < 24; si++) spawnParticle(soulX, landingY - 12, 0, false, si % 3 === 0 ? '#ffe89a' : '#d9fbff');
       } else {
         setScene('death');
@@ -12621,8 +15674,16 @@ module.exports = {
       saveLeaderboard();
     }
 
+    // [v235] 过关庆祝音效延后一帧再播：createInnerAudioContext + src + play 都是原生同步调用，
+    //   和「切场景 + 44 颗彩带」挤在同一拍，就会把过关那一瞬间的转场卡住。
+    function playClearCelebrationDelayed() {
+      setTimeout(function () {
+        try { playApplauseSound(); sayVoice('过关啦'); } catch (eClearSfx) {}
+      }, 60);
+    }
     function finishRun() {
       if (scene !== 'playing') return;
+      var __finishRunT0 = nowMs();   // [v235] 过关整段同步耗时诊断
       if (runtimeLevel && runtimeLevel.isTutorial && !tutorialStageReadyForFinish()) {
         showTutorialFinishBlockedPrompt();
         return;
@@ -12641,6 +15702,7 @@ module.exports = {
         runStats.stages += 1;
         finishState.tutorialPoints = tutorialTasksForLevel(runtimeLevel);
         finishState.tallyComplete = false;
+        tallySaveReset();                       // [v225] 新一次计分板：保存按钮回到「保存进度」
         finishState.tallyTimer = 0;
         setScene('finish_slowmo');
         finishState.timer = 0; finishState.zoom = 1;
@@ -12648,7 +15710,8 @@ module.exports = {
         player.vx = Math.max(player.vx, 260); player.vy *= 0.2; player.spin = 0;
         for (var ti = 0; ti < 44; ti++) spawnParticle(player.x, player.y - 10, 0, true, ['#ff6688', '#ffd85f', '#85f3c0', '#8bd8ff'][ti % 4]);
         triggerHaptic('medium'); setTimeout(function () { triggerHaptic('medium', true); }, 100); setTimeout(function () { triggerHaptic('medium', true); }, 200); setTimeout(function () { triggerHaptic('medium', true); }, 300); setTimeout(function () { triggerHaptic('medium', true); }, 400);
-        playApplauseSound(); sayVoice('过关啦');
+        playClearCelebrationDelayed();
+        try { var tutCost = nowMs() - __finishRunT0; if (tutCost > 60) console.log('[过关] 整段 ' + tutCost + 'ms'); } catch (eTutCost) {}
         return;
       }
 
@@ -12677,19 +15740,22 @@ module.exports = {
 
       var deferredScore = runStats.stageFlightScore + runStats.stageTongueScore +
         runStats.stageHeightScore + runStats.stageLevelScore + runStats.stageTimeScore;
-      awardScore(deferredScore, '', undefined, undefined, true);
-      syncStageLeaderboardScore();
-      runStats.stages += 1;
-      markFirstSequenceStageCleared(stageIndex);
-      // 每日任务：通关 1 个正式关卡 → +1 黄金番薯（每天限 1 次）。
-      // [v5.9.29] deferred：过关瞬间不发云调用，只本地占位 + 入静默队列（计分板出完分后才发）。
-      try { creditDailyTask('clear_level', { deferred: true }); } catch (ignoreClearTask) {}
-      // 每日任务「完成 1 局」：通关打完一局也计（阵亡路径在 soul_departure 分支）→ +1（每天限 1 次）。
-      try { creditDailyTask('play_run', { deferred: true }); } catch (ignorePlayTask2) {}
-      if (isFinalFormalStage(stageIndex)) {
-        progress.pendingRoundTarget = Math.max(currentRoundNumber() + 1, Math.round(Number(progress.pendingRoundTarget) || 0));
-        saveProgress();
-      }
+      // [v235] 这一段原本会连着做 3~4 次同步落盘（解锁刷新 → 榜单同步 → 最终关存档），
+      //   合并窗口内它们只更新内存状态，等 160ms 后统一写一次盘。
+      var clearCostStart = nowMs();
+      withMergedPersist(function () {
+        awardScore(deferredScore, '', undefined, undefined, true);
+        syncStageLeaderboardScore();
+        runStats.stages += 1;
+        markFirstSequenceStageCleared(stageIndex);
+        // [v225] 每日任务「通关 1 个关卡」「完成 1 局」均已下线（用户 2026-12-12 定案），不再上报。
+        if (isFinalFormalStage(stageIndex)) {
+          progress.pendingRoundTarget = Math.max(currentRoundNumber() + 1, Math.round(Number(progress.pendingRoundTarget) || 0));
+          saveProgress();
+        }
+      });
+      // [v235] 诊断：过关这一拍还剩多少同步耗时，>60ms 才打一行，便于下次直接定位。
+      try { var clearCostMs = nowMs() - clearCostStart; if (clearCostMs > 60) console.log('[过关] 收尾 ' + clearCostMs + 'ms'); } catch (eClearCost) {}
 
       finishState.heightScore = rawHeightScore;
       finishState.heightBand = clamp(Math.ceil(rawHeightScore / 20) - 1, 0, 4);
@@ -12714,6 +15780,7 @@ module.exports = {
       ];
       finishState.tallyValues = [0,0,0,0,0,0,0,0,0];
       finishState.tallyComplete = false;
+      tallySaveReset();                          // [v225] 新一次计分板：保存按钮回到「保存进度」
 
       runStats.combo = 0; runStats.multiplier = 1; runStats.comboTimer = 0;
       setScene('finish_slowmo');
@@ -12721,7 +15788,8 @@ module.exports = {
       player.vx = Math.max(player.vx, 260); player.vy *= 0.2; player.spin = 0;
       for (var i = 0; i < 44; i++) spawnParticle(player.x, player.y-10, 0, true, ['#ff6688','#ffd85f','#85f3c0','#8bd8ff'][i%4]);
       triggerHaptic('medium'); setTimeout(function() { triggerHaptic('medium', true); }, 100); setTimeout(function() { triggerHaptic('medium', true); }, 200); setTimeout(function() { triggerHaptic('medium', true); }, 300); setTimeout(function() { triggerHaptic('medium', true); }, 400);
-      playApplauseSound(); sayVoice('过关啦');
+      playClearCelebrationDelayed();
+      try { var formalCost = nowMs() - __finishRunT0; if (formalCost > 60) console.log('[过关] 整段 ' + formalCost + 'ms'); } catch (eFormalCost) {}
     }
 
     function primeTongue() {
@@ -12897,12 +15965,29 @@ module.exports = {
       if (isPotatoPhaseActive()) return;
       var nX = clamp(player.x, wall.x, wall.x+wall.w), nY = clamp(player.y, wall.y, wall.y+wall.h);
       var dx = player.x-nX, dy = player.y-nY, d = Math.hypot(dx,dy);
-      if (d >= player.r || d === 0) return;
-      var nx=dx/d, ny=dy/d;
+      var nx, ny;
+      if (d === 0) {
+        // [v313] 圆心整个陷进墙矩形内部（高速/斜向隧穿；薄弹簧宽 30px < 玩家半径 29.9 尤其容易）。
+        //   原实现在这里直接 return —— 玩家会永久卡死在墙里：既不反弹也不被推出，
+        //   速度被摩擦吃干净 → 画面完全静止，而且本作没有跳跃键，玩家没有任何手段自救。
+        //   现场：台北关树桩阶梯/弹簧上一跳之后卡住不动。
+        //   改成沿最近的一条边把圆心推到墙外，再照常走下面的反弹/弹簧逻辑。
+        var edgeL = player.x - wall.x, edgeR = wall.x + wall.w - player.x;
+        var edgeT = player.y - wall.y, edgeB = wall.y + wall.h - player.y;
+        var edgeMin = Math.min(edgeL, edgeR, edgeT, edgeB);
+        if (edgeMin === edgeL) { nx = -1; ny = 0; player.x = wall.x - player.r - 0.01; }
+        else if (edgeMin === edgeR) { nx = 1; ny = 0; player.x = wall.x + wall.w + player.r + 0.01; }
+        else if (edgeMin === edgeT) { nx = 0; ny = -1; player.y = wall.y - player.r - 0.01; }
+        else { nx = 0; ny = 1; player.y = wall.y + wall.h + player.r + 0.01; }
+      } else {
+        if (d >= player.r) return;
+        nx = dx/d; ny = dy/d;
+        player.x = nX+nx*player.r; player.y = nY+ny*player.r;
+      }
       var landedOnTop = ny < -0.55 && player.vy >= 0;
       var fixedWallBounceApplied = false;
       var appliedWallBounceSpeed = 0;
-      player.x = nX+nx*player.r; player.y = nY+ny*player.r;
+      // [v313] 推出位置已在上面两个分支里各自定好，这里不再重复赋值（否则会用墙内旧 nX/nY 把玩家又塞回去）。
       var dot = player.vx*nx + player.vy*ny;
       if (wall.spring) {
         wall.springAnim = wall.powerSpring ? 1.25 : 1;
@@ -12984,8 +16069,12 @@ module.exports = {
     function collideBumper(bumper) {
       if (isPotatoPhaseActive()) return;
       var d = dist(player.x,player.y,bumper.x,bumper.y), min = player.r+bumper.r;
-      if (d >= min || d === 0) return;
-      var nx=(player.x-bumper.x)/d, ny=(player.y-bumper.y)/d;
+      if (d >= min) return;
+      var nx, ny;
+      if (d === 0) {
+        // [v313] 圆心与 bumper 圆心完全重合：原实现 return 会卡死，给一个朝上的默认法线。
+        nx = 0; ny = -1;
+      } else { nx=(player.x-bumper.x)/d; ny=(player.y-bumper.y)/d; }
       player.x = bumper.x+nx*min; player.y = bumper.y+ny*min;
       var sp = Math.max(340, Math.hypot(player.vx,player.vy));
       var tutorialPropResult = noteTutorialPropInteraction(bumper.tutorialPropType || (bumper.hazard ? 'hazard' : 'bumper'), bumper);
@@ -13014,6 +16103,24 @@ module.exports = {
       triggerHaptic('medium');
       for (var j=0;j<10;j++) spawnParticle(bumper.x,bumper.y,0,false,'#ffe28b');
     }
+
+    // —————— [v313] 「被挡住动不了」判定 ——————
+    // 台北关树桩阶梯（w13~w16/w29）缝隙只有 35~47px，而玩家直径 59.8px：从上方掉到缝口后
+    //   两侧墙顶角交替把玩家顶回去，重力又一直往下压 → 玩家骑在缝口静止，速度被摩擦吃干净。
+    //   本作没有跳跃键，玩家没有任何手段自救，只能看着画面不动。
+    // 判定放宽到「任意一堵墙贴身」：本作不存在玩家主动静止的操作（vx 每帧恒加 7*dt，
+    //   球一直在滚），所以「位移≈0 且速度≈0」本身就已经只可能是被几何挡住了。
+    function playerPinnedByWalls() {
+      if (!runtimeLevel || !runtimeLevel.walls) return false;
+      var walls = runtimeLevel.walls, reach = player.r + 9;
+      for (var i = 0; i < walls.length; i++) {
+        var w = walls[i];
+        if (!w || w.removed) continue;
+        var nX = clamp(player.x, w.x, w.x + w.w), nY = clamp(player.y, w.y, w.y + w.h);
+        if (Math.hypot(player.x - nX, player.y - nY) <= reach) return true;
+      }
+      return false;
+    }
     function collectFood(food) {
       food.collected = true;
       if (runStats.collectedFoodKinds.indexOf(food.kind) === -1) runStats.collectedFoodKinds.push(food.kind);
@@ -13032,9 +16139,12 @@ module.exports = {
       progress.totalFood = Math.max(0, Math.round(Number(progress.totalFood) || 0)) + 1;
 
       if (isGolden) {
-        // [v5.9.22] 局内拾取的金番薯改成「真实入账」：本地库存 +1 → 云端 grant_ad 登记，
-        // 不再是只在本局有效的临时次数（规则：游戏中获得的番薯也要回传云端）。
-        earnGoldenPotato('局内拾取金番薯', true);
+        // [v225] 用户 2026-12-12 定案：局内获得的番薯「每局最多 1 颗」进库存（拾取与出框共用这一颗）。
+        //   第 2 颗起只给分数与特效、不再入账；已入账的那颗走流水 + 待补队列，云端与显示始终一致。
+        if (Math.max(0, Number(goldenSkillState.runPotatoGrants) || 0) < 1) {
+          goldenSkillState.runPotatoGrants = Math.max(0, Number(goldenSkillState.runPotatoGrants) || 0) + 1;
+          earnGoldenPotato('局内拾取金番薯', true);
+        }
         var goldenAward = awardScore(base, '黄金蕃薯', food.x, food.y - 12, true);
         runStats.stageFoodScore += goldenAward;
         runStats.foodScore += goldenAward;
@@ -13408,34 +16518,18 @@ module.exports = {
           var boostAngleFx = clamp(Number(player.fartBoostAngle) || 0, -GOLDEN_SKILL_MAX_ANGLE, GOLDEN_SKILL_MAX_ANGLE);
           var exhaustFxX = -Math.sin(boostAngleFx), exhaustFxY = Math.cos(boostAngleFx);
           if (particles.length < PARTICLE_LIMIT) {
-            if (isSnakeMaidSkinActive()) {
-              // 2026-10-08 蛇娘：脚下涌出的白色云雾 —— 慢速、膨胀、微微上浮，像踩着云。
-              var cloudTones = ['#ffffff', '#f4f9ff', '#e8f2ff', '#dcebff'];
-              var cloudTone = (Math.random() * cloudTones.length) | 0;
-              if (cloudTone >= cloudTones.length) cloudTone = cloudTones.length - 1;
-              particles.push({
-                x: player.x + exhaustFxX * (player.r * 0.42) + (Math.random() - 0.5) * 22,
-                y: player.y + exhaustFxY * (player.r * 0.55) + (Math.random() - 0.5) * 12,
-                vx: exhaustFxX * (16 + Math.random() * 26) + (Math.random() - 0.5) * 30,
-                vy: exhaustFxY * (8 + Math.random() * 18) - (10 + Math.random() * 16),
-                age: 0, life: 0.72 + Math.random() * 0.46,
-                r: 11 + Math.random() * 9, confetti: false,
-                color: cloudTones[cloudTone], rot: 0,
-                grow: 30,        // 每秒半径增量：慢慢蓬松开
-                grav: -30,       // 负值 = 缓缓上飘，不是往下掉
-                drag: 2.2,       // 强阻尼：喷出即堆积在脚下
-                soft: true       // 渲染层画柔和云边（外圈淡、内圈实）
-              });
-            } else {
-              particles.push({
-                x: player.x + exhaustFxX * (player.r * 0.72), y: player.y + exhaustFxY * (player.r * 0.72),
-                vx: exhaustFxX * (100 + Math.random() * 115) + (Math.random() - 0.5) * 42,
-                vy: exhaustFxY * (100 + Math.random() * 115) + (Math.random() - 0.5) * 42,
-                age: 0, life: 0.32 + Math.random() * 0.22,
-                r: 4 + Math.random() * 7, confetti: false,
-                color: Math.random() < 0.5 ? '#a9d66f' : '#d7c77b', rot: 0
-              });
-            }
+            // [v324] 白娘子（白蛇）皮肤的专属白色云雾已删除 —— 用户实测云雾会涌到头部上方
+            //   （发射点跟玩家姿态方向走，倒挂/贴墙时正好落在头顶），观感像「头部出现白雾」。
+            //   现在所有皮肤统一走下面的通用粒子路径；render 侧的 soft 柔雾渲染分支保留兜底，
+            //   但全工程已无 soft 发射源（验收 _verify_v324_no_snake_cloud.js 固化）。
+            particles.push({
+              x: player.x + exhaustFxX * (player.r * 0.72), y: player.y + exhaustFxY * (player.r * 0.72),
+              vx: exhaustFxX * (100 + Math.random() * 115) + (Math.random() - 0.5) * 42,
+              vy: exhaustFxY * (100 + Math.random() * 115) + (Math.random() - 0.5) * 42,
+              age: 0, life: 0.32 + Math.random() * 0.22,
+              r: 4 + Math.random() * 7, confetti: false,
+              color: Math.random() < 0.5 ? '#a9d66f' : '#d7c77b', rot: 0
+            });
           }
         }
       }
@@ -13555,6 +16649,27 @@ module.exports = {
       var frameDistance = Math.hypot(player.x - prevPlayerX, player.y - prevPlayerY);
       if (isFinite(frameDistance)) runStats.stageFlightDistance += Math.min(frameDistance, 120);
       runStats.stageFlightScore = Math.max(0, Math.floor(runStats.stageFlightDistance * 0.1 / 3));
+      // —————— [v313] 卡死自愈：被左右两堵墙夹住且完全动不了 → 给一次向上的脱困冲量 ——————
+      // 只在「位移≈0 + 速度≈0 + 左右同时贴墙」三条同时成立时累计，0.5s 后弹一次（冷却 0.9s 防抖）。
+      // 不用画面文案提示，玩家只会看到角色自己蹦出来。
+      var escapeSpeed = Math.hypot(Number(player.vx) || 0, Number(player.vy) || 0);
+      if (player.escapeCooldown > 0) player.escapeCooldown = Math.max(0, player.escapeCooldown - dt);
+      if (player.attachIndex === null && !isPotatoPhaseActive() && !isFloodRising() &&
+          frameDistance < 0.5 && escapeSpeed < 26 && playerPinnedByWalls()) {
+        player.escapeTimer = (Number(player.escapeTimer) || 0) + dt;
+      } else {
+        player.escapeTimer = 0;
+      }
+      if (player.escapeTimer >= 0.5 && player.escapeCooldown <= 0) {
+        player.escapeTimer = 0;
+        player.escapeCooldown = 0.9;
+        player.vy = -780;
+        player.vx = Math.max(0, Number(player.vx) || 0) + 220;
+        markHit(0, -1, 0.9);
+        for (var escapeP = 0; escapeP < 10; escapeP++) spawnParticle(player.x, player.y + player.r * 0.6, 0, false, '#ffe9a8');
+        playCollisionSound('bumper', 0.7);
+        triggerHaptic('light');
+      }
       if (portalState.active && !portalState.triggered && portalState.spawnTimer >= PORTAL_SPAWN_SECONDS * 0.78) {
         var portalScale = easeOutCubic(clamp(portalState.spawnTimer / PORTAL_SPAWN_SECONDS, 0, 1));
         var portalScreenX = portalState.x - cameraX;
@@ -13591,10 +16706,11 @@ module.exports = {
         var now = nowSec();
         if (!player.topEdgeSweetPotatoAt || now - player.topEdgeSweetPotatoAt >= 2.0) {
           player.topEdgeSweetPotatoAt = now;
-          // [v5.9.22] 出框奖励也改成真实入账（回传云端），但必须设每局上限：
-          // 否则玩家贴着屏幕顶部就能每 2 秒刷一次，番薯会通胀。默认每局最多 3 颗。
-          if (Math.max(0, Number(goldenSkillState.topEdgeGrants) || 0) < GOLDEN_TOPEDGE_PER_RUN_MAX && Math.random() < (1/3)) {
+          // [v225] 与局内拾取共用「每局 1 颗」额度（runPotatoGrants）；额度用完后不再飘字，避免误以为又到账。
+          //   仍然每 2 秒最多触发一次判定（1/3 概率），但不再单独计数、不再额外发番薯。
+          if (Math.random() < (1/3) && Math.max(0, Number(goldenSkillState.runPotatoGrants) || 0) < 1) {
             goldenSkillState.topEdgeGrants = Math.max(0, Number(goldenSkillState.topEdgeGrants) || 0) + 1;
+            goldenSkillState.runPotatoGrants = Math.max(0, Number(goldenSkillState.runPotatoGrants) || 0) + 1;
             earnGoldenPotato('出框奖励', true);
             floatingTexts.push({
               x: player.x, y: 24, value: 1, label: '黄金番薯', age: 0, life: 1.6,
@@ -13622,8 +16738,15 @@ module.exports = {
         if (pauseSaveHomeCloudDone && elapsedSave >= PAUSE_SAVE_HOME_MIN_SAVING_MS) {
           pauseSaveHomeFinishSave(pauseSaveHomeCloudOk);
         } else if (elapsedSave >= PAUSE_SAVE_HOME_DONE_TIMEOUT_MS) {
+          // [v305] 连内层 8s 看门狗都没回话（通道被整个吞掉）。本地那份早已同步落盘、
+          //   云端是幂等覆盖写，这里按「已保存」收尾并把快照挂进后台补发队列，
+          //   绝不把「没回包」当成「没存好」报给玩家。
           pauseSaveHomeCloudDone = true;
-          pauseSaveHomeFinishSave(pauseSaveHomeCloudOk);
+          pauseSaveHomeCloudOk = true;
+          try {
+            if (!pendingProgressSave) { pendingProgressSave = buildProgressSnapshotForCloud(); schedulePendingProgressSave(1500); }
+          } catch (eOuterPend) {}
+          pauseSaveHomeFinishSave(true);
         }
       }
       if (leaderboardOpen) updateLeaderboardAutoScroll(dt);
@@ -13657,7 +16780,10 @@ module.exports = {
         if (loadingState.progress >= 1 && animationComplete && warmupStillReady) {
           // 先绘制一帧 100% 和动作末帧，下一帧记录已加载状态并进入首页。
           if (loadingState.completeFrameShown) {
-            try { wx.setStorageSync(loadingCompleteKey, 1); } catch (ignoreLoadingCacheSave) {}
+            if (!loadingCompleteSaved) {
+              loadingCompleteSaved = true;   // [v233] 只写一次，后续帧不再同步落盘
+              try { wx.setStorageSync(loadingCompleteKey, 1); } catch (ignoreLoadingCacheSave) {}
+            }
             if (!bootReviveResumePending) setScene('menu');
           } else loadingState.completeFrameShown = true;
         }
@@ -13725,13 +16851,16 @@ module.exports = {
       }
       else if (scene === 'portal_transition') {
         portalTransitionState.timer += dt;
-        if (!portalTransitionState.whiteStarted && portalTransitionState.timer >= PORTAL_TRAVEL_SECONDS) {
+        // [v317] 时长按 state 取，不再写死全局常量 —— 换轮白幕要停留 ROUND_ADVANCE_WHITE_SECONDS 秒。
+        var portalTravelSec = Math.max(0.1, Number(portalTransitionState.travelDuration) || PORTAL_TRAVEL_SECONDS);
+        var portalWhiteSec = Math.max(0.1, Number(portalTransitionState.whiteDuration) || PORTAL_WHITE_SECONDS);
+        if (!portalTransitionState.whiteStarted && portalTransitionState.timer >= portalTravelSec) {
           portalTransitionState.whiteStarted = true;
           stopPortalTransitSound();
           playPortalArrivalSound();
           triggerHaptic('light', true);
         }
-        if (portalTransitionState.timer >= PORTAL_TRANSITION_TOTAL_SECONDS) completePortalTransition();
+        if (portalTransitionState.timer >= portalTravelSec + portalWhiteSec) completePortalTransition();
       }
       else if (scene === 'death') {
         player.animTime += dt;
@@ -14051,8 +17180,14 @@ module.exports = {
 
       if (scene === 'paused') {
         if (skinPanelOpen) {
+        // [v327] 购买确认弹窗打开时只认 是/否，吞掉面板其它点击（含关闭按钮）。
+        if (skinBuyConfirm.active) {
+          if (pointInHotspot(px, py, uiHotspots.skinBuyYes)) { executeSkinBuyAfterConfirm(); return; }
+          if (pointInHotspot(px, py, uiHotspots.skinBuyNo)) { triggerHaptic('light'); playUiClickSound(); closeSkinBuyConfirm(); return; }
+          return;
+        }
           if (skinPanelCloseHit(px, py)) { triggerHaptic('light'); playUiClickSound(); closeSkinPanel(); return; }
-          if (pointInHotspot(px, py, uiHotspots.skinWearButton)) { equipSelectedSkinFromPanel(); return; }
+          if (pointInHotspot(px, py, uiHotspots.skinWearButton)) { if (skinCelebrate.active) return; equipSelectedSkinFromPanel(); return; }
           // 侧卡/箭头：先记录点击意图，松手时若未发生拖动才翻页 —— 同一片区域既能点、也能跟手拖拽滚轮。
           if (pointInHotspot(px, py, uiHotspots.skinWheelPrev) || pointInHotspot(px, py, uiHotspots.skinWheelLeftCard)) { armSkinWheelTap('prev'); return; }
           if (pointInHotspot(px, py, uiHotspots.skinWheelNext) || pointInHotspot(px, py, uiHotspots.skinWheelRightCard)) { armSkinWheelTap('next'); return; }
@@ -14095,11 +17230,16 @@ module.exports = {
           pauseSaveHomeSaveDone = false;
           pauseSaveHomeCloudDone = false; // [v164] 云结果独立记录；按钮文案至少显示 1s「保存中...」
           pauseSaveHomeCloudOk = false;
+          pauseSaveHomeFailed = false; // [v305] 重新点＝重新保存
           // [v164] 第一拍先弹「保存中...」：用户 0ms 见到反馈，绝不会以为挂机；
           //   抓整局续玩档 + 云端上传都放到提示之后，后台慢慢跑。
           showToastMessage('保存中...', 8.0);
           // [v151] 保存当前整局（命/关卡/分数/位置），回来点 PLAY 直接续玩，不重复扣游戏机会。
-          capturePauseResumeCheckpoint();
+          // [v305] 续玩档只是附赠品：它内部要深拷贝整局状态（clone=JSON 序列化），
+          //   一旦遇到循环引用/超大对象就会抛异常，把后面的云端保存整个打断 ——
+          //   线上「没存好」正是这条：云调用根本没发出去（云端日志里一条 save_progress 都没有）。
+          //   这里彻底隔开：续玩档存不进去也绝不影响存档。
+          try { capturePauseResumeCheckpoint(); } catch (ePauseCp) { try { reportCaughtError('pause-cp', ePauseCp); } catch (ePauseCpLog) {} }
           saveProgressToCloud(function (ok) {
             // [v160] 云端回调只登记结果；「保存完成」由最小显示时间 + update 统一切换，秒回也不闪没。
             if (pauseSaveHomeArmed) {
@@ -14132,21 +17272,76 @@ module.exports = {
           if (jieqiUnlockDlg.active) {
             var uHit = jieqiUnlockHit(px, py);
             if (!uHit) return;
-            triggerHaptic('light'); playUiClickSound();
-            if (uHit === 'no' || uHit === 'ok') { jieqiUnlockReset(); return; } // 否/取消/关闭 → 退回网格
-            if (uHit === 'retry') { jieqiUnlockRetry(); return; }                // [v185] 先对账再重试，不直接扣费
-            if (uHit === 'yes') {
-              if (jieqiUnlockDlg.step === 1) jieqiUnlockDlg.step = 2;  // 是 → 二次确认
-              else if (jieqiUnlockDlg.step === 2) jieqiUnlockConfirmStep(); // 确认 → 真扣番薯
+            // [v203] 先改状态、再播反馈：震动/音效在个别机型抛错时，也绝不能让「否」失效。
+            // [v222] 「处理中…」期间这一个按钮不是「关闭」而是进度指示：点了不关弹窗、也不触发任何事务，
+            //   只补踢一下云端任务泵（自愈），等待态一定在有限时间内给结论后才变回可关闭。
+            var jobBusyBtn = (jieqiUnlockDlg.step === 3 && jieqiUnlockDlg.busy
+              && (jieqiUnlockDlg.code === 'ad_pending' || jieqiUnlockDlg.code === 'reconcile_pending'
+                || jieqiUnlockDlg.code === 'timeout' || jieqiUnlockDlg.code === 'unlocking'));
+            if (jobBusyBtn) {
+              try { jieqiJobKick(); } catch (eKickTap) {}
+              try { triggerHaptic('light'); } catch (eHapBusyTap) {}
+              return;
             }
+            if (uHit === 'no' || uHit === 'ok') { jieqiUnlockDismiss(uHit); }    // 否/取消/关闭 → 一次退干净
+            // [v207] 余额不足的「知道了」走关闭，不再对账；只有结果未知才重试对账。
+            // [v210] 余额不足时右按钮=「是·看广告」：点它播 30 秒广告 → 看完 +1 颗（可无限次）。
+            else if (uHit === 'retry') {
+              // [v225] 恢复「番薯不足 → 看广告 +1」（用户定案：分享不够实在，看广告更直接）。
+              //   播放期间 busy=true → 按钮显示「处理中…」；看完同一帧乐观入账 +1 并出「到账成功」动画。
+              if (jieqiUnlockDlg.step === 3 && jieqiUnlockDlg.code === 'insufficient') {
+                // [v326] 每日 10 次上限（本地预检，权威在服务端）：超限不拉广告，收弹窗给结论。
+                if (jieqiAdDailyRemaining() <= 0) {
+                  jieqiUnlockDismiss('ok');
+                  showToastMessage('今日广告换番薯已达上限（10/10），明天再来', 2.6);
+                  return;
+                }
+                jieqiUnlockDlg.busy = true;                                        // 防连点：广告播放期间锁住
+                try { jieqiAdPrewarm(); } catch (ePrewarm) {}                      // 只备料（幂等 ID / 通道预热），不发送
+                jieqiAdGrantPotato(function (ok) { if (!ok && jieqiUnlockDlg.active) jieqiUnlockDlg.busy = false; });
+              }
+              else if (jieqiUnlockDlg.step === 3 && jieqiUnlockDlg.code === 'ad_pending') {
+                jieqiUnlockDlg.busy = true;                                        // 广告已看完：只重试到账，绝不重播广告
+                jieqiAdGrantRetryPending();
+              }
+              else jieqiUnlockRetry();                                             // [v185] 先对账再重试，不直接扣费
+            }
+            else if (uHit === 'yes') {
+              if (jieqiUnlockDlg.step === 1) {
+                // [v219] 余额闸门：本地不够就直接给「番薯不足 + 看广告」结论，绝不进「再确认一次」
+                //   让玩家白点一次再等 5 秒（现场：7 颗却出现「将花费 10 颗」的确认页）。
+                var askBank = jieqiUnlockBank();
+                if (!devFreshMode() && askBank < JIEQI_UNLOCK_COST) {
+                  jieqiUnlockDlg.step = 3;
+                  jieqiUnlockDlg.code = 'insufficient';
+                  jieqiUnlockDlg.err = '番薯不足，还差 ' + (JIEQI_UNLOCK_COST - askBank) + ' 颗';
+                  jieqiUnlockDlg.detail = '当前 ' + askBank + ' 颗 · 解锁需要 ' + JIEQI_UNLOCK_COST + ' 颗';
+                  jieqiUnlockDlg.bank = askBank;
+                  jieqiUnlockDlg.busy = false;
+                  // 后台用只读快照校准一次真实余额（不阻塞界面），避免本地缓存偏旧误判。
+                  try {
+                    jieqiRefreshOwnedFromCloud(function () {
+                      if (jieqiUnlockDlg.active && jieqiUnlockDlg.code === 'insufficient') jieqiUnlockDlg.bank = jieqiUnlockBank();
+                    });
+                  } catch (eAskSync) {}
+                } else {
+                  jieqiUnlockDlg.step = 2;            // 是 → 二次确认
+                }
+              }
+              else if (jieqiUnlockDlg.step === 2) jieqiUnlockConfirmStep();      // 确认 → 真扣番薯
+            }
+            try { triggerHaptic('light'); playUiClickSound(); } catch (eUnlockTapFx) {}
             return;
           }
           // [v115] 美食相册：记录按下点，抬起时决定放大/缩小；拖动由 onTouchMove 处理。
           // [v169] 过渡期 pageT 0.55~0.999 节气卡仍可见时，让给节气分支（弹相片/解锁窗），别吞。
-          if (jieqiFood.active && jieqiPhase === 'viewGrid' && jieqiFood.pageT >= 0.55
-            && !jieqiGridCardVisibleHit(px, py)) {  // [v118/v169] 相册页才吃点击，节气页/过渡期可见节气卡仍走卡片判定
+          // [v263] 取消 pageT>=0.55 门槛：只要点落在已露出的相册卡上就吃点击（长卷过渡期卡片一出现即可点、飞入画面中央）；
+          //   jieqiFoodHit 命中坐标已含过渡偏移，点不到卡自然返回 -1 落到下面的节气分支。仍让位给仍可见的节气卡。
+          if (jieqiFood.active && jieqiPhase === 'viewGrid'
+            && !jieqiGridCardVisibleHit(px, py)) {  // [v118/v169/v263] 可见节气卡仍走卡片判定，其余交给相册命中
+            var _tapIdx = jieqiFoodHit(px, py);
             jieqiPhotoTapArmedAt = nowMs();
-            jieqiPhotoTapIdx = jieqiFoodHit(px, py);
+            jieqiPhotoTapIdx = _tapIdx;
             return;
           }
           // 还没全开（enter/reveal/sweep/focus/hold/gridIn）→ 任何点按都快进到 24 张全开，绝不收回。
@@ -14201,8 +17396,14 @@ module.exports = {
           return;
         }
         if (skinPanelOpen) {
+        // [v327] 购买确认弹窗打开时只认 是/否，吞掉面板其它点击（含关闭按钮）。
+        if (skinBuyConfirm.active) {
+          if (pointInHotspot(px, py, uiHotspots.skinBuyYes)) { executeSkinBuyAfterConfirm(); return; }
+          if (pointInHotspot(px, py, uiHotspots.skinBuyNo)) { triggerHaptic('light'); playUiClickSound(); closeSkinBuyConfirm(); return; }
+          return;
+        }
           if (skinPanelCloseHit(px, py)) { triggerHaptic('light'); playUiClickSound(); closeSkinPanel(); return; }
-          if (pointInHotspot(px, py, uiHotspots.skinWearButton)) { equipSelectedSkinFromPanel(); return; }
+          if (pointInHotspot(px, py, uiHotspots.skinWearButton)) { if (skinCelebrate.active) return; equipSelectedSkinFromPanel(); return; }
           // 侧卡/箭头：先记录点击意图，松手时若未发生拖动才翻页 —— 同一片区域既能点、也能跟手拖拽滚轮。
           if (pointInHotspot(px, py, uiHotspots.skinWheelPrev) || pointInHotspot(px, py, uiHotspots.skinWheelLeftCard)) { armSkinWheelTap('prev'); return; }
           if (pointInHotspot(px, py, uiHotspots.skinWheelNext) || pointInHotspot(px, py, uiHotspots.skinWheelRightCard)) { armSkinWheelTap('next'); return; }
@@ -14218,7 +17419,7 @@ module.exports = {
         if (pointInHotspot(px, py, uiHotspots.menuLeaderboard)) { triggerHaptic('light'); playUiClickSound(); openLeaderboardAtPlayer(false, 'friend'); return; }
         if (pointInHotspot(px, py, uiHotspots.menuSkin)) { triggerHaptic('light'); playUiClickSound(); openSkinPanel(); return; }
         // [24节气图鉴] 封面底部最右侧「图鉴」图标热区。
-        if (pointInHotspot(px, py, uiHotspots.menuJieqi)) { triggerHaptic('light'); jieqiOpen(false); return; }
+        if (pointInHotspot(px, py, uiHotspots.menuJieqi)) { triggerHaptic('light'); jieqiOpen(false, true); return; }
         if (menuIntroOpen) {
           if (pointInCircle(px,py,uiHotspots.menuClose)) {
             triggerHaptic('light'); playUiClickSound();
@@ -14233,11 +17434,15 @@ module.exports = {
           playUiClickSound();
           // [v151] 有暂停保存的续玩档 → 直接回到刚才那局（命还在），不扣次数、不弹次数不足面板。
           if (restorePauseResumeCheckpoint()) { showToastMessage('已继续上次保存的进度', 2.2); return; }
+          // [v325] 有计分板保存留下的续玩令牌 → 从下一关起点续局（命还在），同样不扣次数。
+          if (resumeTallyContinueToken()) { showToastMessage('已继续上次保存的进度', 2.2); return; }
           showMenuPlayStatusPopup();
         }
         return;
       }
       if (scene === 'score_tally') {
+        // [v254] 用户定案：第一下点击只把滚分动画快进到记分板完全出现，不进下一关。
+        //   之后只有点三角形「下一关」按钮才进下一关；点画面其它位置一律不动。
         if (!finishState.tallyComplete) {
           var tallyItems = finishState.scoreItems || [];
           finishState.tallyValues = tallyItems.map(function(item) {
@@ -14248,46 +17453,47 @@ module.exports = {
           finishState.tallyTimer = 99;
           finishState.tallyComplete = true;
           triggerHaptic('light'); playUiClickSound();
+          return;   // [v254] 只快进，不跳关
+        }
+
+        if (getNextStageUnlockView().wrap) return;   // 穿越门/未解锁：交给专门的开门口子
+
+        // 「再玩一次」圆形按钮：重打本关，不消耗额外游戏次数（首页进入时已扣）。
+        if (pointInHotspot(px, py, uiHotspots.replay)) {
+          if (isTutorialStage()) { queueUiAction('restart', function(){ startRun(true); }, 'medium'); return; }
+          queueUiAction('restart', function(){ submitRunToLeaderboard('restart'); beginFormalPlay(stageIndex, true); }, 'medium');
           return;
         }
 
-        if (isTutorialStage()) {
-          if (pointInHotspot(px, py, uiHotspots.replay)) {
-            queueUiAction('restart', function(){ startRun(true); }, 'medium');
+        // [v338 用户 2026-12-14] 结算页「看广告 +1 命」已撤除：看广告补命只属于死亡复活场景，
+        //   过关计分板不放广告入口（v326 的 tallyAdHeart 点击分支整体移除）。
+
+        // [v225] 计分板底部「保存进度」：只负责备份，不进下一关。按下那刻 onTouchStart 已动过手，这里抬起再判一次（busy 去重）。
+        // [v304 用户] 保存完成后按钮就地变成「已保存 · 回到首页」——此前变成「已保存」后就再点没反应，
+        //   下一关未解锁时玩家除了「再玩一次」没有任何回首页的出口。现在已保存态点它即回首页（幂等提交分数）。
+        if (pointInHotspot(px, py, uiHotspots.tallySave)) {
+          if (tallySaveDone) {
+            queueUiAction('home', function () {
+              tallySaveReset();
+              // [v325→v339] 能点保存＝这局还有命：先抓续玩令牌（目标关起点 + runStats + 黄金点）。
+              //   [v339 用户定案] 能保存 = 活着 = 必须能回：活着时抓取恒成功（下一关可进存下一关，
+              //   锁关/穿越门降级存「重打本关」），回首页不提交榜单、不清局、不弹插屏；
+              //   首页 PLAY 用令牌续局，不扣次数。
+              //   仅 hearts<=0（不可能出现）/存储异常才走原口径：提交榜单 + 整局结束。
+              if (captureTallyContinueToken()) {
+                returnToMenuFromPause();
+              } else {
+                submitRunToLeaderboard('tally_home');
+                returnToMenuAfterGameOver();
+              }
+            }, 'medium');
             return;
           }
-          if (pointInHotspot(px, py, uiHotspots.nextLevel)) {
-            queueUiAction('next', function() {
-              var finalTutorial = stageIndex < MAIN_STAGE_START && clampStageIndex(stageIndex + 1) >= MAIN_STAGE_START;
-              if (finalTutorial && tutorialRecapActive) {
-                var recapNext = endTutorialRecap(Number(tutorialRecapResumeStage) >= 0 ? tutorialRecapResumeStage : MAIN_STAGE_START);
-                menuIntroOpen = false; launchStagePortalTransition(recapNext);
-              } else if (finalTutorial) {
-                progress.tutorialSeen = true; progress.currentStage = MAIN_STAGE_START;
-                progress.firstThreeCleared = firstSequenceClearedCount(progress);
-                progress.unlockedStage = Math.max(Number(progress.unlockedStage) || 0, MIN_UNLOCKED_STAGE);
-                saveProgress(); menuIntroOpen = false; launchStagePortalTransition(MAIN_STAGE_START);
-              } else { advanceStage(); startRun(true); }
-            }, 'medium');
-          }
-          return;
+          tallySaveProgressNow(); return;
         }
 
-        if (getNextStageUnlockView().wrap) return;
-
-        if (pointInHotspot(px,py,uiHotspots.replay)) {
-          // 过关后的"再玩一次"/"重新开始"不消耗额外游戏次数——玩家已经为本次会话付过费（首页进入时已扣）。
-          // 仅从首页点击"开始游戏"才通过 requestFormalPlay() 检查并消耗次数。
-          queueUiAction('restart', function(){ submitRunToLeaderboard('restart'); if (isTutorialStage()) startRun(true); else beginFormalPlay(stageIndex, true); }, 'medium');
-          return;
-        }
-
-        queueUiAction('next', function() {
-          var finTut = stageIndex < MAIN_STAGE_START && clampStageIndex(stageIndex+1) >= MAIN_STAGE_START;
-          if (finTut && tutorialRecapActive) { var recapEnd = endTutorialRecap(Number(tutorialRecapResumeStage) >= 0 ? tutorialRecapResumeStage : MAIN_STAGE_START); menuIntroOpen=false; launchStagePortalTransition(recapEnd); return; }
-          if (finTut) { progress.tutorialSeen=true; progress.currentStage=MAIN_STAGE_START; progress.firstThreeCleared=firstSequenceClearedCount(progress); progress.unlockedStage=Math.max(Number(progress.unlockedStage)||0, MIN_UNLOCKED_STAGE); saveProgress(); menuIntroOpen=false; launchStagePortalTransition(MAIN_STAGE_START); }
-          else attemptAdvanceAfterTally();
-        }, 'medium');
+        // [v254] 唯一进下一关入口：三角形「下一关」按钮（保存正排队则等它发出，最多 48ms）。
+        if (pointInHotspot(px, py, uiHotspots.nextLevel)) { tallyAdvanceOrWait(); return; }
         return;
       }
       if (scene === 'death') { if (pointInHotspot(px,py,uiHotspots.play)) { queueUiAction('play', respawnAfterDeath, 'medium'); } return; }
@@ -14321,7 +17527,7 @@ module.exports = {
       if (isTutorialStage() && pointInHotspot(px,py,uiHotspots.skip)) { queueUiAction('next', function() { skipTutorialSequence(); }, 'medium'); return; }
       if (isTutorialStage() && (tutorialTaskIs('life') || tutorialTaskIs('rescue_only')) && !tutorialFlow.lifeLost) { pointerHeld = false; return; }
       tutorialInputSeen = true; tutorialHintTimer = Math.max(tutorialHintTimer, 2.6);
-      // 2026-10-10 蝠侠·连击滑翔：第1下没挂到锚点且仍在连击窗口内 → 这一按(第2下)启动 2.5s 滑翔，不再吐舌。
+      // 2026-10-10 蝠侠·连击滑翔：第1下没挂到锚点且仍在连击窗口内 → 这一按(第2下)启动 2s 滑翔，不再吐舌。
       if (isBatSkinActive() && batComboGlideArmed()) {
         startBatComboGlide();
         pointerHeld = true;
@@ -14402,6 +17608,37 @@ module.exports = {
     // 帧间隔 / update / draw 超过阈值各打一行，最多 20 行，全部单字符串。
     var jankLogged = 0;
     var jankLastFrameAt = 0;
+    // [v232] 帧率日报：每 2 秒一个窗口，只有低于 52 帧才打一行，最多 40 行。
+    //   一行里带 update / draw 的平均耗时和粒子数，用来判断到底是「算得慢」还是「画得慢」。
+    var perfWindowStart = 0;
+    var perfUpdTotal = 0;
+    var perfDrawTotal = 0;
+    var perfFrames = 0;
+    var perfDrawFrames = 0;
+    var perfLogged = 0;
+    // [v233] 修正：旧版 perfAccum 在 update 后和 draw 后各调一次 → 每帧帧数 +2，
+    //   fps 被算高一倍（截图 fps=20 其实只有约 10 帧）。帧数只按「一次 rAF」计，
+    //   draw 平均耗时按「实际绘制次数」除，低档设备降频绘制时这两个数不是一回事。
+    function perfUpdate(costMs) { perfUpdTotal += costMs; perfFrames += 1; }
+    function perfDraw(costMs) { perfDrawTotal += costMs; perfDrawFrames += 1; }
+    function perfFlush(t) {
+      if (!perfWindowStart) { perfWindowStart = t; return; }
+      var span = t - perfWindowStart;
+      if (span < 2000) return;
+      var frames = perfFrames;
+      var fps = frames > 0 ? frames * 1000 / span : 0;
+      if (fps < 52 && perfLogged < 40) {
+        perfLogged += 1;
+        try {
+          console.log('[perf] fps=' + Math.round(fps) +
+            ' upd=' + (frames ? Math.round(perfUpdTotal / frames) : 0) + 'ms' +
+            ' draw=' + (perfDrawFrames ? Math.round(perfDrawTotal / perfDrawFrames) : 0) + 'ms' +
+            ' p=' + particles.length + ' t=' + floatingTexts.length +
+            ' scene=' + scene + ' tier=' + performanceTier);
+        } catch (ePerfLog) {}
+      }
+      perfWindowStart = t; perfUpdTotal = 0; perfDrawTotal = 0; perfFrames = 0; perfDrawFrames = 0;
+    }
     function jankNote(field, value, extra) {
       if (jankLogged >= 20) return;
       jankLogged += 1;
@@ -14459,27 +17696,32 @@ module.exports = {
           if (jankGap > 350) jankNote('帧间隔', jankGap, 'scene=' + scene);
         }
         jankLastFrameAt = t;
+        perfFlush(t);
         var delta = (t - lastTime) / 1000;
         lastTime = t;
         if (isNaN(delta) || delta < 0) delta = 0;
         if (delta > 0.1) delta = 0.1;
         // 帧率自适应采样：仅在正式关卡游玩时调节，菜单/过场不干预。
         if (!lowDevice && scene === 'playing') {
-          // delta 在 delta>0.1 处已截断，用截断后的真实帧间隔判断。
-          if (delta > baseRenderInterval * 1.35) {
+          // [v233] 判定依据已换成实测绘制耗时（lastDrawCostMs），不再依赖帧间隔。
+          // [v233] 关键修正：降频必须由「这一帧画得慢」驱动，不能由「帧间隔大」驱动。
+          //   帧间隔大还有一个常见来源——同步云调用/存储阻塞主线程，那种情况下降频完全无效，
+          //   只会把 60 帧永久压到 46 帧以下，玩家看到的就是「一直不流畅」。
+          //   只有实测 draw 超过 16ms（60 帧预算耗尽）才认为是渲染压力，才允许降。
+          if (lastDrawCostMs >= 16) {
             renderSlowStreak++;
             renderFastStreak = 0;
-            if (renderSlowStreak >= 45 && renderInterval < renderAdaptiveMax - 0.0001) {
-              // 连续约 0.75 秒掉帧，抬升渲染间隔 8%，缓解填充压力。
-              renderInterval = Math.min(renderAdaptiveMax, renderInterval * 1.08);
+            if (renderSlowStreak >= 60 && renderInterval < renderAdaptiveMax - 0.0001) {
+              // 连续 60 帧都画不完（约 1 秒），抬升渲染间隔 5%，缓解填充压力。
+              renderInterval = Math.min(renderAdaptiveMax, renderInterval * 1.05);
               renderSlowStreak = 0;
             }
-          } else if (delta < baseRenderInterval * 1.1) {
+          } else if (lastDrawCostMs > 0 && lastDrawCostMs <= 10) {
             renderFastStreak++;
             renderSlowStreak = 0;
-            if (renderFastStreak >= 120 && renderInterval > renderAdaptiveMin + 0.0001) {
-              // 连续约 2 秒稳定，逐步回收渲染间隔，回到目标帧率。
-              renderInterval = Math.max(renderAdaptiveMin, renderInterval * 0.94);
+            if (renderFastStreak >= 60 && renderInterval > renderAdaptiveMin + 0.0001) {
+              // [v233] 连续 60 帧都很轻（约 1 秒）就立刻往回收，不再等 2 秒。
+              renderInterval = Math.max(renderAdaptiveMin, renderInterval * 0.92);
               renderFastStreak = 0;
             }
           } else {
@@ -14501,7 +17743,10 @@ module.exports = {
           accumulator -= DT; steps++;
         }
         var jankUpdateCost = nowMs() - jankUpdateStart;
-        if (jankUpdateCost > 60) jankNote('update', jankUpdateCost, 'scene=' + scene + ' steps=' + steps);
+        // [v233] 阈值按 60 帧预算收紧：逻辑单帧一旦超过 12ms 就已经吃掉 3/4 帧预算，
+        //   60ms 才报等于「等到必然掉帧才记录」，抓不到开端。
+        if (jankUpdateCost > 12) jankNote('update', jankUpdateCost, 'scene=' + scene + ' steps=' + steps);
+        perfUpdate(jankUpdateCost);
         // 丢弃过量积压，避免低帧后连续追帧造成长时间卡顿；优先保证下一帧及时绘制。
         if (steps >= MAX_STEPS && accumulator >= DT) accumulator = accumulator % DT;
         // 每个实际显示帧只更新一次镜头；不受物理提前 return 或补帧次数影响。
@@ -14509,15 +17754,24 @@ module.exports = {
         // 低档设备以稳定 45FPS 为目标；场景切换及画布恢复时强制立即绘制。
         var sceneChanged = scene !== lastRenderedScene;
         var gateOn = gateActive();
+        // [v340] 非对局场景渲染节流：只在场景稳定（非切帧/非强刷/非封面）时按 30fps 出帧。
+        var uiThrottleOn = !lowDevice && !sceneChanged && !forceCanvasReset && !gateOn &&
+          !!UI_THROTTLE_SCENES[scene] &&
+          !(scene === 'menu' && skinCelebrate && skinCelebrate.active);
+        var uiRenderInterval = uiThrottleOn ? UI_SCENE_THROTTLE_INTERVAL : renderInterval;
         var shouldRender = !lowDevice || renderAccumulator + 0.0005 >= renderInterval || sceneChanged || forceCanvasReset;
+        if (uiThrottleOn && renderAccumulator + 0.0005 < uiRenderInterval) shouldRender = false;
         if (gateOn) shouldRender = true;   // 封面显示期间每帧都重画，保证盖住任何底层画面
         if (shouldRender) {
-          if (renderAccumulator >= renderInterval) renderAccumulator = renderAccumulator % renderInterval;
+          if (renderAccumulator >= uiRenderInterval) renderAccumulator = renderAccumulator % uiRenderInterval;
           else renderAccumulator = 0;
           var jankDrawStart = nowMs();
           try { draw(); } catch(e) { reportCaughtError('draw', e); }
           var jankDrawCost = nowMs() - jankDrawStart;
-          if (jankDrawCost > 60) jankNote('draw', jankDrawCost, 'scene=' + scene);
+          // [v233] 60 帧预算 16.6ms：绘制超过 16ms 即已无法维持 60 帧，必须记录。
+          lastDrawCostMs = jankDrawCost;   // [v233] 供帧率自适应判断「是不是真的画得慢」
+          if (jankDrawCost > 16) jankNote('draw', jankDrawCost, 'scene=' + scene);
+          perfDraw(jankDrawCost);
           if (gateOn) {
             // 封面按逻辑屏幕坐标绘制：draw() 之后 ctx 处于视口变换，这里临时切回 dpr 逻辑坐标
             try {
@@ -14563,7 +17817,9 @@ module.exports = {
       r.particles = particles; r.floatingTexts = floatingTexts; r.uiHotspots = uiHotspots; r.runStats = runStats;
       r.finishState = finishState; r.progress = progress;
       r.leaderboard = leaderboard; r.leaderboardOpen = leaderboardOpen; r.leaderboardTab = leaderboardTab;
-      r.globalLeaderboardView = computeGlobalLeaderboardView();
+      r.leaderboardLoading = leaderboardLoading; // [v197] 查询中动画状态下发渲染层
+      // [v232] 只有排行榜覆盖层会读这份视图；没开榜时不下发，省掉每帧一次全量拼装。
+      r.globalLeaderboardView = leaderboardOpen ? computeGlobalLeaderboardView() : null;
       r.leaderboardScrollY = leaderboardScrollY; r.lastSubmittedRank = lastSubmittedRank;
       r.leaderboardNotOnList = leaderboardNotOnList;
       r.playerProfile = playerProfile; r.gameOverState = gameOverState; r.cloudLeaderboardReady = cloudLeaderboardReady; r.cloudLeaderboardConnected = cloudLeaderboardConnected;
@@ -14639,8 +17895,11 @@ module.exports = {
         photoAutoClosing: jieqiPhotoAutoClosing, // [v156] 下滑同拍收回相片
         photoT: JIEQI_T_PHOTO,
         grid: jieqiGridInfo(),
-        photoInfo: jieqiPhotoInfoForSelected(),
+        photoInfo: jieqiOpened ? jieqiPhotoInfoForSelected() : null,   // [v232] 图鉴没打开就不用算
+        albumPattern: jieqiOpened ? foodPattern() : null, // [v302] 长卷底纹提升到顶层：节气页翻牌期间 foodAlbum 为 null 时也能画底纹
         foodAlbum: (jieqiOpened && jieqiFood.active) ? jieqiFoodSnapshot() : null, // [v115]
+        cityAlbum: (jieqiOpened && jieqiFood.active) ? cityAlbumSnapshot() : null, // [v257] 城市相册第2页
+        jieqiStories: (cityAlbumData && cityAlbumData.JIEQI_STORIES) || [],          // [v257] 节气相片右侧两句介绍
         gridT: JIEQI_T_GRID,
         sweepIndex: jieqiSweepIndex,
         sweepStep: JIEQI_T_SWEEP_STEP,
@@ -14657,15 +17916,10 @@ module.exports = {
         assets: jieqiAssets,
         today: jieqiTodayInfo,
         viewMusicReady: JIEQI_VIEW_MUSIC_READY,
-        clock: {
-          gregorian: jieqiGregorianText(),
-          lunar: jieqiLunarText(),
-          term: (jieqiTodayInfo && jieqiTodayInfo.name) || '',
-          nextName: (jieqiTodayInfo && jieqiTodayInfo.nextName) || '',
-          days: (jieqiTodayInfo && jieqiTodayInfo.days) || 0
-        },
+        clock: jieqiClockView(),
         titleSheet: jieqiTitleSheet,
         cardNamesSheet: jieqiCardNamesSheet,   // [v187] 卡片名毛笔字贴图（白字透明底 6×4）
+        cardNamesBrown: jieqiCardNamesBrown,   // [v202] 放大卡毛笔字：离线染色+净化后的静态贴图
         titleFont: jieqiTitleFont, // 东方大楷 family（空串＝还没加载/不支持，渲染层回退 UI_FONT）
         tilt: jieqiTilt,
         pkgReady: jieqiPkgReady,
@@ -14683,9 +17937,13 @@ module.exports = {
           name: jieqiTermName(jieqiUnlockDlg.term),
           cost: JIEQI_UNLOCK_COST,
           bank: Math.max(0, Math.round(Number(jieqiUnlockDlg.bank) || 0)),   // [v185] 打开弹窗时取一次，不再每帧刷新
+          gainFrom: Math.max(0, Math.round(Number(jieqiUnlockDlg.gainFrom) || 0)), // [v212] 广告+1动画起点
+          gainAt: Number(jieqiUnlockDlg.gainAt) || 0,                          // [v212] 广告+1动画时间戳
           busy: !!jieqiUnlockDlg.busy,
           err: jieqiUnlockDlg.err,
           detail: jieqiUnlockDlg.detail || '',
+          code: jieqiUnlockDlg.code || '',   // [v201] 渲染层据此区分「没扣」与「结果未知」
+          adAvailable: rewardedAdIsUsable(), // [v210] 余额不足时「是·看广告」按钮是否可用
           card: jieqiUnlockLayout()
         } : null
       };
@@ -14693,7 +17951,8 @@ module.exports = {
       r.skinPanelIndex = skinPanelIndex;
       r.skinWheelScroll = skinWheelScroll;
       r.skinWheelDragging = skinWheelDragging;
-      r.skinCards = buildSkinCardsView();
+      // [v232] 皮肤卡视图只在皮肤面板/扫码获得弹窗打开时才需要，其余场景每帧构建 5 张卡纯属浪费。
+      r.skinCards = (skinPanelOpen || venueReward.active) ? buildSkinCardsView() : null;
       r.skinTestUnlockAll = SKIN_TEST_UNLOCK_ALL;
       // [2026-11-15] 皮肤「获得条件」弹出说明：剩余秒数 > 0 才下发，渲染端据 remain 做淡出。
       //   ⚠ 原实现写的是 `skinUnlockTipRemain()`，但该函数从未定义过 —— 每帧 draw 都会抛
@@ -14705,6 +17964,12 @@ module.exports = {
       r.skinUnlockTip = _skinTipRemain > 0
         ? { title: skinUnlockTip.title, text: skinUnlockTip.text, remain: _skinTipRemain, total: SKIN_UNLOCK_TIP_SECONDS }
         : null;
+      // [v327] 番薯购买确认弹窗状态（render 据此画遮罩 + 是/否 按钮）
+      r.skinBuyConfirm = skinBuyConfirm.active
+        ? { name: skinBuyConfirm.name, cost: skinBuyConfirm.cost } : null;
+      // [v328] 购买庆祝过场状态（render 据此画立绘光晕 + 按钮两段变化）；p 为 0→1 进度
+      r.skinCelebrate = skinCelebrate.active
+        ? { skinId: skinCelebrate.skinId, p: Math.max(0, Math.min(1, skinCelebrate.t / Math.max(0.001, skinCelebrate.dur))) } : null;
       // [2026-11-16] 现场扫码获得弹窗：当前皮肤 id + 名称，渲染端按 id 取立绘画在文案上方。
       //   立绘解码未完成时先不下发（见 venueRewardVisible），避免弹出只有色块的空卡；
       //   每帧补一次 startImageAsset（幂等），翻到下一张时也能立刻开始解码。
@@ -14743,6 +18008,9 @@ module.exports = {
       r.tongueFx = tongueFx; r.soulState = soulState; r.uiPressVisual = uiPressVisual;
       r.pauseSaveHomeArmed = pauseSaveHomeArmed;  // [v144] 暂停「回到首页保存进度」两步确认态
       r.pauseSaveHomeSaving = pauseSaveHomeSaving; r.pauseSaveHomeSaveDone = pauseSaveHomeSaveDone; // [v150] 保存中 / 保存完成态
+      r.pauseSaveHomeFailed = pauseSaveHomeFailed; // [v305] 没存好（按钮显示「没存好，点此重试」）
+      r.tallySaveBusy = tallySaveBusy; r.tallySaveDone = tallySaveDone; r.tallySaveFailed = tallySaveFailed; // [v230] 计分板保存：保存中 / 已保存 / 没存好
+      // [v338] 结算页「看广告 +1 命」按钮已撤除（死亡复活场景专属），不再向渲染端下发状态。
       r.loadingState = loadingState; r.tutorialHintTimer = tutorialHintTimer; r.tutorialInputSeen = tutorialInputSeen; r.economy = renderEconomyCache; r.rewardDialog = rewardDialog; r.recoveryFullSeconds = Math.max(60, Math.round(RECOVERY_MS / 1000));
       r.tutorialComicState = tutorialComicState; r.audioSettings = renderAudioSettingsCache; r.goldenSkillState = goldenSkillState;
       r.portalState = portalState; r.portalTarget = portalState.targetStage >= 0 ? stageDisplayInfo(portalState.targetStage) : null;
@@ -14783,6 +18051,9 @@ module.exports = {
         lastTouchStartY = py;
         if (jieqiOpened && jieqiFood.active) { jieqiFood.flinging = false; jieqiFood.vel = 0; jieqiFood.dragging = true; jieqiFood.enterK = 1; jieqiAutoTourCancel(); }  // [v118/v143] 按下掐断自动导览，交还手动浏览
         // 皮肤滚轮：起点不在箭头/侧卡等点击控件上时，本次触摸可演变成跟手拖拽。
+        // [v234] 计分板「保存进度」：手指按下就进「保存中…」，不等抬起。
+        //   抬起时 onTouchEnd 还会判一次，靠 tallySaveBusy 去重，不会重复写。
+        if (scene === 'score_tally' && finishState.tallyComplete && pointInHotspot(px, py, uiHotspots.tallySave)) tallySaveProgressNow();
         beginSkinWheelDrag(px, py);
         handlePress(px, py);
       } catch (err) { reportCaughtError('onTouchStart', err); }
@@ -14792,18 +18063,32 @@ module.exports = {
         if (gateActive()) return;   // 封面期间吞掉抬起，不触发 handleRelease
         touchActiveCount = Math.max(0, (e && e.touches ? e.touches.length : 0));
         lastTouchEndMs = nowMs();
+        // [v203] 解锁弹窗「否/关闭」真机兜底：按下阶段若被系统手势/注入层吞掉，这里用抬起坐标再判一次。
+        //   必须放在所有相册/卡片分支之前：否则旧 tapIdx 会在抬起阶段把弹窗重新唤起（用户看到的就是「点否卡住」）。
+        if (jieqiOpened && jieqiUnlockDlg.active && e && e.changedTouches && e.changedTouches.length) {
+          var et0 = e.changedTouches[0];
+          var ux = (et0.clientX - offX) / fitScale;
+          var uy = (et0.clientY - offY) / fitScale;
+          var uHitEnd = jieqiUnlockHit(ux, uy);
+          if (uHitEnd === 'no' || uHitEnd === 'ok') {
+            jieqiUnlockDismiss('touchend:' + uHitEnd);
+            try { triggerHaptic('light'); playUiClickSound(); } catch (eUnlockEndFx) {}
+            handleRelease();
+            return;
+          }
+        }
         // [24节气图鉴] 相片/卡片长按判定：快按=收回相片（或放大网格里那张）；长按≥650ms=保存到手机相册（含隐私+授权链）。
         // [v115] 美食相册点击：快按(<650ms)放大/缩小，拖动过的不算点击。
         if (jieqiOpened && jieqiFood.active && (nowMs() - jieqiFood.justEntered) > 300) {
           jieqiFood.dragging = false;
           jieqiFood.flinging = Math.abs(jieqiFood.vel) > 90;  // 慢速松手不惯性，避免误滑
           if (!jieqiFood.flinging) jieqiFood.vel = 0;
-          // [v168] 与 onTouchStart 13975 同一关卡：只有停在美食相册页(pageT>=0.55)才吃「美食卡点击」。
-          //   v161 起打开必弹今日相片、收净即自动下滑，jieqiFood.active 长期为 true；
-          //   节气网格页(pageT<0.55)点灰色节气卡时这里不能再抢走点击，否则 jieqiUnlockAsk 永远走不到，
-          //   「花 10 颗番薯解锁」弹窗就消失了。相册页点击仍走本分支，行为不变。
-          // [v169] 过渡期 pageT 0.55~0.999 节气卡仍可见时同样让给节气分支，与 onTouchStart 同口径。
-          if (jieqiPhotoTapArmedAt && jieqiFood.pageT >= 0.55
+          // [v168] 与 onTouchStart 同一关卡：起手落在可见节气卡时不吃「相册卡点击」，否则弹窗消失。
+          // [v169] 过渡期节气卡仍可见时同样让给节气分支，与 onTouchStart 同口径。
+          // [v263] 取消 pageT>=0.55 门槛：起手 armed 时 jieqiFoodHit 已用含过渡偏移的坐标确认点在相册卡上，
+          //   长卷过渡期一露出即可点。仍用「起手点不是可见节气卡」复核，避免吞掉 10 颗番薯解锁窗。
+          if (jieqiPhotoTapArmedAt
+            && jieqiSelected < 0   // [v278] 节气相片打开时点按必须落到下面分支走 jieqiPhotoClose 收回——相册分支会吞掉这次点按（用户实测「再次点击没有收回去」的根因）
             && !jieqiGridCardVisibleHit(lastTouchStartX, lastTouchStartY)) {
             var foodHeldMs = nowMs() - jieqiPhotoTapArmedAt;
             var foodTap = jieqiPhotoTapIdx;
@@ -14827,7 +18112,10 @@ module.exports = {
             jieqiSaveSelectedPhoto(tapIdx);
           } else {
             triggerHaptic('light');
-            playUiClickSound();
+            // [v208] 只保留 handlePress 按下阶段那一次点击音（14435）：
+            //   这里抬起原本再播一次 playUiClickSound = 点节气卡片响两声。
+            //   删掉本次后：点卡片/相片收回=1 声、长按存相册=0 声（本分支本就不播）、
+            //   美食相册(15106)=1 声、点空白导览(14435)=1 声、快进(14431)=1 声，全部正常。
             if (jieqiSelected < 0) {
               if (tapIdx >= 0) {
                 // [2026-12-08] 黑白卡点一下 = 问「愿意花 10 颗番薯解锁吗？」；只有已解锁的彩色卡才放大看。
@@ -14891,35 +18179,31 @@ module.exports = {
           var tx = (t.clientX - offX) / fitScale, ty = (t.clientY - offY) / fitScale;
           lastInputX = tx; lastInputY = ty; lastInputAt = nowMs();
           var _fdy = ty - lastTouchStartY;
+          // [v229] 解锁弹窗独占输入：弹出期间不响应节气长卷 / 美食相册的滚动，
+          //   否则弹窗（固定在屏幕中央）背后整页跟着滑，玩家会以为弹窗「挪走/卡住」。
+          if (jieqiOpened && jieqiUnlockDlg.active) { lastTouchStartY = ty; return; }
           // [v154] 下滑随时打断：跑马灯/相片阶段上滑 → 直接落回全开网格并进美食相册，不等导览走完。
           //   只在还没进相册时拦截；已在相册里走下面的跟手滚动。上滑 = ty 变小（_fdy < -46）。
-          if (jieqiOpened && jieqiPhase !== 'closeOut' && !jieqiFood.active && _fdy < -46) {
+          // [v278] 节气照片打开态不再走「上滑瞬间收照片」拦截：滑动改由下面跟手滚动承担——
+          //   照片随长卷页面上移，出框时由 jieqiFoodScroll 触发缩回动画（不再瞬间消失）。
+          var _photoPhase = (jieqiPhase === 'viewPhoto' || jieqiPhase === 'viewPhotoIn' || jieqiPhase === 'viewPhotoOut');
+          if (jieqiOpened && jieqiPhase !== 'closeOut' && !jieqiFood.active && _fdy < -46 && !_photoPhase) {
             jieqiPhotoTapArmedAt = 0; jieqiPhotoTapIdx = -1;
-            var _swipeTodayPhoto = false;
-            if (jieqiPhase === 'viewPhoto' || jieqiPhase === 'viewPhotoIn' || jieqiPhase === 'viewPhotoOut') {
-              var _swipeTerm = Number(jieqiTodayInfo && jieqiTodayInfo.term) || 1;
-              if (_swipeTerm < 1 || _swipeTerm > 24) _swipeTerm = 1;
-              _swipeTodayPhoto = jieqiSecondAutoPhoto || jieqiSelected === _swipeTerm - 1;
-              jieqiPhase = 'viewGrid'; jieqiPhaseT = 0; jieqiSelected = -1; jieqiPhotoK = 0;
-              jieqiSecondAutoPhoto = false;
-            } else if (jieqiPhase !== 'viewGrid') {
+            if (jieqiPhase !== 'viewGrid') {
               jieqiMode = 'view'; jieqiSweepIndex = 24; jieqiPhase = 'viewGrid';
               jieqiPhaseT = 0; jieqiSelected = -1; jieqiPhotoK = 0; jieqiZoom = 1;
               jieqiFoodReset(); jieqiMusicStop(); jieqiViewMusicStart();
             }
-            if (_swipeTodayPhoto) {
-              // [v161] 上滑收起今日相片＝相片收起，同样必下滑；真正进了长卷后再上滑仍可打断。
-              jieqiTourAfterPhotoClose = false;
-              jieqiAutoTourBegin(false);
-              lastTouchStartY = ty;
-            } else {
-              jieqiAutoTourCancel();
-              if (jieqiFoodEnter()) lastTouchStartY = ty;
-            }
+            jieqiAutoTourCancel();
+            if (jieqiFoodEnter()) lastTouchStartY = ty;
           }
-          if (jieqiOpened && jieqiPhase === 'viewGrid' && jieqiFood.active) {
+          // [v278] 照片态也可跟手滚动：首次滑动先进长卷（照片保持打开、随页面位移），
+          //   之后与网格态同一条路径滚动；拖动过清点击 arm，防止滚完抬起误判「快按收回」。
+          if (jieqiOpened && (jieqiPhase === 'viewGrid' || _photoPhase) && jieqiFood.active) {
             if (Math.abs(_fdy) > 2) { jieqiPhotoTapArmedAt = 0; jieqiPhotoTapIdx = -1; }  // 拖动过不算点击
             jieqiFoodScroll(-_fdy); lastTouchStartY = ty; // 跟手滚动
+          } else if (jieqiOpened && _photoPhase && !jieqiFood.active && _fdy < -46) {
+            jieqiFoodEnter(); lastTouchStartY = ty;   // [v278] 照片态首次上滑：先进长卷，本手势从下一帧开始滚
           }
           if (skinPanelOpen && skinWheelDragArmed) updateSkinWheelDrag(tx);
           else if (leaderboardOpen) { updateLeaderboardDrag(ty); }
@@ -15009,7 +18293,11 @@ module.exports = {
     } catch(e) {}
 
     wx.onHide(function() {
+      try {   // [v236] 整段兜底：onHide 由 SDK 用 forEach 分发，回调抛错会被上报器接走并爆栈
+      // [v226] 广告是全屏原生页，展示期间必然进后台；记下来作为兜底结算的旁证。
+      if (pendingRewardedCallback) pendingRewardedHideSeen = true;
       try { saveProgress(); } catch (ignoreProgressSaveOnHide) {}
+      try { flushMergedPersist(); } catch (ignoreMergedFlushOnHide) {}   // [v235] 合并窗口里还没写盘的进度，切后台前必须落地
       // [v5.9.26] 切后台/可能被回收前，把合并写盘还没落地的待补队列强制同步落盘。
       try { flushGiftOpsStorage(); } catch (ignoreOpsFlushOnHide) {}
       // 进入后台时同样静音（微信会暂停内部音频；这里保证 WebAudio 音效也不残留）
@@ -15027,8 +18315,10 @@ module.exports = {
         // 保存已经发奖后的黄金番薯操作现场，冷启动时不重复发奖。
         persistShareResumeGuardCheckpoint();
       }
+      } catch (eOnHide) { reportCaughtError('onHide', eOnHide); }
     });
     wx.onShow(function(options) {
+      try {   // [v236] 同上：onShow 回调整段兜底，任何异常都不许进 errorReport
       lastTime = nowMs(); accumulator = 0;
       // 部分 iOS 设备从系统分享页/后台返回时可能得到零尺寸画布；仅在异常时恢复原始高质量尺寸。
       var expectedCanvasW = Math.max(1, Math.round(screenW * dpr));
@@ -15052,6 +18342,12 @@ module.exports = {
       try { autoGrantComboVenueSkin(); } catch (ignoreComboGrantShow) {}
       // [2026-10-31 需求2] 回到前台：用云端台账校正黄金番薯（并补交离线期间的发放/消耗），节流 60 秒。
       resyncGiftFromCloudThrottled(60000);
+      // [v223] 回到前台：节气广告的番薯如果还在等待中，立刻踢一次任务泵（挂起期间云端多半已经到账，
+      //   回来第一跳就按云端事实判定，玩家一眼看到「到账成功 +1」，不用重看广告也不用再点任何东西）。
+      try { if (jieqiJob) jieqiJobKick(); } catch (eJieqiShowKick) {}
+      // [v226] 看完广告回到小游戏 → 先让广告收口（onClose 优先，丢了/玩家停久了就按展示时长兜底判定），
+      //   保证「看完了就必到账」，不需要玩家再去点任何领取按钮。
+      try { rewardedAdSettleOnResume(); } catch (eAdResumeSettle) {}
       if (pendingShareRewardCallback) {
         var elapsed = nowMs() - pendingShareRewardStartedAt;
         // 微信不提供可靠的收件人与发送结果。只有经历分享界面的前后台切换后才计奖；
@@ -15070,14 +18366,18 @@ module.exports = {
       }
       if (rewardDialog.active) syncRewardDialogAvailability();
       flushPendingLeaderboardSubmission();
+      } catch (eOnShow) { reportCaughtError('onShow', eOnShow); }
     });
     // 音频被系统/其它 App 占用（来电、语音或视频通话、闹钟、其它 App 放视频或音乐）：
     // 进入"外部有声"状态，游戏 BGM 与全部音效静音；中断结束后再按玩家自己的开关恢复。
     wx.onAudioInterruptionBegin && wx.onAudioInterruptionBegin(function() {
+      try {   // [v243] SDK 用 forEach 分发，回调抛错会被上报器接走并爆栈
       if (!settings.autoMuteExternalAudio) { stopSpinLoop(); stopPortalTransitSound(); return; }
       setExternalAudioBusy(true);
+      } catch (eAudIntBegin) { reportCaughtError('audioInterruptBegin', eAudIntBegin); }
     });
     wx.onAudioInterruptionEnd && wx.onAudioInterruptionEnd(function() {
+      try {   // [v243] 同上：任何异常降级成 [caught] warn，不进 errorReport
       ensureAudio();
       // 外部声音结束：立刻按快照恢复原本的音乐 / 音效设置
       setExternalAudioBusy(false);
@@ -15092,9 +18392,13 @@ module.exports = {
           if (scene === 'playing' && player && !portalState.entryActive) updateSpinLoop();
         }, 400);
       }
+      } catch (eAudIntEnd) { reportCaughtError('audioInterruptEnd', eAudIntEnd); }
     });
 
     initCloudLeaderboard();
+    // [v190] 启动预拉一次云端榜：换设备/清存储后本地 leaderboard 为空，旧版只在开榜时才拉，
+    //   拉取失败首页奖杯榜与暂停榜就是空白。启动后错峰 1.5s 拉一次并落地缓存，开榜即有真实数据。
+    try { if (typeof setTimeout === 'function') setTimeout(function () { refreshLeaderboardFromCloud(function () { try { computeGlobalLeaderboardView(); } catch (eRevLB) {} }); }, 1500); } catch (eBootLB) {}
     initRewardedVideoAd();
     initInterstitialAd();
     initNativeAd();
@@ -15109,6 +18413,7 @@ module.exports = {
     try { loadVenueReward(); } catch (ignoreVenueRewardBoot) {}
     try { autoGrantComboVenueSkin(); } catch (ignoreComboGrantBoot) {}
     initAudio();
+    warmCelebrationAudio();   // [v240] 庆祝音效在静止画面预热
     // 黄金番薯云端账户：进游戏先从云端拉取权威余额（get 直接覆盖本地，修掉本地污染值 60 泄漏），
     // 拉完再发每日登录奖励（claim_login 服务端幂等，最终余额覆盖本地）。串行避免 get 旧快照覆盖奖励。
     // 整条异步链（get → claim_login）完成才置 giftReady=true，在此之前「每日登录」弹窗不弹，

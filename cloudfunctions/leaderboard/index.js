@@ -4,7 +4,7 @@
 //   拉取：{ action:'list' }
 //   返回：{ ok:true, list:[{id,playerId,nickName,avatarUrl,score,bestScore,city,food,stages,deaths,createdAt,updatedAt,isCurrent}], currentRank:N }
 //   - currentRank 为调用者本人在全服的名次（按总分），不在榜时为 0
-//   - list 取前 200 条（与客户端 LEADERBOARD_LIMIT=200 一致，需求10/118：前200名滚动），调用者本人若在前 200 之外也会被追加并标记 isCurrent
+//   - list 取前 100 条（与客户端 LEADERBOARD_LIMIT=100 一致，v250：前100名滚动），调用者本人若在前 100 之外也会被追加并标记 isCurrent
 //   - 身份使用微信云函数注入的 OPENID，防伪造；每人一条记录，分数只增不减（累计真实总分）
 
 const cloud = require('wx-server-sdk');
@@ -12,7 +12,7 @@ cloud.init({ env: cloud.DYNAMIC_CURRENT_ENV });
 const db = cloud.database();
 const _ = db.command;
 const COLLECTION = 'leaderboard_players';
-const LIST_LIMIT = 200;   // [2026-10-31] 需求10/118：小游戏排行榜扩为前 200 名
+const LIST_LIMIT = 100;   // [v250] 总榜上限 200→100 名
 
 function clampInt(v, min, max) {
   var n = Math.round(Number(v) || 0);
@@ -77,7 +77,7 @@ async function buildListResponse(openid) {
     var cnt = await db.collection(COLLECTION).where({ score: _.gt(myScore) }).count();
     higher = cnt.total || 0;
   }
-  // 前 200 条（score desc → bestScore desc → stages desc → updatedAt asc，与客户端 sortLeaderboard 一致）
+  // 前 100 条（score desc → bestScore desc → stages desc → updatedAt asc，与客户端 sortLeaderboard 一致）
   var top = await db.collection(COLLECTION)
     .orderBy('score', 'desc').orderBy('bestScore', 'desc').orderBy('stages', 'desc').orderBy('updatedAt', 'asc')
     .limit(LIST_LIMIT).get();
@@ -98,7 +98,7 @@ async function buildListResponse(openid) {
       isCurrent: doc.playerId === openid
     };
   });
-  // 本人不在前 200 时追加到末尾，保证客户端能看到自己的行
+  // 本人不在前 100 时追加到末尾，保证客户端能看到自己的行
   var inTop = list.some(function(e) { return e.playerId === openid; });
   if (!inTop && caller) {
     list.push({

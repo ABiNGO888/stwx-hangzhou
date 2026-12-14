@@ -1,7 +1,7 @@
 {
   "releaseId": "v5.9.69-guangzhou-stage-intro",
   "editorSaved": true,
-  "editorSavedAt": "2026-12-07T13:48:00.000Z",
+  "editorSavedAt": "2026-12-11T03:17:53.227Z",
   "stages": [
     {
       "version": 43,
@@ -428,15 +428,15 @@
       "theme": "forest",
       "backgroundImage": "res_scene/backgrounds/bg_forest.jpg",
       "backgroundFit": "viewport-height",
-      "backgroundTravelRatio": 0.5,
-      "width": 3200,
+      "backgroundTravelRatio": 0,
+      "width": 4000,
       "height": 960,
       "start": {
         "x": 90,
         "y": 165
       },
       "finish": {
-        "x": 3010,
+        "x": 3730,
         "y": 0,
         "w": 56,
         "h": 960
@@ -496,6 +496,21 @@
           "id": "a11",
           "x": 2872,
           "y": 138
+        },
+        {
+          "id": "a12",
+          "x": 3080,
+          "y": 250
+        },
+        {
+          "id": "a13",
+          "x": 3320,
+          "y": 180
+        },
+        {
+          "id": "a14",
+          "x": 3540,
+          "y": 300
         }
       ],
       "foods": [
@@ -586,6 +601,38 @@
           "kind": "bubble_tea",
           "points": 25,
           "collected": false
+        },
+        {
+          "id": "f12",
+          "x": 2960,
+          "y": 260,
+          "kind": "gua_bao",
+          "points": 25,
+          "collected": false
+        },
+        {
+          "id": "f13",
+          "x": 3180,
+          "y": 330,
+          "kind": "pineapple_cake",
+          "points": 25,
+          "collected": false
+        },
+        {
+          "id": "f14",
+          "x": 3420,
+          "y": 240,
+          "kind": "bubble_tea",
+          "points": 25,
+          "collected": false
+        },
+        {
+          "id": "f15",
+          "x": 3620,
+          "y": 320,
+          "kind": "oyster_omelet",
+          "points": 25,
+          "collected": false
         }
       ],
       "bumpers": [
@@ -631,6 +678,15 @@
           "y": 562,
           "r": 44,
           "power": 1.5,
+          "hazard": false,
+          "tutorialPropType": ""
+        },
+        {
+          "id": "b6",
+          "x": 3390,
+          "y": 570,
+          "r": 42,
+          "power": 1.44,
           "hazard": false,
           "tutorialPropType": ""
         }
@@ -917,15 +973,15 @@
       "theme": "rural",
       "backgroundImage": "res_scene/backgrounds/bg_rural.jpg",
       "backgroundFit": "viewport-height",
-      "backgroundTravelRatio": 0.5,
-      "width": 3600,
+      "backgroundTravelRatio": 0,
+      "width": 4000,
       "height": 960,
       "start": {
         "x": 92,
         "y": 180
       },
       "finish": {
-        "x": 3410,
+        "x": 3730,
         "y": 0,
         "w": 56,
         "h": 960
@@ -990,6 +1046,16 @@
           "id": "a12",
           "x": 3211,
           "y": 142
+        },
+        {
+          "id": "a13",
+          "x": 3400,
+          "y": 220
+        },
+        {
+          "id": "a14",
+          "x": 3600,
+          "y": 320
         }
       ],
       "foods": [
@@ -1080,6 +1146,22 @@
           "kind": "lurou_fan",
           "points": 25,
           "collected": false
+        },
+        {
+          "id": "f12",
+          "x": 3340,
+          "y": 290,
+          "kind": "lurou_fan",
+          "points": 25,
+          "collected": false
+        },
+        {
+          "id": "f13",
+          "x": 3560,
+          "y": 250,
+          "kind": "scallion_pancake",
+          "points": 25,
+          "collected": false
         }
       ],
       "bumpers": [
@@ -1124,6 +1206,15 @@
           "x": 355,
           "y": 729,
           "r": 40,
+          "power": 1.44,
+          "hazard": false,
+          "tutorialPropType": ""
+        },
+        {
+          "id": "b6",
+          "x": 3450,
+          "y": 560,
+          "r": 42,
           "power": 1.44,
           "hazard": false,
           "tutorialPropType": ""
@@ -1452,15 +1543,15 @@
       "theme": "city",
       "backgroundImage": "res_scene/backgrounds/bg_city.jpg",
       "backgroundFit": "viewport-height",
-      "backgroundTravelRatio": 0.5,
-      "width": 3900,
+      "backgroundTravelRatio": 0,
+      "width": 4000,
       "height": 960,
       "start": {
         "x": 96,
         "y": 180
       },
       "finish": {
-        "x": 3700,
+        "x": 3730,
         "y": 0,
         "w": 56,
         "h": 960
@@ -1633,6 +1724,14 @@
           "id": "f13",
           "x": 2584,
           "y": 675,
+          "kind": "bubble_tea",
+          "points": 25,
+          "collected": false
+        },
+        {
+          "id": "f14",
+          "x": 3590,
+          "y": 240,
           "kind": "bubble_tea",
           "points": 25,
           "collected": false
@@ -1997,7 +2096,7 @@
       "theme": "hangzhou",
       "backgroundImage": "res_scene/backgrounds/bg_hangzhou.jpg",
       "backgroundFit": "viewport-height",
-      "backgroundTravelRatio": 1,
+      "backgroundTravelRatio": 0,
       "width": 7000,
       "height": 960,
       "start": {
@@ -3079,10 +3178,10 @@
       "name": "L5",
       "title": "广州",
       "titleEn": "GUANGZHOU",
-      "theme": "guangzhou",
+      "theme": "forest",
       "backgroundImage": "res_scene/backgrounds/bg_guangzhou.jpg",
       "backgroundFit": "viewport-height",
-      "backgroundTravelRatio": 1,
+      "backgroundTravelRatio": 0,
       "backgroundTopOffset": 98,
       "underwater": false,
       "gravityScale": 1,
@@ -3147,8 +3246,8 @@
         },
         {
           "id": "a10",
-          "x": 2734,
-          "y": 295
+          "x": 2707,
+          "y": 279
         },
         {
           "id": "a11",
@@ -3238,8 +3337,8 @@
         },
         {
           "id": "f9",
-          "x": 2606.1,
-          "y": 330,
+          "x": 2441,
+          "y": 475,
           "kind": "gz_boat_congee",
           "points": 25,
           "collected": false
@@ -3289,28 +3388,72 @@
           "x": 3566,
           "y": 531,
           "kind": "gz_beef_offal",
-          "points": 25
+          "points": 25,
+          "collected": false
         },
         {
           "id": "f16",
           "x": 3905,
           "y": 355,
           "kind": "gz_claypot_rice",
-          "points": 25
+          "points": 25,
+          "collected": false
         },
         {
           "id": "f17",
           "x": 1335,
           "y": 725,
           "kind": "gz_boat_congee",
-          "points": 25
+          "points": 25,
+          "collected": false
         },
         {
           "id": "f18",
           "x": 1356,
           "y": 574,
           "kind": "gz_claypot_rice",
-          "points": 25
+          "points": 25,
+          "collected": false
+        },
+        {
+          "id": "f19",
+          "x": 3141,
+          "y": 653,
+          "kind": "gz_beef_offal",
+          "points": 25,
+          "collected": false
+        },
+        {
+          "id": "f20",
+          "x": 2580,
+          "y": 510,
+          "kind": "gz_rice_noodle_roll",
+          "points": 25,
+          "collected": false
+        },
+        {
+          "id": "f21",
+          "x": 2649,
+          "y": 510,
+          "kind": "gz_herbal_tea",
+          "points": 25,
+          "collected": false
+        },
+        {
+          "id": "f22",
+          "x": 2577,
+          "y": 758,
+          "kind": "gz_claypot_rice",
+          "points": 25,
+          "collected": false
+        },
+        {
+          "id": "f23",
+          "x": 2821,
+          "y": 613,
+          "kind": "gz_beef_offal",
+          "points": 25,
+          "collected": false
         }
       ],
       "bumpers": [
@@ -3325,8 +3468,8 @@
         },
         {
           "id": "b2",
-          "x": 1130,
-          "y": 694,
+          "x": 1171,
+          "y": 673,
           "r": 42,
           "power": 1.46,
           "hazard": false,
@@ -3343,8 +3486,8 @@
         },
         {
           "id": "b4",
-          "x": 2926,
-          "y": 761,
+          "x": 2951,
+          "y": 711,
           "r": 42,
           "power": 1.44,
           "hazard": false,
@@ -3435,8 +3578,8 @@
         },
         {
           "id": "w4",
-          "x": 3337,
-          "y": 677,
+          "x": 3345,
+          "y": 627,
           "w": 178.1,
           "h": 28,
           "bounce": 1.24,
@@ -3666,8 +3809,8 @@
         },
         {
           "id": "w17",
-          "x": 3299,
-          "y": 474,
+          "x": 3285,
+          "y": 484,
           "w": 34,
           "h": 150,
           "bounce": 0.4,
@@ -3687,8 +3830,8 @@
         },
         {
           "id": "w18",
-          "x": 3535,
-          "y": 887,
+          "x": 3541,
+          "y": 825,
           "w": 220,
           "h": 28,
           "bounce": 1.52,
@@ -3768,6 +3911,69 @@
           "springAnim": 0,
           "springAnimVelocity": 0,
           "tutorialPropType": ""
+        },
+        {
+          "id": "w22",
+          "x": 2493,
+          "y": 382,
+          "w": 30,
+          "h": 210,
+          "bounce": 1.72,
+          "spring": true,
+          "axis": "vertical",
+          "powerSpring": false,
+          "powerMultiplier": 1,
+          "oneShot": true,
+          "springType": "oneShot",
+          "material": "wall",
+          "used": false,
+          "removed": false,
+          "disappearTimer": 0,
+          "springAnim": 0,
+          "springAnimVelocity": 0,
+          "tutorialPropType": ""
+        },
+        {
+          "id": "w23",
+          "x": 2538,
+          "y": 559,
+          "w": 150,
+          "h": 34,
+          "bounce": 1.72,
+          "spring": true,
+          "axis": "horizontal",
+          "powerSpring": false,
+          "powerMultiplier": 1,
+          "oneShot": true,
+          "springType": "oneShot",
+          "material": "wall",
+          "used": false,
+          "removed": false,
+          "disappearTimer": 0,
+          "springAnim": 0,
+          "springAnimVelocity": 0,
+          "tutorialPropType": ""
+        },
+        {
+          "id": "w24",
+          "x": 2533,
+          "y": 383,
+          "w": 150,
+          "h": 34,
+          "bounce": 1.72,
+          "spring": true,
+          "axis": "horizontal",
+          "powerSpring": false,
+          "powerMultiplier": 1,
+          "oneShot": true,
+          "springType": "oneShot",
+          "material": "wall",
+          "used": false,
+          "removed": false,
+          "disappearTimer": 0,
+          "springAnim": 0,
+          "springAnimVelocity": 0,
+          "tutorialPropType": ""
         }
       ],
       "windZones": [
@@ -3802,7 +4008,7 @@
       "theme": "hongkong",
       "backgroundImage": "res_scene/backgrounds/bg_hongkong.jpg",
       "backgroundFit": "viewport-height",
-      "backgroundTravelRatio": 1,
+      "backgroundTravelRatio": 0,
       "underwater": false,
       "gravityScale": 1,
       "waterVelocityScale": 1,
@@ -4396,7 +4602,7 @@
       "theme": "dubai",
       "backgroundImage": "res_scene/backgrounds/bg_dubai.jpg",
       "backgroundFit": "viewport-height",
-      "backgroundTravelRatio": 1,
+      "backgroundTravelRatio": 0,
       "width": 4600,
       "height": 960,
       "start": {
@@ -5037,7 +5243,7 @@
       "theme": "tokyo",
       "backgroundImage": "res_scene/backgrounds/bg_tokyo.jpg",
       "backgroundFit": "viewport-height",
-      "backgroundTravelRatio": 1,
+      "backgroundTravelRatio": 0,
       "generatedBy": "seeded_city_v1",
       "generationSeed": 60117,
       "difficulty": 6,
@@ -5636,7 +5842,7 @@
       "theme": "paris",
       "backgroundImage": "res_scene/backgrounds/bg_paris.jpg",
       "backgroundFit": "viewport-height",
-      "backgroundTravelRatio": 1,
+      "backgroundTravelRatio": 0,
       "generatedBy": "seeded_city_v1",
       "generationSeed": 70231,
       "difficulty": 7,
@@ -6404,7 +6610,7 @@
       "theme": "newyork",
       "backgroundImage": "res_scene/backgrounds/bg_newyork.jpg",
       "backgroundFit": "viewport-height",
-      "backgroundTravelRatio": 1,
+      "backgroundTravelRatio": 0,
       "generatedBy": "seeded_city_v1",
       "generationSeed": 80347,
       "difficulty": 8,
@@ -7298,7 +7504,7 @@
       "theme": "mexico",
       "backgroundImage": "res_scene/backgrounds/bg_mexicocity.jpg",
       "backgroundFit": "viewport-height",
-      "backgroundTravelRatio": 1,
+      "backgroundTravelRatio": 0,
       "generatedBy": "seeded_city_v1",
       "generationSeed": 90463,
       "difficulty": 9,
@@ -8045,12 +8251,12 @@
     {
       "version": 43,
       "name": "L12",
-      "title": "台北夜市",
-      "titleEn": "TAIPEI NIGHT",
+      "title": "台北",
+      "titleEn": "TAIPEI",
       "theme": "taipei_night",
       "backgroundImage": "res_scene/backgrounds/bg_taipei_night.jpg",
       "backgroundFit": "viewport-height",
-      "backgroundTravelRatio": 1,
+      "backgroundTravelRatio": 0,
       "generatedBy": "seeded_city_v1",
       "generationSeed": 100579,
       "difficulty": 10,

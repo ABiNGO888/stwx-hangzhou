@@ -16,6 +16,8 @@ module.exports = {
     voice_wuhoo:      'res_core/audio/voice_wuhoo.wav',
     voice_clear:      'res_core/audio/voice_clear.wav',
     fart_boost:       'res_core/audio/fart_boost.wav',
-    portal_travel:    'res_core/audio/portal_travel.mp3'
+    portal_travel:    'res_core/audio/portal_travel.mp3',
+    reward_potato:    'res_core/audio/reward_potato.mp3',   // [v334] 用户 2026-12-14 提供：获得番薯奖励音效
+    skin_unlock:      'res_core/audio/skin_unlock.mp3'      // [v334] 用户 2026-12-14 提供：解锁皮肤音效
   }
 };

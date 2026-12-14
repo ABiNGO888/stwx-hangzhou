@@ -1,7 +1,8 @@
 // cloud_config.js - 排行榜云端开关
-// 测试号和未开通云开发的项目必须保持 enabled: false。
-// 使用正式小游戏 AppID并开通云开发后，改为 true，并填写云环境 ID。
+// [v250] 开启总榜云提交：真实玩家成绩上传 leaderboard_players。
+//   云环境 ID 由 game.js 的 ENV='cloud1-d6gu6meu3ce6fd439' 统一注入 wx.cloud.init，
+//   这里 env 留空即沿用 game.js 的 ENV，避免两处 ID 不一致。
 module.exports = {
-  enabled: false,
+  enabled: true,
   env: ''
 };
